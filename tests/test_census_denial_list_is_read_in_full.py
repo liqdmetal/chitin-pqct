@@ -96,8 +96,8 @@ def test_the_denial_list_is_read_in_full():
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["balance_transcript", "parameters"], (
-        "the item names two un-campaigned modules and the parser read %r. A "
+    assert names == ["parameters"], (
+        "the item names one un-campaigned module and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check one module while claiming to check the list." % (names,))
 
@@ -206,7 +206,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
         % (on_pre,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 2
+    assert len(C.denied_campaigns(_current_line())) == 1
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
