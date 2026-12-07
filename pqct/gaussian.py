@@ -27,8 +27,83 @@ class GaussianProfile:
     tail: int
 
     def __post_init__(self) -> None:
-        if self.sigma <= 0 or self.tail < 0:
-            raise GaussianError("sigma must be positive and tail nonnegative")
+        """Refuse a profile the sampler cannot actually sample from.
+
+        THE GUARD WAS ONE ORDERING COMPARISON, SO A NON-FINITE SIGMA WALKED
+        THROUGH IT AND THE SAMPLER SILENTLY BECAME UNIFORM. MEASURED
+        2026-12-05 on DESKTOP-V52NF2O against the pre-fix module (blob
+        9a11ce49), sigma with tail 3, 700 draws:
+
+            Decimal("3.0")       4 distinct weights, histogram
+                                  (-3..3) = 77,98,130,124,107,93,71
+            Decimal("Infinity")   1 distinct weight ('1'), every draw
+                                  EQUAL PROBABILITY: 105,102,105,110,96,86,96
+
+        and the reason is arithmetic, not luck: `denominator` is
+        `2*inf*inf` = Infinity, so every exponent `-(x*x)/inf` is zero and
+        `.exp()` of zero is exactly 1. A `Decimal("Infinity")` sigma is
+        therefore the UNIFORM distribution over the support while still
+        answering to the name D_sigma -- the sampler returns a well-formed
+        int for every draw, nothing raises, and the parameter that says how
+        wide the Gaussian is has silently stopped meaning anything.
+
+        That is not a hypothesis about a caller's typo. `sigma` is a
+        published parameter: `truncation_distance.profile_distance` reads
+        `float(profile.sigma)` and `shvzk_bound` reads it too, so an
+        infinite profile produces statistical-distance figures that look
+        like measurements.
+
+        FINITENESS IS CHECKED BEFORE THE ORDERING, and the order is load
+        bearing rather than stylistic: `Decimal("NaN") <= 0` raises
+        `InvalidOperation` -- a decimal exception escaping from a
+        constructor that documents `GaussianError` -- so testing the
+        comparison first means the NaN case never reaches a verdict.
+        `Decimal("sNaN")` is refused the same way, and `is_finite()` is the
+        probe that answers both without raising (measured: False for NaN,
+        sNaN and Infinity; True for Decimal("3.0")).
+
+        THE FOREIGN TYPE THAT ESCAPED AS TypeError. A plain `float` sigma
+        or float tail passed this guard and then died dozens of frames
+        later inside `weights` -- measured `unsupported operand type(s) for
+        *: 'decimal.Decimal' and 'float'` on sigma 2.5, and `'float' object
+        cannot be interpreted as an integer` on tail 3.0. The parameter is
+        what is wrong, so the parameter is what the message must name. An
+        `int` sigma stays accepted because it already worked (`Decimal *
+        int` is exact) and refusing it would break a working caller.
+
+        A BOOLEAN TAIL WAS ACCEPTED AS 1. `True` is an `int`, so
+        `GaussianProfile(Decimal("2.5"), True)` built a profile over
+        (-1, 0, 1) -- a caller passing a flag where a tail belongs got a
+        three-point sampler instead of an error. `type(tail) is not int`
+        refuses it without refusing the real 1.
+        """
+        sigma = self.sigma
+        if type(sigma) is bool or not isinstance(sigma, (int, Decimal)):
+            raise GaussianError(
+                f"sigma must be a Decimal or int, got {type(sigma).__name__}"
+                f"; a float reaches weights() and raises TypeError there")
+        if isinstance(sigma, Decimal) and not sigma.is_finite():
+            # NaN first: a comparison against NaN is False, and on Decimal it
+            # raises InvalidOperation, so ordering cannot screen for it.
+            if sigma.is_nan():
+                raise GaussianError(
+                    "sigma is NaN; a NaN sigma has no width at all and no "
+                    "comparison can see it")
+            raise GaussianError(
+                "sigma is infinite; an infinite sigma collapses every weight "
+                "to 1, so the sampler returns the UNIFORM distribution over "
+                "the support while still being named D_sigma")
+        if sigma <= 0:
+            raise GaussianError(
+                f"sigma must be positive, got {sigma}")
+        if type(self.tail) is not int:
+            raise GaussianError(
+                f"tail must be an int, got {type(self.tail).__name__}"
+                f"; a bool tail is an int and would be read as its own "
+                f"small integer")
+        if self.tail < 0:
+            raise GaussianError(
+                f"tail must be nonnegative, got {self.tail}")
 
     @property
     def support(self) -> tuple[int, ...]:
