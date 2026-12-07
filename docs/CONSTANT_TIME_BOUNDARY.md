@@ -1,0 +1,148 @@
+# Constant-time and side-channel boundary
+
+Roadmap P3: *"Add constant-time and side-channel review for secret operations."*
+That item is NOT one thing, and its own text says so: it records the secret
+COMPARISON as reviewed and repaired, and states that *"the rest is not."*
+
+This document exists because the rest had no artefact. The facts were spread
+across four roadmap paragraphs and three test files, and a reader asking the one
+question that matters — **where is a constant-time property claimed, and where is
+it merely hoped for?** — had no single place to look. Every number here is
+re-derived from the installed libraries or from the tree by
+`tests/test_constant_time_boundary.py`, so a dependency upgrade or a new call
+site fails a test instead of quietly widening the claim.
+
+## 1. Three states, and nothing in between
+
+Every secret-touching operation in this tree is in exactly one of these. There is
+no fourth state and no "probably fine".
+
+| state | meaning | how it is known |
+|---|---|---|
+| **LOCAL-HARDENED** | implemented in this tree, and the property is pinned by a test that fails if the property breaks | a test asserts it |
+| **DELEGATED-UNMEASURED** | implemented by a third party, and its constant-time property is **not measured here** | the boundary is enumerated in §2 and the census pins the list |
+| **REFERENCE-LEAKY** | implemented here, research-reference, **measured to leak** and not claimed otherwise | an instrument reports the leak by operation count |
+
+A fourth state — "delegated and therefore safe" — is the one this document
+refuses to create. Delegation transfers the *implementation* to a dependency; it
+transfers none of the knowledge about it.
+
+## 2. The delegation surface, enumerated
+
+**Measured 2026-12-08, by AST over `pqct/*.py`** (not by grep: a mention in a
+docstring is not a call). Exactly six call sites reach the third-party
+post-quantum implementations, and they are all of the delegation:
+
+| file:line | call | operates on a secret? |
+|---|---|---|
+| `pqct/authorization.py:122` | `ml_dsa_65.keygen()` | produces one |
+| `pqct/authorization.py:136` | `ml_dsa_65.sign()` | **takes** the signing secret |
+| `pqct/authorization.py:148` | `ml_dsa_65.verify()` | public only |
+| `pqct/recovery.py:191` | `ml_kem_768.keygen()` | produces one |
+| `pqct/recovery.py:295` | `ml_kem_768.encaps()` | produces a shared secret |
+| `pqct/recovery.py:325` | `ml_kem_768.decaps()` | **takes** the recovery secret |
+
+Six, and no more. `ml_kem_768.decaps` and `ml_dsa_65.sign` are the two that consume a long-term secret, so they are the two a timing leak would hurt most. The set is pinned, so a seventh arriving — the natural shape
+of a future fix — fails the build until someone decides which state it is in.
+
+### Why no measurement here can reach them
+
+`pqcrypto` is **a compiled extension, not Python**: `pqcrypto.pyd`, **2,618,880
+bytes**, with only four `.py` files in the whole package (`__init__.py` ×3 and
+`_base.py`). The ML-KEM and ML-DSA arithmetic therefore executes in native code
+this repository does not contain.
+
+That has a hard consequence, and it is the reason §2 is a list rather than a
+sentence: **no instrument in this tree can observe the timing of that code.** A
+Python-level harness measures the Python call overhead and the marshalling
+around a native call, which is a measurement of the wrapper, not of the
+algorithm. Reporting a flat ratio from such a harness would be an instrument
+measuring the wrong subject — the defect class this repo keeps closing.
+
+So the honest statement, and the one this document makes:
+
+> The ML-KEM-768 and ML-DSA-65 implementations behind `pqcrypto` 1.0.0 have
+> constant-time properties that are **not verified by this repository**. Whether
+> they hold is a question for the upstream implementation and an independent
+> reviewer, not for a test in `chitin-pqct`.
+
+`rlwe`'s KEM and DSA are the two operations where a timing leak is most
+damaging — signing and decapsulation both consume a long-term secret — so this
+is stated plainly rather than buried.
+
+## 3. What IS hardened here, and what that covers
+
+The comparison layer, which is the one place this tree previously *created* an
+oracle out of whole cloth:
+
+- `Keypair.__eq__` (`pqct/authorization.py:108`) and `RecoveryKeypair.__eq__`
+  (`pqct/recovery.py:183`) compare their secrets with `hmac.compare_digest`, and
+  compare their public halves first.
+- Both define `__hash__` over the PUBLIC key only, so hashing never walks key
+  material.
+- Pinned by `tests/test_constant_time_secret_comparison.py` (**14 tests**), whose
+  discriminator is deterministic — a `bytes` subclass that logs every buffer
+  dispatched to Python-level `==` — because a 1.43x timing assertion is flaky and
+  a flaky test is a broken instrument.
+
+Measured pre-fix, min of 5 × 20,000: early-diff **0.083 µs** vs late-diff
+**0.119 µs** on the 2,400-byte secret (**1.43x**), 0.079 vs 0.135 on the 4,032-byte
+secret (**1.71x**), with `compare_digest` at **1.00x** on the same input.
+
+Reachability is stated rather than implied: **nothing in this tree compares two
+keypairs** (zero hits for `Keypair ==` / `== Keypair` across `pqct/`, `tests/`,
+`tools/`), so no live path leaked. It is fixed because the property must hold
+before a caller exists, since the natural thing a future caller writes —
+`if recovered == expected` — is exactly the oracle.
+
+## 4. Reference code that is measured to leak, and does not claim otherwise
+
+These are research references. They are NOT constant-time and this document does
+not suggest they are:
+
+| path | leak | measured |
+|---|---|---|
+| `gaussian.sample_truncated` | iteration count is ONE-TO-ONE with the returned value — a local observer recovers the sample with no cryptanalysis | **x13.00** span, 13 distinct counts over a 13-value support |
+| `protocol1_sampling.FiniteDiscreteGaussian.sample` | bisect probe count varies with the value's CDF position | **x1.33**, 2 distinct counts, bounded by binary search |
+| `_uniform_bounded` (behind `sample_box`) | draws more than once per value on rejection | 68 draws for 64 values at bound 3 and at bound 100 |
+
+Pinned by `tests/test_sampling_leak_instrument.py` (**10 tests**), which asserts
+NO timing bound and instead pins that the linear-scan count is distinct for every
+value, that the bisect spread is smaller than it, and that the rejection arm
+really exercised a retry.
+
+Amount paths are the mildest case and are recorded as measured:
+`int.from_bytes` is FLAT at **x1.033** spread across seven magnitudes
+(0..2^63−1) against the `compare_digest` control's **x1.021**; `int.to_bytes`
+moves with magnitude at **x1.145** (0.0515 → 0.0590 µs, a 0.0075 µs absolute
+delta), monotone in population count rather than in value. Pinned by
+`tests/test_amount_timing_instrument.py` (**5 tests**), which likewise asserts no
+timing bound.
+
+Re-run the instruments rather than trusting those sentences; the numbers are
+recorded so a re-run can be compared, not so they can be repeated as a claim.
+
+## 5. What this document does NOT claim
+
+- That `pqcrypto` is constant-time. It is unmeasured here, by construction (§2).
+- What a remote observer sees, or any cache model or microarchitectural channel.
+- That the amount paths are constant-time: they are measured nearly flat on this
+  harness, which is a different statement.
+- That range-check predicates in `range_policy.py` need constant time: they
+  compare PUBLIC amounts by design.
+
+## 6. The rule that keeps this list true
+
+**A new call to a third-party cryptographic primitive must be declared here.** The
+census in `tests/test_constant_time_boundary.py` walks `pqct/*.py` by AST and
+fails when the set of `ml_dsa_65`/`ml_kem_768` call sites differs from §2. That is
+deliberate friction: the moment a caller starts consuming a secret through a new
+dependency is the moment this document stopped being complete, and nothing else
+in the tree would notice.
+
+Roadmap P3 therefore stays open, and honestly so. The comparison layer is
+LOCAL-HARDENED and pinned; the delegation boundary is now enumerated and pinned;
+the two research samplers are measured and disclaimed. What remains open is the
+one thing this repo cannot do from here: **obtain an independent constant-time
+assessment of the upstream `pqcrypto` implementations**, which is P4's
+"independent cryptographic review" as well.
