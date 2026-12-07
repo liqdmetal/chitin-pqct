@@ -101,7 +101,45 @@ class GrindingReport:
 
     attempts: int
     distinct_zetas: int
-    statement_fixed: bool
+    distinct_variants: int = 0
+
+    @property
+    def statement_fixed(self) -> bool:
+        """Whether the derivation ignores the commitments.
+
+        DERIVED, not stored. This was a hardcoded literal `True` at the
+        construction site -- the only occurrence of the name in the
+        package -- so it reported the same fact for every run, including
+        `adaptive=True`, where zeta is derived from statement PLUS
+        commitments and is therefore not determined by the statement
+        alone. MEASURED 2026-12-04: `adaptive=True` with 20 variants
+        reached 20 distinct zetas and still published
+        statement_fixed=True.
+        """
+        return not self.adaptive
+
+    adaptive: bool = False
+
+    @property
+    def probe_answered(self) -> bool:
+        """Did this run actually PUT the question?
+
+        Two opposite causes produced one sentence before this:
+        `adaptive=False` ANSWERS the question (zeta ignores commitments by
+        construction), while `adaptive=True` over one variant -- or over N
+        copies of one variant -- never asked it, because there was no
+        variation to steer with. Both published
+        'zeta is determined by the statement alone', which is false of the
+        second: there zeta is determined by statement plus commitments and
+        the fixture simply never moved one.
+
+        MEASURED 2026-12-04, verdicts compared byte for byte:
+          adaptive=False, 20 variants  -> NOT GRINDABLE under a fixed...
+          adaptive=True,   1 variant   -> IDENTICAL STRING
+        """
+        if not self.adaptive:
+            return True
+        return self.distinct_variants >= 2
 
     @property
     def steerable(self) -> bool:
@@ -115,15 +153,35 @@ class GrindingReport:
             "distinct_zetas": self.distinct_zetas,
             "statement_fixed": self.statement_fixed,
             "steerable": self.steerable,
-            "verdict": (
+            "verdict": self._verdict(),
+            "probe_answered": self.probe_answered,
+            "distinct_variants": self.distinct_variants,
+        }
+
+    def _verdict(self) -> str:
+        """Three outcomes, because two of them were one sentence.
+
+        The old body was a two-way conditional on `steerable`. A fixture
+        that could not vary its commitments fell into the same branch as a
+        derivation measured to ignore them, so a degenerate probe reported
+        a conclusion about the CODE.
+        """
+        if self.steerable:
+            return (
                 "GRINDABLE: zeta moves when commitments move, so it is "
                 "adaptive and mu cannot be reduced"
-                if self.steerable else
-                "NOT GRINDABLE under a fixed statement: zeta is determined "
-                "by the statement alone, so it is a public parameter rather "
-                "than an adaptive challenge"
-            ),
-        }
+            )
+        if not self.probe_answered:
+            return (
+                "PROBE DEGENERATE: %d attempt(s) over %d distinct "
+                "commitment variant(s), so the question was never put -- "
+                "supply at least two DISTINCT variants. NOT a finding "
+                "about the derivation." % (self.attempts, self.distinct_variants)
+            )
+        return (
+            "NOT GRINDABLE: zeta is determined by the statement alone, so "
+            "it is a public parameter rather than an adaptive challenge"
+        )
 
 
 def grinding_resistance(
@@ -143,7 +201,15 @@ def grinding_resistance(
         raise NonAdaptiveZetaError("at least one commitment variant is required")
 
     seen = set()
+    seen_variants = set()
     for variant in variants:
+        # A variant counts as DISTINCT only if its bytes differ from every
+        # variant already seen. Twenty copies of one commitment are one
+        # fixture, whatever `attempts` says -- and an adaptive probe over
+        # one fixture never puts the question.
+        seen_variants.add(
+            repr(tuple(tuple(row) for row in variant))
+        )
         if adaptive:
             rows = tuple(tuple(row) for row in variant)
             sparse = derive_ring_challenge(
@@ -159,7 +225,8 @@ def grinding_resistance(
     return GrindingReport(
         attempts=len(variants),
         distinct_zetas=len(seen),
-        statement_fixed=True,
+        distinct_variants=len(seen_variants),
+        adaptive=bool(adaptive),
     )
 
 
