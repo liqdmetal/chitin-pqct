@@ -84,32 +84,43 @@ def _current_line():
 
 
 def test_the_denial_list_is_read_in_full():
-    """THE GUARD. Two names in the item, two names out of the parser.
+    """THE GUARD. Every name the item states, every name out of the parser.
 
-    WAS FOUR, then three, then two, then one, and the count moving is not the guard weakening: `tx_envelope`, `wire_codec` and `balance_transcript` each gained a campaign, and then `parameters` gained one too (`tools/mutate_parameters.py`), so the item no longer denies any of them and now names `ring_commitment` instead, after `hmc` itself gained the eleventh campaign (`tools/mutate_hmc.py`). The arm still asserts the parser reads EVERY name the item states, which is the property that was broken, and the list stays a snapshot rather than a derived count so a parser that under-reads cannot satisfy it by agreeing with itself.
+    WAS FOUR, then three, then two, then one, and now FIVE — and the count
+    moving is not the guard weakening. `tx_envelope`, `wire_codec`,
+    `balance_transcript`, `parameters`, `hmc` and then `ring_commitment` each
+    gained a campaign, so the item stopped denying them; what remains is the
+    modules with no campaign file at all. The arm still asserts the parser reads
+    EVERY name the item states, which is the property that was broken, and the
+    list stays a snapshot rather than a derived count so a parser that
+    under-reads cannot satisfy it by agreeing with itself.
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["ring_commitment"], (
-        "the item names one un-campaigned module and the parser read %r. A "
+    assert names == ["challenge", "encoding", "gaussian", "matrix_generation",
+                     "protocol1_sampling"], (
+        "the item names five un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
-        "denial arm check one module while claiming to check the list." % (names,))
+        "denial arm check fewer modules while claiming to check the list."
+        % (names,))
 
 
 def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     """The failure mode the defect hid, asserted directly.
 
     `tx_envelope` WAS the second of four names and the pre-fix parser could not
-    read it; it has since gained a campaign, so the arm now names `parameters`,
-    the middle of the remaining three, which is still not the final name the
-    pre-fix parser reads. Simulate a campaign arriving for it and require the
-    predicate the arm uses to notice.
+    read it. The predicate must notice a campaign arriving for ANY named module,
+    not only for the last one the pre-fix parser happened to read, so it is
+    evaluated over the whole parsed list.
     """
     line = _current_line()
     denied = C.denied_campaigns(line)
-    assert "ring_commitment" in denied, (
-        "ring_commitment is named in the item but the parser did not read it, so a "
-        "campaign appearing for it could not turn the arm red")
+    assert "protocol1_sampling" in denied, (
+        "protocol1_sampling is named in the item but the parser did not read it, "
+        "so a campaign appearing for it could not turn the arm red")
+    assert len(denied) == 5, (
+        "the parser read %r, so a campaign on any unread name would be "
+        "invisible to this arm" % (denied,))
     # The arm's own predicate, evaluated the way the arm evaluates it.
     would_flag = [m for m in denied if C.has_campaign(m)]
     assert would_flag == [], (
@@ -187,20 +198,20 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
     pre = _pre_fix_module()
 
     current = pre.denied_campaigns(_current_line())
-    assert current == ["ring_commitment"], (
-        "the pre-fix parser read %r from the current item; it was expected to read "
-        "only one name, which is the defect this change fixes. If it read "
-        "all three, this control is not measuring the pre-fix behaviour." % (current,))
+    assert current == ["protocol1_sampling"], (
+        "the pre-fix parser read %r from the current item; it was expected to "
+        "read only the LAST name in a comma-and list, which is the defect this "
+        "change fixes. If it read all five, this control is not measuring the "
+        "pre-fix behaviour." % (current,))
 
     pre_doc = pre.item_line(pre.read(pre.ROADMAP))
     on_pre = pre.denied_campaigns(pre_doc)
     assert len(on_pre) == 1, (
-        "the pre-fix parser read %r from the PRE-FIX document; the em-dash form "
-        "carries five names and it should have truncated to one there too"
-        % (on_pre,))
+        "the pre-fix parser read %r from the PRE-FIX document; it should have "
+        "truncated to one there too" % (on_pre,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 1
+    assert len(C.denied_campaigns(_current_line())) == 5
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
