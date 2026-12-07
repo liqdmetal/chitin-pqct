@@ -91,13 +91,33 @@ def collision_witness(bit_width: int, q: int):
     Offered deliberately: a bound is only meaningful if the thing it excludes can
     be exhibited. Callers and tests use this to prove the exclusion is real
     rather than describing a hypothetical.
+
+    WHEN COVERAGE FAILS, A WITNESS ALWAYS EXISTS, and returning None otherwise
+    was a defect. This used to try (1, 1+q) and return None when that pair fell
+    outside the range. That happens for exactly one family of moduli --
+    q = 2^k - 1, where 1+q == 2^k -- and it is not an edge case: it is every
+    width from 2 through 11 in the sweep the tests run. In each of those
+    profiles a collision provably exists, because q < 2^k whenever coverage
+    fails, so (0, q) is distinct as integers, equal mod q, and inside [0, 2^k).
+    None therefore collapsed two different states -- "the modulus covers the
+    width" and "the first pair I tried was out of range" -- which is the same
+    defect shape as a corrupt store read as an empty one: an absence that means
+    two things cannot be acted on.
+
+    The witness is now total. It prefers 1 as the small value, because a
+    counterfeiting argument wants to exhibit a nonzero amount, and falls back to
+    0 exactly when 1+q no longer fits.
     """
     if modulus_covers_amounts(bit_width, q):
         return None
-    small = 1
+    small = 1 if amount_fits(1 + q, bit_width) else 0
     large = small + q
-    if not amount_fits(large, bit_width):  # pragma: no cover - defensive
-        return None
+    if not (amount_fits(small, bit_width) and amount_fits(large, bit_width)):
+        raise RangePolicyError(          # pragma: no cover - invariant
+            f"no in-range collision witness for width {bit_width}, q {q}")
+    if small == large:                   # pragma: no cover - invariant
+        raise RangePolicyError(
+            f"modulus {q} cannot produce a distinct witness")
     return small, large
 
 
@@ -123,6 +143,12 @@ def describe(bit_width: int, q: int) -> dict:
         'modulus_covers_amounts': covers,
         'amount_is_single_ring_element': covers,
         'collision_witness': witness,
+        # Redundant with (not covers), and recorded anyway: a record claiming
+        # coverage failed while offering no witness was the visible symptom of
+        # the witness answering None for two different questions, so the two
+        # facts that must agree now sit side by side where a reader compares
+        # them instead of trusting the note.
+        'collision_exists': not covers,
         'conservation_is_exact': conservation_is_exact(),
         'note': (
             'amounts are distinct elements of Z_q'
