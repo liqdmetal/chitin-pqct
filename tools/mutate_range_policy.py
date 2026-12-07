@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -209,12 +210,31 @@ def _apply(source: str, old: str, new: str) -> str | None:
     return source.replace(old, new, 1)
 
 
+#: The real repository root, resolved once so a scratch copy can still answer
+#: `git cat-file`. MEASURED 2026-12-08: `_copy_tree` skips `.git`, so any pin that
+#: materialises a pre-fix blob by sha died with "exit status 128" inside the copy
+#: and the CONTROL reported "the unmutated copy failed its own slice" -- an
+#: instrument failure reported as if the code were broken. The chitin tree has
+#: such a pin (tests/test_roadmap_campaign_count_matches_the_tree.py reads a
+#: pre-fix ROADMAP blob), so the campaign could not run at all.
+#:
+#: WHY THE ENV VAR AND NOT A `git clone`: the copy must be MUTATED freely, and it
+#: must not gain a HEAD of its own -- a pin that reads "the commit under test"
+#: has to keep reading the real one. GIT_DIR points every git call at the real
+#: object store while the working tree stays the scratch copy.
+_REAL_GIT_DIR = str((Path(__file__).resolve().parents[1] / ".git"))
+
+
 def _run_slice(tree: Path, slice_files=None) -> tuple[bool, str]:
     """Run the focused slice inside `tree`. True means the tests PASSED."""
     files = tuple(slice_files) if slice_files else FALLBACK_SLICE
+    env = dict(os.environ)
+    # Only fill in when the caller has not stated one: an explicit GIT_DIR wins.
+    if (tree / ".git").exists() is False and Path(_REAL_GIT_DIR).is_dir():
+        env.setdefault("GIT_DIR", _REAL_GIT_DIR)
     result = subprocess.run(
         [sys.executable, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"],
-        cwd=str(tree), capture_output=True, text=True, timeout=600,
+        cwd=str(tree), capture_output=True, text=True, timeout=600, env=env,
     )
     tail = (result.stdout or "") + (result.stderr or "")
     return result.returncode == 0, tail.strip().splitlines()[-1] if tail.strip() else ""

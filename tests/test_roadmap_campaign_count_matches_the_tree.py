@@ -68,9 +68,20 @@ COUNT_WORDS = {
 COUNT_RE = re.compile(r"STARTED,\s*([A-Za-z]+)\s+modules?\s+covered")
 TOOL_RE = re.compile(r"tools/(mutate_[A-Za-z0-9_]+\.py)")
 #: "— `a`, `b`, `c`, `d` — have no campaign at all"
+#: "— `a`, `b` — have no campaign at all" AND "— `a` — has no campaign at all".
+#:
+#: THE SINGULAR IS NOT A LOOPHOLE, IT IS GRAMMAR. When the un-campaigned list
+#: shrinks to one module, "The remaining one — `x` — have no campaign" is wrong
+#: English and the honest sentence uses "has". The first version of this regex
+#: accepted only "have", so the arm went red the moment a fifth campaign landed
+#: and left exactly one module behind -- and the failure message claimed "the
+#: item no longer names any un-campaigned module" while the item named one
+#: plainly. The check itself is unchanged: the captured name is still resolved
+#: against `tools/mutate_<module>.py`, so a module that DOES have a campaign is
+#: still caught however the sentence is worded.
 NO_CAMPAIGN_RE = re.compile(
     r"((?:`[A-Za-z0-9_]+`[,\s]+){1,8}?)"
-    r"(?:--|—)?\s*have no campaign at all")
+    r"(?:--|—)?\s*ha(?:ve|s) no campaign at all")
 
 
 def read(path: Path) -> str:
