@@ -91,6 +91,35 @@ def sample_sparse_challenge(
         raise ChallengeError("challenge coefficient bound invalid for modulus")
     if weight == 1:
         positions = (params.n - 1,)
+    elif weight == params.n:
+        # DERIVABLE, SO DRAWN RATHER THAN SEARCHED FOR.
+        #
+        # MEASURED 2026-12-20 at blob bbab8ada on DESKTOP-V52NF2O. The guard
+        # above admits weight == params.n, and the retry loop below then had to
+        # draw n-1 DISTINCT values from n-1 candidates -- so its own stopping
+        # condition forces the answer to be every position, while it searched
+        # for that answer by rejecting any batch containing a repeat:
+        #
+        #     n=8,  weight=8  ->      81 draws, 0.001 s
+        #     n=16, weight=16 -> 1,713,635 draws, 5.608 s
+        #
+        # A 2x ring degree cost 21,000x the work, because a single batch of n-1
+        # draws from n-1 candidates is all-distinct with probability
+        # (n-1)!/(n-1)^(n-1) -- 2.2e-14 at n=16, 1e-52 at n=64. So the loop's
+        # cost is exponential in the ring degree, and at any degree a caller
+        # would actually use the sampler effective does not return. That is the
+        # same shape this repository already records for a degenerate XOF
+        # stream in protocol1_sampling: the code's answer to an unsatisfiable
+        # draw is to LOOP, not to raise, so it reports nothing at all.
+        #
+        # The output is unchanged, and that was verified rather than argued:
+        # the pre-fix loop could only ever have produced every position, and the
+        # coefficients come from the seed/label stream below, which does not read
+        # `positions`. Measured for n=8 and n=16 over three seeds each at
+        # bbab8ada, positions came back tuple(range(n)) every time with the
+        # coefficient stream varying by seed; the post-fix tree reproduces those
+        # twelve values byte for byte (tests/test_challenge_weight_n_is_drawn.py).
+        positions = tuple(range(params.n))
     else:
         lower = tuple(sorted(_bounded_uniform(seed, b"positions", weight - 1, params.n - 1)))
         counter = 1
