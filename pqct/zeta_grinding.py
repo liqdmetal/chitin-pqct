@@ -230,6 +230,46 @@ class GrindingReport:
             return "peak_not_a_count"
         if self.minimum_peak_seen > self.nominal_peak:
             return "peak_exceeds_nominal"
+        # THE WEIGHT AXIS HAD NO BRANCH AT ALL, and it is the same contradiction
+        # one field over. MEASURED 2026-12-18 on DESKTOP-V52NF2O by constructing
+        # `GrindingReport` directly and reading `verdict`:
+        #
+        #   minimum_weight_seen 500 > nominal_weight 56  -> the all-clear
+        #   minimum_weight_seen  12 < nominal_weight 56  -> the all-clear
+        #   minimum_weight_seen True (a bool)            -> the all-clear
+        #   minimum_weight_seen 2.5                      -> the all-clear
+        #   nominal_weight  "56" (a string)              -> the all-clear
+        #   nominal_weight  -56                          -> the all-clear
+        #   both negative                                -> the all-clear
+        #
+        # Every one of the eight printed the byte-identical sentence "peak is
+        # always exactly 64 (by construction of the sampler) ... grinding buys
+        # at most 2^-10.0 per attempt". So a report whose own weight fields
+        # cannot both be true published an all-clear over them, exactly as a
+        # peak above nominal did before `e755490` closed the peak axis.
+        #
+        # THE TWO MIN-WEIGHT DIRECTIONS ARE NOT THE SAME FACT. A minimum
+        # weight ABOVE nominal cannot come from this sampler (it is built by
+        # placing exactly `weight` coefficients, so every sample has weight ==
+        # nominal), which makes it a CONTRADICTION whose remedy is the caller's
+        # arithmetic. A minimum weight BELOW nominal is the report's own
+        # WEAKENED case -- a thinner challenge than asked for -- and refusing
+        # it silently would hide a real finding behind a wording fault. So a
+        # below-nominal minimum is NOT named here; it is left to fall through
+        # to `favourable_zeta_found`/the verdict, which is what a thin
+        # challenge is.
+        if type(self.nominal_weight) is not int:
+            return "nominal_weight_not_a_count"
+        if self.nominal_weight < 0:
+            # A NEGATIVE NOMINAL IS NOT A THIN CHALLENGE. `weight_of` returns
+            # `len(nonzero)` and is never negative, so a negative nominal
+            # makes EVERY minimum a contradiction -- it must be named before
+            # the comparison below or the sign error hides inside it.
+            return "nominal_weight_negative"
+        if type(self.minimum_weight_seen) is not int:
+            return "minimum_weight_not_a_count"
+        if self.minimum_weight_seen > self.nominal_weight:
+            return "minimum_weight_exceeds_nominal"
         if self.peak_ever_below_nominal or self.zero_divisors_found:
             return "favourable_zeta_found"
         # AN IMPOSSIBLE COUNT IS NOT AN UNASKED QUESTION.
@@ -355,6 +395,40 @@ class GrindingReport:
                 f"{self.nominal_peak}, which the sampler cannot produce -- "
                 "the two fields disagree, so neither the success sentence nor "
                 "an advantage bound may be published over them"
+            )
+        if self.bound_unavailable == "nominal_weight_negative":
+            return (
+                f"IMPOSSIBLE PARAMETER: nominal_weight is "
+                f"{self.nominal_weight}, which no challenge can have -- a "
+                "weight is a count of nonzero coefficients, so a negative "
+                "nominal makes every minimum a contradiction and neither the "
+                "success sentence nor an advantage bound follows"
+            )
+        if self.bound_unavailable == "nominal_weight_not_a_count":
+            return (
+                f"NOT A COUNT: nominal_weight is "
+                f"{self.nominal_weight!r} "
+                f"({type(self.nominal_weight).__name__}), not an integer -- "
+                "the nominal weight is the number of coefficients the sampler "
+                "was asked to place, so this report states no parameter at all"
+            )
+        if self.bound_unavailable == "minimum_weight_not_a_count":
+            return (
+                f"NOT A COUNT: minimum_weight_seen is "
+                f"{self.minimum_weight_seen!r} "
+                f"({type(self.minimum_weight_seen).__name__}), not an "
+                "integer -- `weight_of` counts nonzero coefficients, so this "
+                "report carries no measurement to compare"
+            )
+        if self.bound_unavailable == "minimum_weight_exceeds_nominal":
+            return (
+                f"CONTRADICTORY REPORT: minimum_weight_seen is "
+                f"{self.minimum_weight_seen}, above nominal_weight "
+                f"{self.nominal_weight}, which the sampler cannot produce -- "
+                "every sample is built by placing exactly `weight` "
+                "coefficients, so the two fields disagree and neither the "
+                "success sentence nor an advantage bound may be published "
+                "over them"
             )
         if self.zero_divisors_found:
             return (
