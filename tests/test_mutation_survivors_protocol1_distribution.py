@@ -265,10 +265,22 @@ def test_the_two_bias_routes_are_distinguishable_in_the_source():
 # 3. THE GAUSSIAN CLAMP, AND WHERE IT IS REACHABLE. The finding of this file.
 # ---------------------------------------------------------------------------
 
-def clamp_index(module, precision: int) -> tuple[int, int, Decimal]:
+def clamp_index(module, precision: int) -> tuple[int, int, Decimal, bool]:
     """Draw one sample from an all-0xFF stream under an explicit precision.
 
-    Returns (index, support length, the unit value actually drawn).
+    Returns (index, support length, the unit value actually drawn, whether the
+    product of that unit value and the total weight overshoots the total).
+
+    The four values are returned because the mechanism that reaches the clamp
+    is NOT the draw any more, and an arm that reported only the draw could not
+    say so. MEASURED 2026-12-22 after `_uniform_unit` was moved into the
+    module's declared precision: the unit draw is now 1 - 2**-256 at EVERY
+    caller precision, but `sample()` multiplies it by `total_weight` in the
+    CALLER's context, and at 28 or 60 digits that product rounds ABOVE the
+    total, past the last cumulative entry, so `bisect_right` returns the
+    support length and the clamp fires. At 78 digits and above the product
+    stays below the total and the clamp does not. So the clamp is still not
+    dead code; what reaches it moved from the division to the multiplication.
     """
     with localcontext(decimal.Context(prec=precision)):
         profile = module.FiniteDiscreteGaussian(Decimal("3.0"), 13)
@@ -278,17 +290,22 @@ def clamp_index(module, precision: int) -> tuple[int, int, Decimal]:
         # different bisect convention than the one under test.
         from bisect import bisect_right
         index = bisect_right(profile._cumulative, target)
-        return index, len(profile.support), unit
+        return (index, len(profile.support), unit,
+                target > profile._cumulative[-1])
 
 
 @pytest.mark.parametrize("precision", [MODULE_PRECISION,
                                        PRECISION_WHERE_UNIT_STAYS_BELOW_ONE])
 def test_the_clamp_is_unreachable_at_or_above_78_digits(precision):
-    """At the module's own precision the maximum draw stays below 1.0."""
-    index, support, unit = clamp_index(sampling, precision)
+    """At or above 78 digits neither the draw nor the product reaches the end."""
+    index, support, unit, overshoots = clamp_index(sampling, precision)
     assert unit < 1, (
         "at prec %d the maximum unit draw was 1.0, so the clamp is reachable "
         "there and this arm's premise is wrong" % precision)
+    assert not overshoots, (
+        "at prec %d the product of the maximum draw and the total weight "
+        "exceeded the last cumulative entry, so the clamp IS reachable there"
+        % precision)
     assert index < support, (
         "at prec %d the selection index %d reached the support length %d"
         % (precision, index, support))
@@ -296,13 +313,36 @@ def test_the_clamp_is_unreachable_at_or_above_78_digits(precision):
 
 @pytest.mark.parametrize("precision", [28, 60])
 def test_the_clamp_is_reachable_below_78_digits(precision):
-    """The clamp is not dead code: a coarser context rounds the draw to 1.0."""
-    index, support, unit = clamp_index(sampling, precision)
-    assert unit == 1, (
-        "at prec %d the maximum unit draw was not 1.0 (%s)" % (precision, unit))
+    """The clamp is not dead code, and the mechanism is the MULTIPLICATION.
+
+    This arm used to assert `unit == 1`, which was true while `_uniform_unit`
+    divided in the caller's context. The module now computes that quotient at
+    its declared 80 digits, so the draw is 1 - 2**-256 here too and that
+    premise is measurably false -- a repaired fixture, not a relaxed one. What
+    still reaches the clamp is `sample()`'s `unit * total_weight`, evaluated in
+    the caller's context: at 28 and 60 digits the product rounds past the last
+    cumulative entry. The intent this arm exists for -- the clamp branch is
+    reachable, so `gaussian_clamp_returns_the_first_endpoint` is not dead code
+    -- is unchanged and now states its real mechanism.
+    """
+    index, support, unit, overshoots = clamp_index(sampling, precision)
+    assert unit < 1, (
+        "at prec %d the draw itself rounded to 1.0 (%s), so the quotient is "
+        "still caller-dependent and the fix did not hold" % (precision, unit))
+    assert overshoots, (
+        "at prec %d the product did not exceed the last cumulative entry, so "
+        "the clamp branch would not execute and this hazard is gone"
+        % precision)
     assert index >= support, (
         "at prec %d the selection index %d did not reach the support length "
         "%d, so the clamp branch would not execute" % (precision, index, support))
+    # And the branch is REACHED BY THE PATH A CALLER ACTUALLY TAKES, not only by
+    # the helper's reconstruction of it.
+    with localcontext(decimal.Context(prec=precision)):
+        profile = sampling.FiniteDiscreteGaussian(Decimal("3.0"), 13)
+        assert profile.sample(MaxSource()) == profile.support[-1], (
+            "at prec %d sample() did not return the top of the support, so the "
+            "clamp did not fire on the real path" % precision)
 
 
 def test_clamp_mutant_changes_the_sample_where_it_fires():

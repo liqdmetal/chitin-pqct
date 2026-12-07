@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
-from decimal import Decimal, getcontext
+from decimal import Context, Decimal, getcontext, localcontext
 from hashlib import shake_256
 from math import erfc, exp, pi, sqrt
 from typing import Sequence
@@ -22,6 +22,22 @@ from typing import Sequence
 from .hmc import centered_coefficients
 from .ring_commitment import RingElement, ToyParameters
 
+# The precision this module's published numbers are DEFINED at. Named, not
+# ambient, because `decimal` contexts are THREAD-LOCAL: the
+# `getcontext().prec` assignment below mutates only the thread that imports
+# this module, so a worker thread ran every Decimal operation here at
+# `DefaultContext.prec` (28) instead. MEASURED 2026-12-22: one (sigma=3,
+# tail=13) profile had a different total, 26 of 27 weights different, and a
+# different cumulative table in a worker thread than in the importing one; the
+# rejection probability for one fixture differed by 2.16e-29, which is LARGER
+# than the 2**-256 spacing of a unit draw, so `accept_rejection` can return
+# True in one thread and False in another for the same bytes. Every
+# computation that feeds a published figure now enters
+# `localcontext(Context(prec=_DECIMAL_PRECISION))`.
+_DECIMAL_PRECISION = 80
+# Kept because callers and tests read it, and because a plain import still
+# leaves this thread able to evaluate its own figures. It is NOT what makes
+# them reproducible any more -- _DECIMAL_PRECISION is.
 getcontext().prec = 80
 
 
@@ -112,8 +128,43 @@ def _uniform_bounded(source: XofByteSource, bound: int) -> int:
         f"fault in the source rather than an unlucky run")
 
 
+def _gaussian_tables(sigma: Decimal, tail: int):
+    """Weights, their total and the cumulative table, at a DECLARED precision.
+
+    Split out of `FiniteDiscreteGaussian.__post_init__` for one reason: the
+    arithmetic has to run inside an explicit context. Each `Decimal` operation
+    reads the thread's CURRENT context, so a worker thread was computing these
+    at `DefaultContext.prec` (28) while the importing thread used 80. Every
+    figure this returns is published on the profile, and the cumulative table
+    decides which support index a draw selects, so the caller's thread must
+    not be able to move them.
+
+    MEASURED 2026-12-22 at blob 907ad84 on (sigma=3, tail=13):
+
+        importing thread prec=80  total 7.5198384622121193309321440757321...
+        worker thread    prec=28  total 7.519838462212119330932144075
+                                  26 of 27 weights differ
+    """
+    with localcontext(Context(prec=_DECIMAL_PRECISION)):
+        denominator = Decimal(2) * sigma * sigma
+        weights = tuple(
+            (-(Decimal(value * value) / denominator)).exp()
+            for value in range(-tail, tail + 1)
+        )
+        total_weight = sum(weights, Decimal(0))
+        cumulative = []
+        running = Decimal(0)
+        for weight in weights:
+            running += weight
+            cumulative.append(running)
+        return weights, total_weight, tuple(cumulative)
+
+
 def _uniform_unit(source: XofByteSource) -> Decimal:
-    return Decimal(int.from_bytes(source.read(32), "big")) / Decimal(1 << 256)
+    # The rejection decision compares this value against a probability, so its
+    # quotient is computed at the declared precision rather than the caller's.
+    with localcontext(Context(prec=_DECIMAL_PRECISION)):
+        return Decimal(int.from_bytes(source.read(32), "big")) / Decimal(1 << 256)
 
 
 @dataclass(frozen=True)
@@ -218,13 +269,10 @@ class FiniteDiscreteGaussian:
                 f"boolean tail is a flag read as a truncation radius")
         if self.sigma <= 0 or self.tail < 0:
             raise SamplingError("sigma must be positive and tail nonnegative")
-        denominator = Decimal(2) * self.sigma * self.sigma
-        weights = tuple(
-            (-(Decimal(value * value) / denominator)).exp()
-            for value in range(-self.tail, self.tail + 1)
-        )
+        weights, total_weight, cumulative = _gaussian_tables(self.sigma,
+                                                             self.tail)
         object.__setattr__(self, "_weights", weights)
-        object.__setattr__(self, "_total_weight", sum(weights, Decimal(0)))
+        object.__setattr__(self, "_total_weight", total_weight)
         # Cumulative table for O(log n) inversion sampling. The old sampler
         # did a linear CDF scan, O(support) per draw; with the ZK-grade tail
         # (13 sigma) the support is ~3100 for the paper's largest profile
@@ -233,12 +281,7 @@ class FiniteDiscreteGaussian:
         # exactly the linear scan's "target < running" stopping point -- so
         # samples are byte-identical to the previous implementation for the
         # same seed. Verified against recorded test vectors.
-        cumulative = []
-        running = Decimal(0)
-        for weight in weights:
-            running += weight
-            cumulative.append(running)
-        object.__setattr__(self, "_cumulative", tuple(cumulative))
+        object.__setattr__(self, "_cumulative", cumulative)
 
     @property
     def support(self) -> tuple[int, ...]:
@@ -336,15 +379,19 @@ class RejectionPolicy:
 
     @property
     def gamma(self) -> Decimal:
-        return self.phi * self.T
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return self.phi * self.T
 
     @property
     def log_mu(self) -> Decimal:
-        return Decimal(1) / (Decimal(2) * self.phi) + Decimal(1) / (Decimal(2) * self.phi * self.phi)
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return Decimal(1) / (Decimal(2) * self.phi) + Decimal(1) / (
+                Decimal(2) * self.phi * self.phi)
 
     @property
     def mu(self) -> Decimal:
-        return self.log_mu.exp()
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return self.log_mu.exp()
 
 
 def rejection_log_probability(
@@ -360,16 +407,17 @@ def rejection_log_probability(
     """
     if len(response) != len(shift) or not response:
         raise SamplingError("response and shift dimensions must match")
-    response_norm = Decimal(squared_l2(response)).sqrt()
-    shift_norm = Decimal(squared_l2(shift)).sqrt()
-    if shift_norm >= policy.T:
-        return Decimal("-Infinity")
-    if policy.response_bound is not None and response_norm > policy.response_bound:
-        return Decimal("-Infinity")
-    inner = sum(a * b for a, b in zip(response, shift))
-    numerator = Decimal(-2 * inner + squared_l2(shift))
-    raw = numerator / (Decimal(2) * policy.gamma * policy.gamma) - policy.log_mu
-    return min(Decimal(0), raw)
+    with localcontext(Context(prec=_DECIMAL_PRECISION)):
+        response_norm = Decimal(squared_l2(response)).sqrt()
+        shift_norm = Decimal(squared_l2(shift)).sqrt()
+        if shift_norm >= policy.T:
+            return Decimal("-Infinity")
+        if policy.response_bound is not None and response_norm > policy.response_bound:
+            return Decimal("-Infinity")
+        inner = sum(a * b for a, b in zip(response, shift))
+        numerator = Decimal(-2 * inner + squared_l2(shift))
+        raw = numerator / (Decimal(2) * policy.gamma * policy.gamma) - policy.log_mu
+        return min(Decimal(0), raw)
 
 
 def accept_rejection(
@@ -382,8 +430,9 @@ def accept_rejection(
     log_probability = rejection_log_probability(response, shift, policy)
     if log_probability.is_infinite():
         return False, Decimal(0)
-    probability = log_probability.exp()
-    return _uniform_unit(source) < probability, probability
+    with localcontext(Context(prec=_DECIMAL_PRECISION)):
+        probability = log_probability.exp()
+        return _uniform_unit(source) < probability, probability
 
 
 def _concat_coefficients(elements: Sequence[RingElement]) -> tuple[int, ...]:
