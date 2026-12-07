@@ -692,6 +692,31 @@ def _docs_only_paths():
             if name.endswith('.md')]
 
 
+def missing_tracked_docs():
+    """Tracked ``docs/*.md`` the census will not read, repo-relative.
+
+    THE POPULATION, NOT ITS SIZE. `MIN_DOCS` is a floor, and a floor answers
+    "did the tree shrink a lot?" rather than "is this the set the rule is
+    written over?". MEASURED 2026-12-03 at e8ea0ca: 65 tracked documents, a
+    floor of 50, so fifteen could leave the population -- including
+    `docs/DESIGN.md`, the document a reader starts from and the file this
+    module's own docstring names as the pre-fix offender at line 52 -- with
+    every shipped arm still green and the census still reporting a clean
+    verdict. Tightening the floor would not have fixed it either: a swap
+    (delete one, add one) leaves the count unchanged.
+
+    Returns [] when git cannot answer, because an unanswerable git is not a
+    missing file; the caller's own census floor still applies in that case.
+    """
+    everything = _all_tracked_markdown()
+    if everything is None:
+        return []
+    read = {os.path.relpath(path, ROOT).replace(os.sep, '/')
+            for path in _docs_only_paths()}
+    return sorted(rel for rel in everything
+                  if rel.startswith('docs/') and rel not in read)
+
+
 def _tracked_markdown_outside_docs():
     """Tracked markdown the ``docs/`` walk cannot reach, or None if git failed.
 
@@ -772,6 +797,21 @@ class _DocScope(unittest.TestCase):
             '%d sentences from %d paragraphs means the splitter did nothing '
             'and every paragraph is being judged as one unbroken claim.'
             % (sents, paras))
+
+    def test_no_tracked_document_falls_outside_the_census(self):
+        """THE POPULATION ARM. Floors cannot catch a document leaving the set.
+
+        MEASURED at e8ea0ca: 65 tracked docs against MIN_DOCS 50, so removing
+        fifteen (or `docs/DESIGN.md` alone) left `files >= 50` and
+        `paras >= 500` both true and the offence count at zero -- a clean
+        verdict about a smaller tree than the rule is written over.
+        """
+        missing = missing_tracked_docs()
+        self.assertEqual(
+            missing, [],
+            '%d tracked document(s) are not read by this census, so its verdict '
+            'is about a smaller tree than the rule covers: %r'
+            % (len(missing), missing))
 
 
 class _DocPositiveControl(unittest.TestCase):
