@@ -152,6 +152,36 @@ def conservation_probe(bit_width: int = PROBE_BIT_WIDTH,
     values, weights = (small, large), (1, -1)
     exact_sum = relations.weighted_relation(values, weights, bit_width)
     packed_sum = relations.packed_bit_relation(values, weights, bit_width)
+
+    # THE REFUSAL DIRECTION ALONE IS NOT THE QUESTION, and testing only it was a
+    # defect. MEASURED 2026-12-20 at f750eae on this box: replacing both
+    # relations with `lambda v, w, bw: 999` -- a function that evaluates to a
+    # NONZERO constant for every input, including a genuinely conserved set --
+    # still published
+    #
+    #     conservation_probe()['exact']  ->  True
+    #     conservation_is_exact()        ->  True
+    #
+    # because `exact` was `exact_sum != 0 and packed_sum != 0`. "Refuses the
+    # counterfeiting pair" and "accepts a conserved pair" are two facts, and a
+    # constant satisfies the first while denying conservation entirely: under
+    # that mutant `weighted_relation((5, 5), (1, -1), 8)` returned 999 instead of
+    # 0, so EVERY amount set would be reported as creating value, and the
+    # figure meant to certify "this check is exact over Z" certified a check
+    # that refuses everything.
+    #
+    # So the conserved pair is measured too, on both relations, and `exact`
+    # requires both halves. The pair is (1, 1) at weight (1, -1) because 1 sits
+    # inside [0, 2^k) for every k in 1..64, so the accept arm is reachable at
+    # every profile the range allows rather than only at the widths large enough
+    # to hold the collision witness.
+    conserved_values, conserved_weights = (1, 1), (1, -1)
+    conserved_weighted = relations.weighted_relation(
+        conserved_values, conserved_weights, bit_width)
+    conserved_packed = relations.packed_bit_relation(
+        conserved_values, conserved_weights, bit_width)
+    refused_pair = exact_sum != 0 and packed_sum != 0
+    accepted_pair = conserved_weighted == 0 and conserved_packed == 0
     return {
         'available': True,
         'bit_width': bit_width,
@@ -161,7 +191,17 @@ def conservation_probe(bit_width: int = PROBE_BIT_WIDTH,
         'equal_mod_q': (small - large) % q == 0,
         'weighted_relation': exact_sum,
         'packed_bit_relation': packed_sum,
-        'exact': exact_sum != 0 and packed_sum != 0,
+        'exact': refused_pair and accepted_pair,
+        # The two halves are published separately so a False says WHICH half
+        # failed: a check that accepts the counterfeiting pair is not exact, and
+        # neither is a check that refuses a conserved one. Collapsing them into
+        # one boolean is the defect this measurement closed, and it would close
+        # it again one level up if only the conjunction were reported.
+        'refuses_collision_pair': refused_pair,
+        'accepts_conserved_pair': accepted_pair,
+        'conserved_pair': [1, 1],
+        'conserved_weighted_relation': conserved_weighted,
+        'conserved_packed_relation': conserved_packed,
     }
 
 
