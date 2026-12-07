@@ -38,9 +38,35 @@ from __future__ import annotations
 import argparse
 import hmac
 import json
+import sys
 import time
+from pathlib import Path
 
-AMOUNT_BYTES = 8
+# THE WIDTH COMES FROM THE SHIPPED CODE, NOT FROM A SECOND COPY OF THE NUMBER.
+#
+# This was a bare `AMOUNT_BYTES = 8`, and `pqct/recovery.py` carries its own
+# `AMOUNT_BYTES = 8`. Two literals that must agree, with nothing joining them:
+# this instrument describes an operation, and the operation is defined one file
+# away. MEASURED 2026-12-22 on DESKTOP-V52NF2O: this file imported nothing from
+# `pqct` (zero `import pqct` / `from pqct` lines), and the existing pin compared
+# the instrument's value to the literal 8 rather than to `recovery`, so both
+# sides of the comparison were the same hand-typed number.
+#
+# So a change to either side leaves a measurement of an operation the shipped
+# code no longer performs, with the build green. That is the shape this repo
+# keeps replacing with executed claims: a number recorded as evidence that
+# answers a question nobody asked is worse than no number, because nothing
+# about it looks wrong.
+#
+# Importing the constant makes the drift impossible rather than merely
+# detectable. The path insert is needed because this file is normally run as a
+# script from `tools/`, where `sys.path[0]` is `tools/` and the package sits one
+# level up.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from pqct.recovery import AMOUNT_BYTES  # noqa: E402
 
 # Magnitudes spanning the whole 64-bit range: 0, 1 significant byte, 2, 4, 6, 8.
 MAGNITUDES = [0, 1, 2**8 - 1, 2**16, 2**32, 2**48, 2**63 - 1]
