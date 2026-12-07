@@ -90,11 +90,11 @@
   rule 3 -- "`params.k` is never the amount width" -- is ENFORCED rather than
   only stated by `tests/test_amount_ceiling_rule3.py`: an AST census over
   `pqct/` and `tools/` resolves each amount-bound call's width argument through
-  local aliases and fails on any site deriving it from `params.k`. Measured 21
-  amount-bound call sites -- **20 in `pqct/`, 1 in `tools/`**, across five
+  local aliases and fails on any site deriving it from `params.k`. Measured 23
+  amount-bound call sites -- **22 in `pqct/`, 1 in `tools/`**, across five
   callees (`decompose_unsigned` 8, `amount_fits` 5, `amount_upper_bound` 3,
-  `modulus_covers_amounts` 3, `collision_witness` 2) -- **0** reading
-  `params.k`. The 21 is now a FIGURE rather than a recital: rule 3's census can
+  `modulus_covers_amounts` 4, `collision_witness` 3) -- **0** reading
+  `params.k`. The 23 is now a FIGURE rather than a recital: rule 3's census can
   answer "is the rule broken" and "did I parse any file", and cannot answer
   "how many sites did I judge", so the population was unmeasured and the
   guarantee shrank silently whenever a package stopped being reached or a

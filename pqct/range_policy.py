@@ -121,14 +121,69 @@ def collision_witness(bit_width: int, q: int):
     return small, large
 
 
-def conservation_is_exact() -> bool:
-    """The conservation relation is checked over Z, never mod q.
+#: The profile the exactness probe runs on. Exactness is a property of the
+#: CODE, not of a profile, so one profile answers it -- but it must be one where
+#: a collision provably exists, or an exact check and a mod-q one are
+#: indistinguishable and the probe would report whichever it liked.
+PROBE_BIT_WIDTH = 15
+PROBE_MODULUS = 12289
 
-    A function rather than a constant so the claim is importable and greppable
-    from the tests that depend on it. If this ever becomes False, the
-    counterfeiting case in tests/test_range_policy.py stops being rejected.
+
+def conservation_probe(bit_width: int = PROBE_BIT_WIDTH,
+                       q: int = PROBE_MODULUS) -> dict:
+    """Run the shipped conservation relation over a pair that must be refused.
+
+    The pair is distinct as integers and equal mod q, so an exact-integer
+    check refuses it and a mod-q check accepts it. Everything the figure rests
+    on is returned, so the number can be checked rather than trusted.
+
+    Raises for a profile where no such pair exists (`modulus_covers_amounts`
+    True means 2^k <= q): the two implementations are indistinguishable there,
+    and reporting a figure would answer a question the profile cannot ask.
     """
-    return True
+    from . import relations          # local: relations imports this module
+
+    if modulus_covers_amounts(bit_width, q):
+        raise RangePolicyError(
+            "profile q=%d covers width %d, so no two in-range amounts are "
+            "congruent and an exact check cannot be told from a mod-q one; "
+            "probe a narrower width or a smaller modulus" % (q, bit_width))
+    small, large = collision_witness(bit_width, q)
+    values, weights = (small, large), (1, -1)
+    exact_sum = relations.weighted_relation(values, weights, bit_width)
+    packed_sum = relations.packed_bit_relation(values, weights, bit_width)
+    return {
+        'available': True,
+        'bit_width': bit_width,
+        'q': q,
+        'pair': [small, large],
+        'distinct_as_integers': small != large,
+        'equal_mod_q': (small - large) % q == 0,
+        'weighted_relation': exact_sum,
+        'packed_bit_relation': packed_sum,
+        'exact': exact_sum != 0 and packed_sum != 0,
+    }
+
+
+def conservation_is_exact(bit_width: int = PROBE_BIT_WIDTH,
+                          q: int = PROBE_MODULUS) -> bool:
+    """Is the conservation relation evaluated over Z rather than mod q?
+
+    DERIVED, NOT DECLARED -- and this function used to declare it. It was
+    `return True`, a frozen literal publishing a property of code it never
+    read. MEASURED 2026-12-19 at 103d8c6a: appending `% 12289` to
+    `relations.packed_bit_relation` makes the counterfeiting pair from this
+    module's own header (credit 4094, debit 4094+q) evaluate to 0 -- a
+    value-creating amount set reported as conserved -- and this function still
+    returned True, and `describe()` still published True beside it. A figure
+    that cannot move when the code it describes is inverted is not a
+    measurement of that code.
+
+    So it now runs the relation and reports whether the shipped path refused
+    the pair. BOTH the exact weighted sum and the packed bit-column relation
+    are asked, because a profile can be exact in one and mod-q in the other.
+    """
+    return conservation_probe(bit_width, q)['exact']
 
 
 def describe(bit_width: int, q: int) -> dict:
@@ -150,6 +205,11 @@ def describe(bit_width: int, q: int) -> dict:
         # them instead of trusting the note.
         'collision_exists': not covers,
         'conservation_is_exact': conservation_is_exact(),
+        # The figure above is a property of the CODE, so the profile it was
+        # measured on is carried beside it rather than left to be assumed: a
+        # reader comparing this record to their own profile needs to know these
+        # are not the same question.
+        'conservation_probe': conservation_probe(),
         'note': (
             'amounts are distinct elements of Z_q'
             if covers else

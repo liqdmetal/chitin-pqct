@@ -66,15 +66,15 @@ import test_amount_ceiling_rule3 as rule3  # noqa: E402
 
 #: The figure `docs/ROADMAP.md` states, and the breakdown that makes a
 #: substitution visible where a bare total would hide it.
-DOCUMENTED_TOTAL = 21
+DOCUMENTED_TOTAL = 23
 DOCUMENTED_BY_CALLEE = {
     "decompose_unsigned": 8,
     "amount_fits": 5,
     "amount_upper_bound": 3,
-    "modulus_covers_amounts": 3,
-    "collision_witness": 2,
+    "modulus_covers_amounts": 4,
+    "collision_witness": 3,
 }
-DOCUMENTED_BY_PACKAGE = {"pqct": 20, "tools": 1}
+DOCUMENTED_BY_PACKAGE = {"pqct": 22, "tools": 1}
 
 
 def _amount_bound_sites(text, filename="<memory>"):
