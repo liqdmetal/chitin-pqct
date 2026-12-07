@@ -1,0 +1,43 @@
+fix(pqct): derive the profile id from Decimal values, not their spelling
+
+`_policy_fields` serialized every non-bytes field with `str()`, and `str()` is
+not canonical for `Decimal`:
+
+    Decimal("10") == Decimal("1E+1")              -> True
+    str(Decimal("10")) == str(Decimal("1E+1"))    -> False  ("10" vs "1E+1")
+
+`VerifierConfig.profile_id` is a security boundary — a transaction carries a
+32-byte profile id, `decode_transaction` refuses bytes whose id is not the
+node's pinned id, and `transaction_statement` mixes the id into the
+Fiat-Shamir statement. So two operators configuring the SAME bounds derived
+DIFFERENT profile ids, and disagreed about which proofs are valid while
+agreeing about every parameter.
+
+Measured at the pre-fix tree: two configs whose phi2 is the same number
+produced ids 1ecf575f... and 37353e49... — a different profile for the same
+profile.
+
+`_decimal_field` emits one plain-notation form per value: trailing zeros
+trimmed, negative zero collapsed onto "0", non-finite values passed through
+as text so a NaN cannot explode the hash. The bound is on the EXPONENT, not
+on the printed length — the first attempt used a length test and would have
+pushed legitimate ~100-digit bounds onto the fallback, moving every profile
+id; the pinned-id guard caught that before it landed.
+
+Byte-neutral at the precision the package pins for itself: every Decimal a
+real constructor produces is already in the emitted form, so no stored
+transaction's profile id changes and no vectors needed re-pinning. Asserted,
+and the id of a real configuration is pinned so a future drift fails loudly.
+
+A SECOND, PRE-EXISTING defect found by the same pin and NOT fixed here:
+`profile_id` also moves with the ambient Decimal precision, because bounds
+are derived through `Decimal.sqrt()` at construction. Measured: ids
+f0144b7c / 27d65062 / 0316a570 at prec 28 / 60 / 80. The control proves the
+old serializer varies the same way, so it is not a regression from this
+change. Fixing it means pinning precision inside two constructors, which
+changes serialized bytes for every fixture — a deliberate wire decision, not
+a side effect of this one.
+
+Tests: 845 passed, 191 subtests (was 829 / 128). New file pins both
+properties plus a negative control that restates the old serializer
+test-locally and asserts it DOES collide, so the guard is not vacuous.

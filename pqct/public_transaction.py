@@ -24,11 +24,47 @@ MAX_TRANSACTION_BYTES = 2 * 1024 * 1024
 MAX_AMOUNTS = 32
 
 
+def _decimal_field(value):
+    """One canonical text form per Decimal VALUE, not per Decimal spelling.
+
+    `str()` is not canonical: `Decimal("10")` and `Decimal("1E+1")` are the
+    same NUMBER and serialize as "10" and "1E+1", so two implementations that
+    agree on every bound would derive different profile ids for the same
+    profile. That is a cross-context defect: the profile id is what a proof is
+    bound to, so a disagreement about its spelling is a disagreement about
+    which proofs are valid.
+
+    Plain notation, trailing zeros trimmed, so equal values collapse and
+    distinct values stay distinct. Bounded: a pathological exponent falls back
+    to the exponent form rather than materializing a million digits.
+    """
+    if not value.is_finite():
+        return str(value)
+    if value == 0:
+        return "0"            # also collapses Decimal("-0") onto "0"
+    # Bound on the EXPONENT, not on the printed length: real profile bounds are
+    # ~100-digit plain decimals, so a length test would push legitimate bounds
+    # onto the fallback and move every profile id. A pathological exponent is
+    # the thing that must not be materialised.
+    if value.adjusted() > 64 or value.adjusted() < -64:
+        return str(value.normalize())
+    plain = format(value, "f")
+    if "." in plain:
+        plain = plain.rstrip("0").rstrip(".")
+    return plain or "0"
+
+
 def _policy_fields(value):
-    return {field.name: (getattr(value, field.name).hex()
-                        if isinstance(getattr(value, field.name), bytes)
-                        else str(getattr(value, field.name)))
-            for field in fields(value)}
+    out = {}
+    for field in fields(value):
+        raw = getattr(value, field.name)
+        if isinstance(raw, bytes):
+            out[field.name] = raw.hex()
+        elif isinstance(raw, Decimal):
+            out[field.name] = _decimal_field(raw)
+        else:
+            out[field.name] = str(raw)
+    return out
 
 
 @dataclass(frozen=True)
