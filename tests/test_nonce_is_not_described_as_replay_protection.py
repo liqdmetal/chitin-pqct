@@ -59,6 +59,7 @@ claim.
 import os
 import re
 import subprocess
+import sys
 import tokenize
 import unittest
 
@@ -87,6 +88,22 @@ NONCE = re.compile(r'\bnonce', re.I)
 #: must not turn this red for the wrong reason.
 MIN_FILES = 60
 
+#: ``tools/`` is shipping prose too. It holds 19 tracked production scripts a
+#: reader runs, and no census read them: this file walked ``pqct/`` only and the
+#: docs census covers markdown. Measured 2026-12-05 at 0b7ffbc: 19 files, 1,710
+#: prose lines, 0 offences -- so this widening is COVERAGE and not a repair,
+#: which is precisely the case where a silent narrowing is never noticed.
+TOOLSDIR = os.path.join(ROOT, 'tools')
+TOOLS_MIN_FILES = 15
+TOOLS_MIN_PROSE = 1000
+
+#: Scope names for the source census. ``pkg-only`` is the PRE-FIX scope, kept as
+#: a parameter rather than deleted, because that is how the negative control
+#: reproduces the defect: it narrows the walk back to what shipped and measures
+#: what the guard then cannot see.
+SCOPE_POLICED = 'policed'
+SCOPE_PKG_ONLY = 'pkg-only'
+
 
 def _prose_lines(path):
     """(lineno, text) for every comment and string-literal line in `path`."""
@@ -102,34 +119,92 @@ def _prose_lines(path):
     return out
 
 
-def _census():
-    """(files, parse_failures, prose_lines, offenders) over pqct/."""
+def _is_test_module(path, root):
+    """Whether `path` is a test module rather than shipping prose.
+
+    Name-based, and deliberately NOT ``*test*``: ``tools/run_testnet.py`` is a
+    production script that runs a testnet, and a substring rule would drop it
+    from the census while reporting a clean verdict over a file the rule is
+    written for. Only the two unittest conventions and a ``tests`` directory
+    component count.
+    """
+    name = os.path.basename(path)
+    if name.startswith('test_') or name.endswith('_test.py'):
+        return True
+    rel = os.path.relpath(path, root).replace(os.sep, '/')
+    return rel.startswith('tests/') or '/tests/' in rel
+
+
+def _py_under(root):
+    """Every ``*.py`` under `root`, sorted absolute paths."""
+    out = []
+    for dirpath, _dirnames, names in os.walk(root):
+        for name in sorted(names):
+            if name.endswith('.py'):
+                out.append(os.path.join(dirpath, name))
+    return sorted(out)
+
+
+def _census_paths(scope=SCOPE_POLICED):
+    """Absolute paths the source census reads under `scope`."""
+    paths = _py_under(PKG)
+    if scope == SCOPE_PKG_ONLY:
+        return sorted(paths)
+    paths = paths + [path for path in _py_under(TOOLSDIR)
+                     if not _is_test_module(path, TOOLSDIR)]
+    return sorted(set(paths))
+
+
+def _all_tracked_py():
+    """Production ``*.py`` git tracks under the two roots, repo-relative.
+
+    None when git cannot answer, so a caller fails loudly instead of comparing
+    the census against a set derived from the same walk it is checking.
+    """
+    try:
+        proc = subprocess.run(['git', '-C', ROOT, 'ls-files', '*.py'],
+                              capture_output=True, text=True)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    keep = []
+    for rel in (r.strip().replace(chr(92), '/') for r in proc.stdout.splitlines()):
+        if not rel:
+            continue
+        if not (rel.startswith('pqct/') or rel.startswith('tools/')):
+            continue
+        top = os.path.join(ROOT, rel.split('/')[0])
+        if _is_test_module(os.path.join(ROOT, *rel.split('/')), top):
+            continue
+        keep.append(rel)
+    return sorted(keep)
+
+
+def _census(scope=SCOPE_POLICED):
+    """(files, parse_failures, prose_lines, offenders) over `scope`."""
     files = 0
     failed = 0
     read = 0
     offenders = []
-    for dirpath, _dirnames, names in os.walk(PKG):
-        for name in sorted(names):
-            if not name.endswith('.py'):
+    for path in _census_paths(scope):
+        files += 1
+        try:
+            lines = _prose_lines(path)
+        except (tokenize.TokenError, SyntaxError, IndentationError):
+            failed += 1
+            continue
+        for lineno, text in lines:
+            read += 1
+            if not NONCE.search(text):
                 continue
-            path = os.path.join(dirpath, name)
-            files += 1
-            try:
-                lines = _prose_lines(path)
-            except (tokenize.TokenError, SyntaxError, IndentationError):
-                failed += 1
+            lowered = text.lower()
+            if not any(phrase in lowered for phrase in PHRASES):
                 continue
-            for lineno, text in lines:
-                read += 1
-                if not NONCE.search(text):
-                    continue
-                lowered = text.lower()
-                if not any(phrase in lowered for phrase in PHRASES):
-                    continue
-                if NEGATION.search(text):
-                    continue
-                rel = os.path.relpath(path, ROOT).replace(os.sep, '/')
-                offenders.append((rel, lineno, text.strip()))
+            if NEGATION.search(text):
+                continue
+            rel = os.path.relpath(path, ROOT).replace(os.sep, '/')
+            offenders.append((rel, lineno, text.strip()))
     return files, failed, read, offenders
 
 
@@ -213,6 +288,261 @@ class _Rule(unittest.TestCase):
         # guard cannot creep from the nonce to every use of the word replay.
         self.assertFalse(_is_offence(
             'txid-only tracking is not replay protection'))
+
+
+class _SourceScope(unittest.TestCase):
+    """The scope is part of the rule, not an implementation detail.
+
+    ``docs/ROADMAP.md`` P1 forbids describing the envelope nonce as replay
+    protection -- the rule is about SHIPPED PROSE, and prose ships in ``tools/``
+    as much as in ``pqct/``. Until this change the source census walked
+    ``pqct/`` only, so 19 tracked production scripts (1,710 prose lines) were
+    judged by nothing while the guard returned a clean verdict about the tree.
+
+    This is the same shape the docs census already closed one level out: a
+    census narrower than the rule it enforces reports a true number about the
+    files it read and says nothing about the ones it skipped. Measured here at
+    ``0b7ffbc``: 0 offences in ``tools/``, so this widening is COVERAGE and not
+    a repair -- which is exactly the case where a narrow scope is never
+    noticed.
+    """
+
+    def test_the_census_reads_every_tracked_production_module(self):
+        """THE SCOPE GUARD. Fails at 0b7ffbc: 72 files read, 91 tracked."""
+        tracked = _all_tracked_py()
+        if tracked is None:
+            self.fail('git ls-files *.py failed, so the set of production '
+                      'modules this census is required to read is unknown and '
+                      'a clean verdict cannot be distinguished from a narrow '
+                      'one.')
+        files, _failed, _read, _offenders = _census()
+        self.assertEqual(
+            files, len(tracked),
+            'the source census read %d modules while git tracks %d under '
+            'pqct/ and tools/. The rule is written over every shipping '
+            'module, so a file this census does not open is a file the rule '
+            'silently does not apply to:\n%s'
+            % (files, len(tracked), '\n'.join(
+                '  not read: %s' % rel for rel in tracked
+                if rel not in {os.path.relpath(p, ROOT).replace(os.sep, '/')
+                               for p in _census_paths()})))
+
+    def test_the_widened_scope_adds_the_prose_it_claims_to(self):
+        """A widened scope must move the count, or it widened nothing.
+
+        Measured independently of ``_census_paths``: this walks ``tools/`` with
+        the same low-level helper the pre-fix census used and counts the prose
+        directly, so both numbers exist on either tree and this arm fails by
+        VALUE pre-fix (7,746 read against 6,036 + the tools/ total) rather than
+        by a missing symbol.
+        """
+        pkg_prose = 0
+        for path in _py_under(PKG):
+            try:
+                pkg_prose += len(_prose_lines(path))
+            except (tokenize.TokenError, SyntaxError, IndentationError):
+                pass
+
+        tools_paths = [p for p in _py_under(TOOLSDIR)
+                       if not _is_test_module(p, TOOLSDIR)]
+        self.assertGreaterEqual(
+            len(tools_paths), TOOLS_MIN_FILES,
+            'only %d production modules under tools/, so this arm proves '
+            'nothing about widening and should be removed rather than kept as '
+            'a green tick.' % len(tools_paths))
+
+        tools_prose = 0
+        for path in tools_paths:
+            try:
+                tools_prose += len(_prose_lines(path))
+            except (tokenize.TokenError, SyntaxError, IndentationError):
+                pass
+        self.assertGreaterEqual(
+            tools_prose, TOOLS_MIN_PROSE,
+            'tools/ holds %d prose lines, below the %d floor, so the widening '
+            'would move the count for a reason other than coverage.'
+            % (tools_prose, TOOLS_MIN_PROSE))
+
+        _files, _failed, read, _offenders = _census()
+        self.assertGreaterEqual(
+            read, pkg_prose + tools_prose,
+            'the census read %d prose lines but pqct/ alone holds %d and '
+            'tools/ holds %d, so %d lines of tracked prose were never judged.'
+            % (read, pkg_prose, tools_prose,
+               pkg_prose + tools_prose - read))
+
+    def test_the_narrow_scope_reproduces_the_old_reading(self):
+        """The pre-fix scope stays reproducible, and it really is narrower.
+
+        ``SCOPE_PKG_ONLY`` exists so the negative control has something to
+        narrow back to. If it ever equalled the policed scope, the control
+        below would pass on both trees and stop proving anything.
+        """
+        pkg_only = _census(SCOPE_PKG_ONLY)
+        policed = _census()
+        self.assertEqual(
+            pkg_only[0], len(_py_under(PKG)),
+            'the pkg-only scope read %d files but pqct/ holds %d, so it is not '
+            'the scope that shipped.' % (pkg_only[0], len(_py_under(PKG))))
+        self.assertLess(
+            pkg_only[0], policed[0],
+            'the pkg-only scope (%d files) is not narrower than the policed '
+            'scope (%d files), so the widening moved nothing and the control '
+            'below is vacuous.' % (pkg_only[0], policed[0]))
+
+    def test_a_wider_scope_still_reports_no_offence(self):
+        """The widening must not turn a clean tree red for the wrong reason.
+
+        If the scope change pulled in a vendored script or generated output
+        that merely mentions the phrase, the guard would go red on prose nobody
+        wrote as a claim -- and the fix would be reverted instead of read.
+        """
+        _files, _failed, _read, offenders = _census()
+        self.assertEqual(offenders, [],
+                         'widening the scope found offences, which must be '
+                         'read before this lands:\n%s'
+                         % '\n'.join('  %s:%d %s' % o for o in offenders))
+
+    def test_run_testnet_is_production_prose_not_a_test_module(self):
+        """The test-module rule may not swallow a production script.
+
+        ``tools/run_testnet.py`` runs a testnet; it is not a test. A substring
+        rule (``'test' in name``) would exclude it from the census while
+        reporting a clean verdict over a file the rule is written for. This
+        pins the name-based convention against that shortcut.
+        """
+        path = os.path.join(TOOLSDIR, 'run_testnet.py')
+        self.assertTrue(os.path.exists(path),
+                        'tools/run_testnet.py is gone, so this control can no '
+                        'longer show that a substring rule would be wrong.')
+        self.assertFalse(
+            _is_test_module(path, TOOLSDIR),
+            'tools/run_testnet.py is now classified a test module, so a '
+            'production script the rule governs is outside the census.')
+        # ...and a real test module is still a test module, so the rule is not
+        # simply "never exclude anything".
+        tests_dir = os.path.join(ROOT, 'tests')
+        sample = os.path.join(tests_dir, 'test_binding_spec.py')
+        self.assertTrue(os.path.exists(sample), 'tests/test_binding_spec.py '
+                        'is gone, so this arm cannot show the rule excludes '
+                        'anything at all.')
+        self.assertTrue(_is_test_module(sample, ROOT))
+
+
+class _SourceScopeControls(unittest.TestCase):
+    """Mutation battery, because this change repaired NOTHING.
+
+    ``tools/`` holds 0 offences today, so unlike the ``tx_envelope.py:12`` and
+    ``docs/DESIGN.md`` fixes there is no pre-fix tree that fails: the widening
+    adds coverage, and coverage that nobody can falsify is indistinguishable
+    from a widened ``if`` that does nothing. The repo's idiom for exactly this
+    case (``tests/test_amount_bound_site_count.py``) is to mutate the new code
+    and require every mutant to be caught BY VALUE, so each arm below breaks
+    one part of the widening and asserts the number moves.
+    """
+
+    def _patched(self, attr, value, fn):
+        """Run `fn` with one module global replaced."""
+        module = sys.modules[__name__]
+        original = getattr(module, attr)
+        setattr(module, attr, value)
+        try:
+            return fn()
+        finally:
+            setattr(module, attr, original)
+
+    def test_mutant_empty_tools_tree_is_caught_by_value(self):
+        """Mutant 1: point TOOLSDIR at an empty directory.
+
+        This is the shape the whole defect had before the change -- a walk over
+        one root reporting a clean verdict about the tree. The policed file
+        count must collapse to the pkg-only count, which the scope guard
+        rejects.
+        """
+        import tempfile
+        empty = tempfile.mkdtemp(prefix='chitin-empty-tools-')
+        policed = self._patched('TOOLSDIR', empty, lambda: _census())
+        pkg_only = _census(SCOPE_PKG_ONLY)
+        self.assertEqual(
+            policed[0], pkg_only[0],
+            'an empty tools/ tree read %d files while pkg-only read %d, so '
+            'the widening is reading something this control did not remove.'
+            % (policed[0], pkg_only[0]))
+        self.assertLess(
+            policed[0], _census()[0],
+            'the mutant did not move the count (%d vs %d), so the control is '
+            'vacuous and the widening is not load-bearing.'
+            % (policed[0], _census()[0]))
+
+    def test_mutant_offence_in_tools_is_seen_by_policed_scopes_only(self):
+        """Mutant 2: plant a real offence in a tools/ script.
+
+        The sharpest arm. It proves the widened scope can SEE an offence the
+        pre-fix scope could not, so the clean verdict in ``tools/`` is a reading
+        and not a blind spot -- the exact distinction this repo's defect class
+        keeps collapsing.
+        """
+        import tempfile
+        staging = tempfile.mkdtemp(prefix='chitin-offence-tools-')
+        planted = os.path.join(staging, 'not_a_test_script.py')
+        with open(planted, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('# nonce -- per-tx uniqueness (replay protection)\n'
+                     'VALUE = 1\n')
+
+        policed = self._patched('TOOLSDIR', staging, lambda: _census())
+        pkg_only = _census(SCOPE_PKG_ONLY)
+
+        self.assertEqual(
+            pkg_only[3], [],
+            'the pkg-only scope reported offences, so this arm cannot show '
+            'that a tools/ offence is invisible to it:\n%s'
+            % '\n'.join('  %s:%d %s' % o for o in pkg_only[3]))
+        rel_expected = os.path.relpath(planted, ROOT).replace(os.sep, '/')
+        seen = [o for o in policed[3] if o[0] == rel_expected]
+        self.assertEqual(
+            len(seen), 1,
+            'the widened scope did not report the planted offence at %s, so '
+            'the clean tools/ verdict may be a walk that finds nothing. '
+            'Offenders seen: %r' % (rel_expected, policed[3]))
+
+    def test_mutant_substring_test_rule_drops_a_production_script(self):
+        """Mutant 3: classify test modules by substring instead of by name.
+
+        ``tools/run_testnet.py`` is production prose. A ``'test' in name`` rule
+        excludes it, shrinking the census while still printing a clean verdict
+        -- so the exclusion rule is as load-bearing as the walk itself.
+        """
+        real = _is_test_module(os.path.join(TOOLSDIR, 'run_testnet.py'),
+                               TOOLSDIR)
+        self.assertFalse(real, 'precondition: run_testnet.py is production')
+
+        def substring_rule(path, root):
+            return 'test' in os.path.basename(path).lower()
+
+        mutant_excludes = substring_rule(
+            os.path.join(TOOLSDIR, 'run_testnet.py'), TOOLSDIR)
+        self.assertTrue(
+            mutant_excludes,
+            'the mutant rule did not exclude run_testnet.py, so this control '
+            'cannot demonstrate the damage it causes.')
+        self.assertNotEqual(
+            real, mutant_excludes,
+            'the real rule and the substring rule agree on run_testnet.py, so '
+            'the name-based rule is not doing the work claimed for it.')
+
+    def test_the_unmutated_tree_is_clean_in_both_scopes(self):
+        """Counter-arm: the mutants above must be the only thing that goes red.
+
+        A battery where everything fails proves only that something is broken.
+        Both scopes must report 0 offences on the real tree.
+        """
+        pkg_only = _census(SCOPE_PKG_ONLY)
+        policed = _census()
+        self.assertEqual(pkg_only[3], [])
+        self.assertEqual(policed[3], [])
+        self.assertGreater(policed[0], pkg_only[0],
+                           'the two scopes read the same number of files, so '
+                           'no mutant above can distinguish them.')
 
 
 class _GuardClassBoundary(unittest.TestCase):
