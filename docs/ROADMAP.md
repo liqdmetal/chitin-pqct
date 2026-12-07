@@ -122,7 +122,25 @@
   signature level, which is stronger than an address but is not an account.
   Pinned by `tests/test_six_field_binding.py` (8 tests: 5 pins, 3 controls),
   reading operands as AST (receiver, attribute) pairs rather than as text.
-- [ ] Add negative, overflow, replay, and cross-context rejection tests.
+- [x] Add negative, overflow, replay, and cross-context rejection tests.
+  All four are now pinned. Negative: `tests/test_decoder_negative_coverage.py`
+  (6 refusals a crafted payload reaches) and
+  `tests/test_envelope_decoder_refusals.py`. Cross-context:
+  `tests/test_cross_context_binding.py` (11 tests; chain_id, nonce, expiry
+  and prev-root swaps refused by the verifier itself). Replay:
+  `tests/test_txid_identity.py`, including the control that a re-signed
+  duplicate is refused by NOTE STATE (`already spent`) and never by the
+  txid guard. Overflow: `tests/test_overflow_rejection.py` (6 tests) — and
+  measuring it first changed the claim. There is no range check at the
+  node and none is needed, because an overflowing amount is
+  UNREPRESENTABLE: `relations.decompose_unsigned` emits exactly `width`
+  bits and refuses `v >= 2**width`, so no bit vector exists to commit to;
+  and `decode_transaction` pins the wire's `bit_width` to `config.p5.k`,
+  so a peer cannot widen the field past the profile it claims. "The node
+  rejects an overflow" and "an overflow never reaches the node" are
+  different claims and only the second is true; both halves are pinned,
+  with controls that the largest representable amount (2**k - 1) still
+  proves end-to-end and the unpatched wire still decodes.
 
 ## P3 — Engineering
 
