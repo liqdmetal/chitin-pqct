@@ -65,6 +65,16 @@
   Z_q, so a mod-q conservation check would mint it while the exact check rejects
   it at -q. Residual: the wire format does not yet STATE `k` per profile beyond
   `VerifierConfig`'s 1..64; no numeric amount ceiling is fixed for the testnet.
+  Both residuals are now specified rather than only noted. The first is
+  `docs/RING_PARAMETER_K.md` (commit 6f0bc05): `k` spells THREE quantities -- the
+  square matrix order enforced by `Matrix`, the vector length enforced by
+  `Vector`, and the amount bit width (`Protocol5Parameters.k`), which is the
+  field `VerifierConfig` actually compares -- while `HMCKey` enforces none of
+  them and publishes `params.k` anyway. Measured: the production generator with
+  default parameters emits a header stating `k=2` beside `ring_rows=8`, and no
+  bound catches the mix-up because `MAX_RING_ROWS` and `MAX_BIT_WIDTH` are both
+  64. Fixing it changes serialized bytes and 54 construction sites, so it is
+  recorded, not applied. The amount ceiling remains OPEN and unowned.
 
 ## P2 — Proof system
 
