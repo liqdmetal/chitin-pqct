@@ -20,7 +20,31 @@ Because `envelope_statement()` output IS the statement the proofs are
 generated and verified against, mutating any field invalidates both proofs.
 
 The txid is the hash of the canonical encoding, so it inherits the codec's
-malleability rejection: there is exactly one byte string per transaction.
+malleability rejection: for a FIXED proof and a FIXED signature set there is
+exactly one byte string.
+
+That qualifier is load-bearing, and the unqualified version of this sentence was
+FALSE. MEASURED 2026-11-24: ML-DSA-65 signing is RANDOMIZED -- two signatures
+over one message from one key are both 3,309 bytes and DIFFER. This encoder
+appends those signatures and compute_txid hashes the whole payload, so an owner
+who re-signs one logical spend produces a different payload (6,568 of 11,183
+bytes differed in the run that found this) carrying a different txid, and each
+is individually accepted. The txid is a PAYLOAD identity, not a TRANSACTION
+identity.
+
+What that means for replay, stated so no reader has to infer it: the guard
+keyed on (chain_id, txid) catches VERBATIM replay only. A re-signed duplicate is
+refused by the SPENT-NOTE SET instead -- measured: the same note, re-signed,
+rejected as `note <id> already spent (double-spend)` and never as `replay`.
+Double-spending is therefore prevented, but by note state rather than by the
+txid, and nothing here may describe the txid as making replay impossible.
+docs/TESTNET_SCOPE.md already gets this right by naming "verbatim replay"
+specifically; only this docstring overclaimed.
+
+PROOF-ONLY transactions (allow_proof_only, no notes, no signatures) ARE
+deterministic: a seeded prover plus zero signature bytes yields one payload and
+one txid, so verbatim replay is the only duplicate they can have. Pinned by
+tests/test_txid_identity.py.
 
 RESEARCH STATUS: this is replay/state plumbing for an EXPERIMENTAL network
 with valueless tokens. It does not make the underlying proofs sound.
