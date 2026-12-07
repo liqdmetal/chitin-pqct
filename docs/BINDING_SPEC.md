@@ -101,8 +101,33 @@ tracking. Neither is a nonce check.
 
 `ReplayGuard.check_and_record()` — the only code that looks at the nonce for
 uniqueness — has **zero production callers**. `ExperimentalNode` constructs a
-`ReplayGuard` and then only copies its `.seen` set around; it never calls
-`check_and_record`, so the set stays empty forever.
+`ReplayGuard` and then only copies one of its two stores around; it never calls
+`check_and_record`, so the nonce namespace fills with nothing for the life of
+the node.
+
+The guard keeps **two stores, because the node writes one of them and nothing
+writes the other**:
+
+```text
+seen        (chain_id, nonce)   the NONCE namespace. Nothing in the node
+                                writes it, so it stays empty forever. Only
+                                check_and_record writes here.
+seen_txids  (chain_id, txid)    the NODE's own committed transaction markers.
+                                Written by seal_block, never by the guard's
+                                own check.
+```
+
+Before the split both populations were written into the single `.seen`
+attribute, so "the node has recorded this transaction" and "the nonce namespace
+has consumed 7" were one unlabelled set and no reader — human or test — could
+say which question a member answered. Measured 2026-12-05 on the pre-split
+tree: after one sealed block, `guard.seen` held exactly one member, a
+`(chain_id, 32-byte txid)` pair, and zero members whose second element was an
+integer. `check_and_record` on a fresh guard stored `(chain_id, 7)` with an
+integer, so the two key spaces cannot intersect: `(chain, 7) == (chain, txid)`
+is `False` for every txid. The consequence a reader could reach without the
+split: seeding `seen` with the node's own marker left `check_and_record`
+free to accept nonce 7 as fresh.
 
 ### Two defects in the guard, if it were wired up
 

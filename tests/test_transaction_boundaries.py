@@ -78,6 +78,7 @@ class BoundaryRegressions(NodeTestBase):
             with self.subTest(size=len(hostile)):
                 self.assertFalse(self.node.submit(hostile)[0])
                 self.assertEqual(self.node.guard.seen, set())
+                self.assertEqual(self.node.guard.seen_txids, set())
         self.assertTrue(self.node.submit(payload)[0])
 
     def test_foreign_bounds_profile_cannot_override_node_policy(self):

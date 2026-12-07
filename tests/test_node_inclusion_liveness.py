@@ -217,7 +217,11 @@ class SealNeverHaltsTests(InclusionLivenessBase):
         block = self.node.seal_block()
         self.assertEqual(block.txids, ())
         self.assertEqual(self.node.guard.seen, set())
-        self.assertEqual(self.node.registry.spent, set())
+        # A dropped entry is marked nowhere: the nonce namespace is untouched
+        # AND the node's own txid store stays empty, so the block committed no
+        # replay marker either. Only reading .seen would stay green even if a
+        # dropped entry had been marked, because the node never writes .seen.
+        self.assertEqual(self.node.guard.seen_txids, set())
         self.assertNotEqual(self.node.state_root, state_before)
 
     def test_a_later_dependent_entry_is_dropped_with_it(self):

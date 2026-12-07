@@ -302,15 +302,19 @@ class NonceBindingTests(_Harness):
         self.assertIn("replay", reason)
 
     def test_the_node_never_consults_the_replay_guard(self):
-        """Measured: guard.seen stays empty across two accepted transfers.
+        """Measured: neither guard store fills from admission alone.
 
-        The guard is constructed and its set copied around, but
+        The guard is constructed and its txid store seeded, but
         check_and_record is never called, so the only nonce-uniqueness code in
-        the tree never runs.
+        the tree never runs. BOTH stores are read below: after the split,
+        `.seen` is the nonce namespace (which the node never writes) and
+        `.seen_txids` is the node's own store. Asserting only on `.seen` would
+        stay green whether or not the node recorded anything.
         """
         self.node.submit(self.payload(self.envelope(7), seed=b"seed-A"))
         self.node.submit(self.payload(self.envelope(7), seed=b"seed-B"))
-        self.assertEqual(len(self.node.guard.seen), 0)
+        self.assertEqual(set(self.node.guard.seen), set())
+        self.assertEqual(set(self.node.guard.seen_txids), set())
 
     def test_check_and_record_has_no_production_caller(self):
         self.assertEqual(_callers("check_and_record", "tx_envelope.py"), [])

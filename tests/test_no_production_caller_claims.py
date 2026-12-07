@@ -101,8 +101,16 @@ DOCUMENTED_PRODUCTION_SITES = {
 
 #: Test-package call sites. Pinned so "the test suite exercises it and nothing
 #: else does" is a measured sentence on both halves, not half of one.
+#:
+#: `check_and_record` moved 10 -> 13 on 2026-12-05, and the delta is recorded here
+#: rather than absorbed: tests/test_guard_stores_are_two_populations.py adds
+#: exactly three calls, all to the guard directly (two in the key-shape arm --
+#: one accepted, one refused duplicate -- and one in the counter-arm that pins
+#: the guard's own nonce semantics are unchanged by the store split). No call was
+#: added to production code; the production figure for this name is still zero
+#: and is asserted separately.
 DOCUMENTED_TEST_CALLERS = {
-    "check_and_record": 10,
+    "check_and_record": 13,
     "authorize_spend": 13,
     "address_for": 1,
     "authorization_message": 9,

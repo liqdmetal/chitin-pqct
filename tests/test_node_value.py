@@ -176,11 +176,16 @@ class NodeValueTests(unittest.TestCase):
 
     def test_read_only_validation_and_eviction_leave_committed_state_unchanged(self):
         payload = self._transaction().encode(self.config)
-        before = dict(self.node.registry.unspent), set(self.node.guard.seen), self.node.state_root
+        # The replay markers this test protects are the NODE's own, and the node
+        # writes .seen_txids. Snapshotting .seen would compare an always-empty
+        # set to itself and prove nothing about rollback freedom.
+        before = (dict(self.node.registry.unspent),
+                  set(self.node.guard.seen_txids), self.node.state_root)
         self.assertTrue(self.node.validate(payload)[0])
         self.assertEqual(self.node.mempool, [])
         self.assertTrue(self.node.submit(payload)[0])
-        self.assertEqual((self.node.registry.unspent, self.node.guard.seen, self.node.state_root), before)
+        self.assertEqual((self.node.registry.unspent, self.node.guard.seen_txids,
+                          self.node.state_root), before)
         self.node.evict(self.node.mempool[0].txid)
         self.assertTrue(self.node.submit(payload)[0])
 
@@ -200,10 +205,12 @@ class NodeValueTests(unittest.TestCase):
         # revalidates the whole mempool against current state, so this must be
         # refused -- and refused without publishing any of it.
         self.node.state_root = bytes(range(32))
-        before = dict(self.node.registry.unspent), set(self.node.guard.seen), self.node.state_root
+        before = (dict(self.node.registry.unspent),
+                  set(self.node.guard.seen_txids), self.node.state_root)
         with self.assertRaises(ValueError):
             self.node.seal_block()
-        self.assertEqual((self.node.registry.unspent, self.node.guard.seen, self.node.state_root), before)
+        self.assertEqual((self.node.registry.unspent, self.node.guard.seen_txids,
+                          self.node.state_root), before)
         self.assertEqual((self.node.height, len(self.node.blocks), len(self.node.mempool)), (0, 0, 1))
 
     def test_pending_double_spend_rejected_without_consuming_committed_notes(self):

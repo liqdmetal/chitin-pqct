@@ -148,7 +148,7 @@ class ExperimentalNode:
                           verification.conservation_gates, transaction, payload)
 
     def _pending_state(self):
-        registry, seen = _copy_registry(self.registry), set(self.guard.seen)
+        registry, seen = _copy_registry(self.registry), set(self.guard.seen_txids)
         for pending in self.mempool:
             _apply(registry, pending.transaction)
             seen.add((self.chain_id, pending.txid))
@@ -236,7 +236,7 @@ class ExperimentalNode:
         """Revalidate and atomically publish notes, replay markers and block."""
         with self._lock:
             self._drop_unincluded_expiries()
-            registry, seen = _copy_registry(self.registry), set(self.guard.seen)
+            registry, seen = _copy_registry(self.registry), set(self.guard.seen_txids)
             for pending in self.mempool:
                 accepted = self._verify(pending.payload, registry, seen, self.height + 1)
                 _apply(registry, accepted.transaction)
@@ -245,7 +245,7 @@ class ExperimentalNode:
             block = Block(self.height + 1, self.state_root,
                           next_state_root(self.state_root, txids), txids)
             self.registry = registry
-            self.guard.seen = seen
+            self.guard.seen_txids = seen
             self.blocks.append(block)
             self.height, self.state_root = block.height, block.state_root
             self.mempool = []

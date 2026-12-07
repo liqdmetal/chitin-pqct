@@ -166,14 +166,27 @@ class ReplayGuard:
     can perturb any non-bound byte would get a fresh txid, so txid-only
     tracking is not replay protection. Since chain_id and nonce are bound into
     the statement, a duplicate pair cannot carry a different valid proof.
+
+    TWO STORES, TWO POPULATIONS, NAMED APART. `seen` holds (chain_id, nonce)
+    pairs with an integer nonce; `seen_txids` holds (chain_id, txid) pairs with
+    a 32-byte digest. They are separate attributes because they answer
+    different questions and a set holding both silently is a set nobody can
+    read: `experimental_node` seeds its own admission check from `seen_txids`
+    and never calls `check_and_record`, so it never touches `seen` at all.
+    Merging them back into one attribute would make 'the node has recorded
+    this transaction' and 'the nonce namespace has consumed 7' the same
+    unlabelled fact, which is exactly what a reader cannot tell apart.
     """
 
     seen: set = None
+    seen_txids: set = None
     chain_id: bytes = b""
 
     def __post_init__(self) -> None:
         if self.seen is None:
             self.seen = set()
+        if self.seen_txids is None:
+            self.seen_txids = set()
 
     def check_and_record(
         self, envelope: TransactionEnvelope, current_height: int
