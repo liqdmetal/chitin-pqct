@@ -202,7 +202,7 @@
   `tests/`; `.encode()` on ring values has **32** production call sites feeding
   Fiat-Shamir challenges, so a silent byte change rewrites every challenge in
   the tree while every existing test still passes. `tests/test_v2_document_vectors.py`
-  (24 tests) derives each literal independently in `_derived_*`, which never
+  (25 tests) derives each literal independently in `_derived_*`, which never
   calls the encoder, and states the format beside the bytes. Byte width is
   `(q.bit_length() + 7) // 8`: measured, `q=17` is one byte per coefficient and
   `q=257` is two, so both rings are vectorised. Battery: four encoder mutants
