@@ -2,7 +2,7 @@
 
 ## Paper equations pinned
 
-From Gao et al., IACR ePrint 2021/1674, Protocol 1 (rendered PDF page 11; text extraction in `vendor/gao-2021-1674.txt`):
+From Gao et al., IACR ePrint 2021/1674, Protocol 1 (rendered PDF page 11; paper at https://eprint.iacr.org/2021/1674):
 
 ```text
 zeta <- C

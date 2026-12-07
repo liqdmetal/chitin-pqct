@@ -4,6 +4,11 @@ version = "0.1.0"
 description = "Research reference model for post-quantum confidential account transactions"
 requires-python = ">=3.11"
 dependencies = []
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+classifiers = [
+    "License :: OSI Approved :: BSD License",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

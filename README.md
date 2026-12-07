@@ -78,3 +78,8 @@ python -m unittest discover -s tests -v
 8. Only then: shadow-ledger integration and migration design.
 
 See `docs/THREAT_MODEL.md`, `docs/ROADMAP.md`, and `FAQ.md`.
+
+## Licence
+
+BSD-3-Clause. See [LICENSE](LICENSE). Third-party dependencies and their licences
+are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
