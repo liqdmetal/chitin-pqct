@@ -79,8 +79,25 @@ TOOL_RE = re.compile(r"tools/(mutate_[A-Za-z0-9_]+\.py)")
 #: plainly. The check itself is unchanged: the captured name is still resolved
 #: against `tools/mutate_<module>.py`, so a module that DOES have a campaign is
 #: still caught however the sentence is worded.
+#: THE SEPARATOR BETWEEN THE LAST TWO NAMES IS " and ", AND `[,\s]+` CANNOT SPAN
+#: IT. MEASURED 2026-12-08 at 093afc6: the item names FOUR un-campaigned modules
+#:
+#:     ... `wire_codec`, `tx_envelope`, `balance_transcript` and `parameters`
+#:         have no campaign at all
+#:
+#: and denied_campaigns() returned ['parameters'] -- ONE of four. The class was
+#: `(?:`name`[,\s]+){1,8}?` with a LAZY quantifier, so it matched the shortest run
+#: that could reach the phrase, which is the single final name. Arm 4 below
+#: therefore checked one module and read as if it had checked the list: three
+#: stale denials (wire_codec, tx_envelope, balance_transcript) were invisible, and
+#: the day one of those gained a campaign the arm would still have passed.
+#:
+#: The fix names the separators instead of guessing at whitespace: a comma, a
+#: comma-and, or a bare "and", each with optional surrounding space. The capture is
+#: GREEDY so it takes the whole run, and the quantifier is bounded so a malformed
+#: item cannot run away.
 NO_CAMPAIGN_RE = re.compile(
-    r"((?:`[A-Za-z0-9_]+`[,\s]+){1,8}?)"
+    r"((?:`[A-Za-z0-9_]+`(?:\s*(?:,\s*and|,|and)\s+|\s*,\s*|\s+)){1,8})"
     r"(?:--|—)?\s*ha(?:ve|s) no campaign at all")
 
 
