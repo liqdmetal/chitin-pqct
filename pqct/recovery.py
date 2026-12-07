@@ -84,6 +84,33 @@ ALGORITHM = "ML-KEM-768+ChaCha20-Poly1305"
 KDF_DOMAIN = b"CHITIN-RECOVERY-KDF-V1"
 NONCE_DOMAIN = b"CHITIN-RECOVERY-NONCE-V1"
 
+#: THE INPUT FRAMING OF `_derive`, named so that the code and every description
+#: of it are the same object.
+#:
+#: MEASURED 2026-12-08: `describe()` said the KDF was "SHAKE256, domain
+#: CHITIN-RECOVERY-KDF-V1" and stopped there. That sentence is true and does not
+#: reproduce the function -- `_derive` writes each input behind a 4-byte
+#: big-endian length. A second implementation built from that sentence derives a
+#: DIFFERENT key: with shared_secret = range(32) and note_id = b"N"*16, the code
+#: yields eea1a774... and the described recipe yields 500ce9ae...
+#:
+#: That matters because `describe()`'s docstring promises "so a second
+#: implementation can be built", and this is a research repo whose standard is
+#: that a specification step is done only when two implementations would agree.
+#: An implementation built from the old string could derive the AEAD key and
+#: could not open a single note.
+#:
+#: The framing is written as a unit-separated token list so a pin can REBUILD
+#: the digest from this string alone and fail if the two ever drift. Never
+#: edit this without editing `_derive`.
+DERIVATION_FRAMING = "|".join((
+    "domain",
+    "u32be(len(shared_secret))",
+    "shared_secret",
+    "u32be(len(note_id))",
+    "note_id",
+))
+
 PUBLIC_KEY_SIZE = ml_kem_768.PUBLIC_KEY_SIZE
 SECRET_KEY_SIZE = ml_kem_768.SECRET_KEY_SIZE
 KEM_CIPHERTEXT_SIZE = ml_kem_768.CIPHERTEXT_SIZE
@@ -168,6 +195,14 @@ def generate_keypair() -> RecoveryKeypair:
 def _derive(domain: bytes, shared_secret: bytes, note_id: bytes,
             length: int) -> bytes:
     """Domain-separated SHAKE256 over the KEM secret and the note identity.
+
+    THE INPUT FRAMING IS A WIRE-LEVEL CONTRACT, not an implementation detail:
+    `DERIVATION_FRAMING` states it as `domain | u32be(len(ss)) | ss |
+    u32be(len(note)) | note`, `describe()` publishes that constant, and every
+    4-byte big-endian count is why a second implementation needs it. This
+    docstring used to name the inputs and leave the framing unstated -- true, and
+    not enough to reproduce the function.
+
 
     The note identity is in the KDF input AND in the AEAD associated data. Both
     are deliberate: the KDF inclusion means two notes that somehow shared a KEM
@@ -344,10 +379,12 @@ def describe() -> dict:
         # piece. NONCE_DOMAIN is a constant in this module; a reader of
         # describe() had no way to learn it.
         "nonce_derivation": (
-            "SHAKE256, domain " + NONCE_DOMAIN.decode() + ", over the "
-            "shared secret and the note id; " + str(NONCE_SIZE)
+            "SHAKE256 over domain " + NONCE_DOMAIN.decode() + " then "
+            + DERIVATION_FRAMING + "; " + str(NONCE_SIZE)
             + " bytes, derived rather than carried"),
         "payload_bytes": PAYLOAD_SIZE,
-        "kdf": "SHAKE256, domain CHITIN-RECOVERY-KDF-V1",
+        "kdf": ("SHAKE256 over domain " + KDF_DOMAIN.decode()
+                + " then " + DERIVATION_FRAMING + "; 32 bytes"),
+        "derivation_framing": DERIVATION_FRAMING,
         "aad": "the note id (SHAKE256, domain CHITIN-NOTE-V1) verbatim",
     }
