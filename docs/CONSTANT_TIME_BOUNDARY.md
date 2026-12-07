@@ -30,8 +30,10 @@ transfers none of the knowledge about it.
 ## 2. The delegation surface, enumerated
 
 **Measured 2026-12-08, by AST over `pqct/*.py`** (not by grep: a mention in a
-docstring is not a call). Exactly six call sites reach the third-party
-post-quantum implementations, and they are all of the delegation:
+docstring is not a call). The delegation surface is TWO families, and until
+2026-12-03 this section named only the first while §1 claimed to cover both:
+
+**(a) The post-quantum primitives.** Exactly six call sites:
 
 | file:line | call | operates on a secret? |
 |---|---|---|
@@ -42,8 +44,36 @@ post-quantum implementations, and they are all of the delegation:
 | `pqct/recovery.py:295` | `ml_kem_768.encaps()` | produces a shared secret |
 | `pqct/recovery.py:325` | `ml_kem_768.decaps()` | **takes** the recovery secret |
 
-Six, and no more. `ml_kem_768.decaps` and `ml_dsa_65.sign` are the two that consume a long-term secret, so they are the two a timing leak would hurt most. The set is pinned, so a seventh arriving — the natural shape
-of a future fix — fails the build until someone decides which state it is in.
+**(b) The AEAD that seals the amount.** Exactly two call sites, both in
+`pqct/recovery.py`, and both operate on the KEM-derived key and the recovered
+plaintext:
+
+| file:line | call | operates on a secret? |
+|---|---|---|
+| `pqct/recovery.py:300` | `ChaCha20Poly1305(key).encrypt()` | **takes** the derived key |
+| `pqct/recovery.py:329` | `ChaCha20Poly1305(key).decrypt()` | **takes** the derived key |
+
+WHY (b) IS ITS OWN PARAGRAPH. It was missing, and §1's *"every secret-touching
+operation ... is in exactly one of these"* was therefore false: two calls on key
+material were in NO state, and MEASURED 2026-12-03 a THIRD AEAD call site added
+to `pqct/recovery.py` left the census green (11 passed) because it scanned only
+`ml_dsa_65`/`ml_kem_768`. That is the fabricated-complete direction this
+repository keeps closing: a boundary document that enumerates the family someone
+thought of and over-claims for the family nobody did.
+
+(b) IS ALSO UNMEASURABLE HERE, for a reason that must be stated rather than
+inherited. `cryptography` is compiled too — one `_rust.pyd` beside 78 Python
+modules — so the ChaCha20-Poly1305 core is native code this repository does not
+contain, and the same "a Python harness would measure the wrapper" argument
+applies. The two families are separate claims because they are separate
+dependencies: a `pqcrypto` review says nothing about `cryptography`, and an
+upstream constant-time assessment of one must not be read as covering the other.
+
+Eight, and no more. `ml_kem_768.decaps`, `ml_dsa_65.sign` and the two AEAD calls
+are the four that touch a long-term secret or a key derived from one, so they are
+the four a timing leak would hurt most. Both sets are pinned, so a ninth
+arriving — the natural shape of a future fix — fails the build until someone
+decides which state it is in.
 
 ### Why no measurement here can reach them
 
@@ -151,10 +181,13 @@ recorded so a re-run can be compared, not so they can be repeated as a claim.
 
 **A new call to a third-party cryptographic primitive must be declared here.** The
 census in `tests/test_constant_time_boundary.py` walks `pqct/*.py` by AST and
-fails when the set of `ml_dsa_65`/`ml_kem_768` call sites differs from §2. That is
-deliberate friction: the moment a caller starts consuming a secret through a new
-dependency is the moment this document stopped being complete, and nothing else
-in the tree would notice.
+fails when either family's call-site set differs from §2: the
+`ml_dsa_65`/`ml_kem_768` sites and the `ChaCha20Poly1305` AEAD sites are two
+separate censuses, because a rule that named only one family is exactly how the
+other went unclassified while §1 claimed completeness. That is deliberate
+friction: the moment a caller starts consuming a secret through a new dependency
+is the moment this document stopped being complete, and nothing else in the tree
+would notice.
 
 Roadmap P3 therefore stays open, and honestly so. The comparison layer is
 LOCAL-HARDENED and pinned; the delegation boundary is now enumerated and pinned;

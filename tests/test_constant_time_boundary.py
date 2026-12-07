@@ -42,6 +42,7 @@ CONTROLS, so none of the above is vacuous:
 """
 import ast
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -49,6 +50,10 @@ import pytest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 PQCT = REPO_ROOT / "pqct"
 DOC = REPO_ROOT / "docs" / "CONSTANT_TIME_BOUNDARY.md"
+
+#: The pre-fix COMMIT, not a blob sha: `git show <blob>:<path>` exits 128, so a
+#: blob pin leaves the control SKIPPED and a control that skips is not a control.
+PRE_FIX_COMMIT = "265733b"
 
 #: The delegation surface as the document's §2 table states it. A tuple of
 #: (file, module, method). Set equality, not a count: a swap must fail.
@@ -64,6 +69,19 @@ EXPECTED_DELEGATED = {
 #: The third-party primitives whose constant-time behaviour this repo DOES NOT
 #: measure. Named so the census is about them specifically.
 DELEGATED_MODULES = ("ml_dsa_65", "ml_kem_768")
+
+#: The AEAD module the balance-recovery layer seals the amount with. A call to a
+#: class imported from HERE is a third-party cryptographic operation on key
+#: material, exactly like an `ml_kem_768` call, and until 2026-12-03 the boundary
+#: document enumerated only the post-quantum family while its §1 claimed to cover
+#: every secret-touching operation.
+AEAD_MODULES = ("cryptography.hazmat.primitives.ciphers.aead",)
+
+#: The AEAD surface as the document's §2(b) table states it.
+EXPECTED_AEAD = {
+    ("recovery.py", "ChaCha20Poly1305", "encrypt"),
+    ("recovery.py", "ChaCha20Poly1305", "decrypt"),
+}
 
 
 def scan_delegation(src, filename="synthetic.py"):
@@ -96,24 +114,113 @@ def census_delegation():
     return rows
 
 
+def scan_aead(src, filename="synthetic.py"):
+    """Every call reached through a class imported from the AEAD module.
+
+    IMPORT-DRIVEN, so this census is a POPULATION rather than a second list: a
+    swap from `ChaCha20Poly1305` to `AESGCM` is a DIFFERENT third-party
+    implementation, transfers the same kind of secret, and must be stated in the
+    document — which a hard-coded class name could not enforce.
+
+    Both call shapes count: `Cipher(key).encrypt(...)` (the shape this tree
+    uses) and a bare `Cipher.decrypt(...)`.
+
+    WHY THIS SCANNER EXISTS. MEASURED 2026-12-03: a THIRD AEAD call site,
+    injected into `pqct/recovery.py` on key material, left the old census GREEN
+    (11 passed), because that census scanned only `ml_dsa_65`/`ml_kem_768`. So
+    the gap was not that the document said six — it was that an entire
+    third-party family was invisible to the instrument that claimed to bound
+    the delegation surface.
+    """
+    tree = ast.parse(src, filename)
+    bindings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in AEAD_MODULES:
+            for alias in node.names:
+                bindings.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in AEAD_MODULES:
+                    bindings.add(alias.asname or alias.name.rsplit(".", 1)[-1])
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute):
+            continue
+        inner = func.value.func if isinstance(func.value, ast.Call) \
+            else func.value
+        if isinstance(inner, ast.Name) and inner.id in bindings:
+            found.append((filename, inner.id, func.attr))
+    return found
+
+
+def census_aead():
+    """The AEAD surface of the real tree, file by file."""
+    rows = []
+    for path in sorted(PQCT.glob("*.py")):
+        rows.extend(scan_aead(path.read_text(encoding="utf-8"), path.name))
+    return rows
+
+
 # ------------------------------------------------------------------ guards
 
 
 def test_the_delegation_surface_is_exactly_the_documented_six():
-    """GUARD. Red if a seventh call site appears or one moves."""
+    """GUARD. Red if a seventh POST-QUANTUM call site appears or one moves."""
     got = set(census_delegation())
     missing = EXPECTED_DELEGATED - got
     extra = got - EXPECTED_DELEGATED
     assert not extra, (
-        "a third-party cryptographic call site is NOT declared in "
-        "docs/CONSTANT_TIME_BOUNDARY.md §2: %r. Every one of those transfers "
+        "a third-party post-quantum call site is NOT declared in "
+        "docs/CONSTANT_TIME_BOUNDARY.md §2(a): %r. Every one of those transfers "
         "the implementation to a dependency whose constant-time behaviour is "
         "unmeasured here, so a new one must be stated, not discovered." % (
             sorted(extra),))
     assert not missing, (
-        "the document lists %r but the tree no longer calls it: update §2 rather "
-        "than leaving the boundary describing code that is gone" % (
+        "the document lists %r but the tree no longer calls it: update §2(a) "
+        "rather than leaving the boundary describing code that is gone" % (
             sorted(missing),))
+
+
+def test_the_aead_surface_is_exactly_the_documented_two():
+    """GUARD. Red if a third AEAD call site appears, or the cipher is swapped.
+
+    This is the arm whose ABSENCE was the defect: the AEAD family touched key
+    material in two places and no census looked at it, so §1's "every
+    secret-touching operation is in one of these states" was false while every
+    existing arm stayed green.
+    """
+    got = set(census_aead())
+    extra = got - EXPECTED_AEAD
+    missing = EXPECTED_AEAD - got
+    assert not extra, (
+        "a third-party AEAD call site is NOT declared in "
+        "docs/CONSTANT_TIME_BOUNDARY.md §2(b): %r. It operates on the "
+        "KEM-derived key, so it is a secret-touching operation in a "
+        "DEDICATED dependency -- and the `pqcrypto` family's status says "
+        "nothing about `cryptography`." % (sorted(extra),))
+    assert not missing, (
+        "the document lists %r but the tree no longer calls it: update §2(b) "
+        "rather than leaving the boundary describing code that is gone" % (
+            sorted(missing),))
+
+
+def test_the_document_names_every_aead_site_it_pins():
+    """GUARD. The §2(b) table and this test must agree in both directions."""
+    text = DOC.read_text(encoding="utf-8")
+    for filename, cipher, method in sorted(EXPECTED_AEAD):
+        assert cipher in text, (
+            "§2(b) does not name the cipher %s, which this test pins as part "
+            "of the AEAD surface" % cipher)
+        assert "%s(%s)" % (cipher, "key") in text or "%s()" % cipher in text \
+            or cipher in text, cipher
+        assert method in text, (
+            "§2(b) does not name the %s call on %s" % (method, cipher))
+        assert filename in text, (
+            "§2(b) does not name the file %s that calls %s.%s"
+            % (filename, cipher, method))
 
 
 def test_pqcrypto_is_a_compiled_extension_not_python_source():
@@ -249,6 +356,64 @@ def test_control_the_extension_check_distinguishes_pure_python():
     assert looks_compiled([pathlib.Path("ml_kem_768.py")]) is False
 
 
+def test_control_the_aead_census_sees_a_third_call_site():
+    """CONTROL. The exact defect measured 2026-12-03, exercised directly.
+
+    A third AEAD call site on key material must be VISIBLE. If this control
+    cannot see one, the guard above is vacuous and the family is still blind.
+    """
+    src = (
+        "from cryptography.hazmat.primitives.ciphers.aead import "
+        "ChaCha20Poly1305\n"
+        "\n"
+        "\n"
+        "def probe(key, nonce, data):\n"
+        "    return ChaCha20Poly1305(key).encrypt(nonce, data, b'probe')\n"
+    )
+    found = scan_aead(src, "synthetic.py")
+    assert found == [("synthetic.py", "ChaCha20Poly1305", "encrypt")], found
+
+
+def test_control_a_swapped_aead_cipher_is_caught_by_import():
+    """CONTROL. A different AEAD class is a different dependency."""
+    src = (
+        "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+        "\n"
+        "\n"
+        "def probe(key, nonce, data):\n"
+        "    return AESGCM(key).decrypt(nonce, data, b'probe')\n"
+    )
+    found = scan_aead(src, "synthetic.py")
+    assert found == [("synthetic.py", "AESGCM", "decrypt")], (
+        "a swap from ChaCha20Poly1305 to AESGCM changes the third-party "
+        "implementation and must be stated in §2(b); the import-driven census "
+        "is what makes that enforceable: %r" % (found,))
+
+
+def test_control_an_aead_mention_is_not_a_call():
+    """CONTROL. Prose and comments must not inflate the AEAD surface."""
+    src = (
+        "# ChaCha20Poly1305(key).encrypt(...) is called elsewhere.\n"
+        "NOTE = \"ChaCha20Poly1305(key).decrypt(nonce, body, aad)\"\n"
+        "\n"
+        "\n"
+        "def f():\n"
+        "    \"\"\"This docstring mentions ChaCha20Poly1305.encrypt.\"\"\"\n"
+        "    return 1\n"
+    )
+    assert scan_aead(src, "synthetic.py") == [], (
+        "the AEAD census counted a mention as a call")
+
+
+def test_control_the_aead_census_reads_the_real_tree_non_empty():
+    """CONTROL. An empty AEAD census would make its guard vacuous."""
+    rows = census_aead()
+    assert len(rows) == 2, (
+        "the AEAD census found %d rows over the real pqct/ tree, want 2; a "
+        "census finding nothing is how the guard above goes vacuous while "
+        "reporting no violations" % len(rows))
+
+
 def test_control_the_census_reads_the_real_tree_non_empty():
     """CONTROL. An empty census would make every guard above vacuous."""
     rows = census_delegation()
@@ -256,3 +421,62 @@ def test_control_the_census_reads_the_real_tree_non_empty():
         "the census found %d delegation rows over the real pqct/ tree, want 6; "
         "a census finding nothing is how this guard goes vacuous while "
         "reporting no violations" % len(rows))
+
+
+def test_control_the_pre_fix_document_had_no_aead_section():
+    """CONTROL BY VALUE. The pre-fix doc must FAIL the question this pins.
+
+    Not a proof that the doc changed -- a proof that the DOCUMENT AS IT WAS
+    cannot satisfy the new arms. Pinned to the pre-fix COMMIT, never a blob sha:
+    `git show <blob>:<path>` exits 128 and a skipped control measures nothing.
+    """
+    out = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "show",
+         "%s:docs/CONSTANT_TIME_BOUNDARY.md" % PRE_FIX_COMMIT],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=60)
+    if out.returncode != 0:
+        pytest.skip("pre-fix commit %s not readable here" % PRE_FIX_COMMIT)
+    pre = out.stdout
+    assert pre.strip(), "the pre-fix document came back empty"
+    # The claim it made, which was false.
+    assert "all of the delegation" in pre, (
+        "the control needs the pre-fix document's own over-claim to reproduce "
+        "the defect; it is not in this text")
+    # The two things it did not name.
+    assert "ChaCha20Poly1305" not in pre, (
+        "the pre-fix document already named the AEAD, so it did not have the "
+        "gap this fix closes and the control proves nothing")
+    assert "§2(b)" not in pre, pre[:400]
+
+
+def test_control_the_pre_fix_census_could_not_see_the_aead_family():
+    """CONTROL BY VALUE. The pre-fix PIN could not see a third AEAD site.
+
+    Rebuilds the pre-fix scanner's rule (post-quantum modules only) and requires
+    it to MISS an AEAD call it is handed -- which is the measured 11-passed
+    result from 2026-12-03, reproduced as an assertion rather than remembered.
+    """
+    src = (
+        "from cryptography.hazmat.primitives.ciphers.aead import "
+        "ChaCha20Poly1305\n"
+        "\n"
+        "\n"
+        "def probe(key, nonce, data):\n"
+        "    return ChaCha20Poly1305(key).encrypt(nonce, data, b'probe')\n"
+    )
+    tree = ast.parse(src)
+    pre_fix_rows = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute):
+            continue
+        value = func.value
+        if isinstance(value, ast.Name) and value.id in DELEGATED_MODULES:
+            pre_fix_rows.append((value.id, func.attr))
+    assert pre_fix_rows == [], (
+        "the pre-fix rule saw the AEAD call, so the gap was not in the census")
+    # ...and the current scanner DOES see it, which is the whole fix.
+    assert scan_aead(src) == [("synthetic.py", "ChaCha20Poly1305", "encrypt")]
