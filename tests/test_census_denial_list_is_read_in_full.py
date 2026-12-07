@@ -84,19 +84,20 @@ def _current_line():
 
 
 def test_the_denial_list_is_read_in_full():
-    """THE GUARD. Three names in the item, three names out of the parser.
+    """THE GUARD. Two names in the item, two names out of the parser.
 
-    WAS FOUR, and the count moving is not the guard weakening: `tx_envelope`
-    gained a campaign (`tools/mutate_tx_envelope.py`), so the item no longer
-    denies it. The arm still asserts the parser reads EVERY name the item
-    states, which is the property that was broken, and the list stays a
+    WAS FOUR, then three, and the count moving is not the guard weakening:
+    `tx_envelope` gained a campaign (`tools/mutate_tx_envelope.py`) and then
+    `wire_codec` gained one (`tools/mutate_wire_codec.py`), so the item no
+    longer denies either. The arm still asserts the parser reads EVERY name the
+    item states, which is the property that was broken, and the list stays a
     snapshot rather than a derived count so a parser that under-reads cannot
     satisfy it by agreeing with itself.
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["balance_transcript", "parameters", "wire_codec"], (
-        "the item names three un-campaigned modules and the parser read %r. A "
+    assert names == ["balance_transcript", "parameters"], (
+        "the item names two un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check one module while claiming to check the list." % (names,))
 
@@ -205,7 +206,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
         % (on_pre,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 3
+    assert len(C.denied_campaigns(_current_line())) == 2
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
