@@ -86,17 +86,11 @@ def _current_line():
 def test_the_denial_list_is_read_in_full():
     """THE GUARD. Two names in the item, two names out of the parser.
 
-    WAS FOUR, then three, and the count moving is not the guard weakening:
-    `tx_envelope` gained a campaign (`tools/mutate_tx_envelope.py`) and then
-    `wire_codec` gained one (`tools/mutate_wire_codec.py`), so the item no
-    longer denies either. The arm still asserts the parser reads EVERY name the
-    item states, which is the property that was broken, and the list stays a
-    snapshot rather than a derived count so a parser that under-reads cannot
-    satisfy it by agreeing with itself.
+    WAS FOUR, then three, then two, then one, and the count moving is not the guard weakening: `tx_envelope`, `wire_codec` and `balance_transcript` each gained a campaign, and then `parameters` gained one too (`tools/mutate_parameters.py`), so the item no longer denies any of them and now names `hmc` instead. The arm still asserts the parser reads EVERY name the item states, which is the property that was broken, and the list stays a snapshot rather than a derived count so a parser that under-reads cannot satisfy it by agreeing with itself.
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["parameters"], (
+    assert names == ["hmc"], (
         "the item names one un-campaigned module and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check one module while claiming to check the list." % (names,))
@@ -113,8 +107,8 @@ def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     """
     line = _current_line()
     denied = C.denied_campaigns(line)
-    assert "parameters" in denied, (
-        "parameters is named in the item but the parser did not read it, so a "
+    assert "hmc" in denied, (
+        "hmc is named in the item but the parser did not read it, so a "
         "campaign appearing for it could not turn the arm red")
     # The arm's own predicate, evaluated the way the arm evaluates it.
     would_flag = [m for m in denied if C.has_campaign(m)]
@@ -193,7 +187,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
     pre = _pre_fix_module()
 
     current = pre.denied_campaigns(_current_line())
-    assert current == ["parameters"], (
+    assert current == ["hmc"], (
         "the pre-fix parser read %r from the current item; it was expected to read "
         "only one name, which is the defect this change fixes. If it read "
         "all three, this control is not measuring the pre-fix behaviour." % (current,))
