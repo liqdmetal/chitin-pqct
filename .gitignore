@@ -7,3 +7,5 @@ venv/
 .scratch/
 logs/
 
+# Hermes local mission state
+.mission.json
