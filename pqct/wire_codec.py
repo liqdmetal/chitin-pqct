@@ -78,6 +78,53 @@ class _Reader:
         return chunk
 
     def uint(self, width: int) -> int:
+        """A fixed-width big-endian unsigned integer, or CodecError.
+
+        THE READER HALF OF A RULE THE WRITER ALREADY KEPT, AND IT KEPT NONE OF
+        IT. `pqct.encoding.uint` refuses a width that is not a positive `int`,
+        with a named reason, because "a field of width 0 encodes to no bytes and
+        is indistinguishable from an absent field". This method accepted the
+        same arguments and did not check one of them.
+
+        MEASURED 2026-12-06 on DESKTOP-V52NF2O, driving both halves with the
+        same widths over a 6-byte buffer:
+
+            width   encoding.uint (writer)   _Reader.uint (reader)
+            0       ValueError, named       0, and pos UNCHANGED (no bytes read)
+            -1      ValueError, named       CodecError "negative read length"
+            True    ValueError, named       0 read from 1 byte (bool is an int)
+            1.0     ValueError, named       *** TypeError from a slice index
+            '1'     ValueError, named       *** TypeError from '<'
+
+        So two widths the writer calls REFUSED-NOT-A-FIELD were accepted by the
+        reader: width 0 consumed nothing and returned zero, which is exactly the
+        absent-as-zero shape the writer's guard exists to prevent, one function
+        over. And two foreign types escaped as raw `TypeError` out of a codec
+        whose every other refusal is `CodecError`.
+
+        WHY THE TYPE HALF MATTERS HERE AND IS NOT PEDANTRY: this repository
+        already records the same defect one module over.
+        `encoding.ring_parameters` let a non-int parameter escape as a
+        `TypeError` because the chained comparison raised first, and the fix was
+        to type-check BEFORE comparing, so a caller catching `ValueError` (and,
+        in `wire_codec`, re-raising `CodecError`) sees a codec refusal instead
+        of an unhandled traceback. The reader is the other end of that same
+        boundary and had none of it.
+
+        REACHABILITY IS NOT CLAIMED. Every shipped call site passes a literal
+        1/2/4/8 or `_coeff_width(params.q)`, and `_coeff_width` is at least 1 for
+        every legal `ToyParameters` (the smallest legal q for n=8 is 17, so
+        width 1; q > 2 is enforced in `__post_init__`). So no current caller can
+        reach these arguments. What the absence guarantees is that a future
+        caller which computes a width -- the natural way, from
+        `value.bit_length()` or from a decoded length -- gets a silent zero
+        instead of a refusal.
+        """
+        if type(width) is not int or width < 1:
+            raise CodecError(
+                f"uint width must be a positive integer, got {width!r}; a field "
+                f"of width 0 reads no bytes and returns 0, which is "
+                f"indistinguishable from a field that was never written")
         return int.from_bytes(self.take(width), "big")
 
     def bigint(self) -> int:
