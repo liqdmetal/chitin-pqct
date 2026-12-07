@@ -92,6 +92,48 @@ FALLBACK_SLICE = (
 ALWAYS_INCLUDE = ("tests/test_mutation_survivors_range_policy.py",)
 
 
+def slice_readers(slice_files, target: str, root: Path) -> tuple[int, list[str]]:
+    """How many of this slice's files actually mention the target module.
+
+    Returns (readers, blind) where `blind` names the files that do NOT.
+
+    A SLICE THAT MENTIONS NEITHER THE MODULE NOR ITS BEHAVIOUR MEASURES
+    NOTHING, and this engine published such a run as a measurement. MEASURED
+    2026-12-07 on DESKTOP-V52NF2O with a target no test names
+    (`tools/emit_rust_vectors.py`): `discover_slice` returned the single
+    ALWAYS_INCLUDE pin, the CONTROL passed (7 passed in 0.52 s -- it is a real
+    slice, just not about this module), one mutant applied, and the campaign
+    reported
+
+        status ok | applied 1 | killed 0 | survived 1 | score 0.0
+
+    "SURVIVED" is a claim that the tests LOOKED and did not object. Here no test
+    looked at all: the slice's one file is the range_policy survivors' pin, kept
+    for a different module. The score 0.0 is not a weak measurement, it is a
+    fabricated one, and its remedy (add tests that read this module) is the
+    opposite of a survivor's (tighten the code).
+
+    The rule is "at least one", not "all": ALWAYS_INCLUDE is deliberately kept
+    in every slice, so a module with one blind file and sixty-nine readers stays
+    a good slice. Measured that way, `pqct/hmc.py` reads readers=69 blind=1 and
+    must stay admissible.
+    """
+    module = Path(target).stem
+    readers = 0
+    blind: list[str] = []
+    for rel in slice_files:
+        try:
+            text = (root / rel).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            blind.append(rel)
+            continue
+        if module in text:
+            readers += 1
+        else:
+            blind.append(rel)
+    return readers, blind
+
+
 #: Kept as an alias so callers that imported the old name still resolve.
 SLICE = FALLBACK_SLICE
 
@@ -336,6 +378,21 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
     pristine = target_path.read_text(encoding="utf-8")
     slice_files = tuple(slice_files) if slice_files else discover_slice(target)
 
+    # A BLIND SLICE IS NOT A SURVIVOR. Refused BEFORE the control runs, so the
+    # cause can never be confused with a broken instrument: the control would
+    # pass, every mutant would "survive", and the score would be a measurement
+    # of nothing. Reported in the same full shape as a run, because `main()`
+    # reads the shape.
+    readers, blind = slice_readers(slice_files, target, root)
+    if readers == 0:
+        return {"status": "slice_blind", "target": target, "results": [],
+                "mutants": len(mutants), "applied": 0, "killed": 0,
+                "survived": 0, "not_applicable": 0, "not_measured": 0,
+                "score": None, "control_passed": False,
+                "slice": list(slice_files), "slice_readers": 0,
+                "slice_blind_files": list(blind),
+                "control_note": "no slice file mentions the target module"}
+
     scratch = Path(tempfile.mkdtemp(prefix="pqct-mut-"))
     try:
         _copy_tree(scratch)
@@ -426,6 +483,21 @@ def main(argv=None) -> int:
         print("  score %s (killed / applied)" %
               ("n/a" if score is None else f"{score:.3f}"))
 
+    if report["status"] == "slice_blind":
+        # Named apart from an absent target and from a failed control: all three
+        # mean "nothing was measured", but the remedies are three different
+        # jobs (fix the path you typed / write a test that reads this module /
+        # fix a checkout that cannot run its own tests). rc 2, never rc 1 --
+        # rc 1 in this engine means a mutant survived, which is a finding.
+        print(f"  no file in this target's slice ({len(report['slice'])}) "
+              f"mentions {report['target']!r}, so no test can object to a "
+              f"mutation and every outcome would be a fabricated survivor: "
+              f"add a test that reads this module, or pass --slice explicitly",
+              file=sys.stderr)
+        if report.get("slice_blind_files"):
+            print("  blind files: " + ", ".join(report["slice_blind_files"]),
+                  file=sys.stderr)
+        return 2
     if report["status"] == "target_absent":
         # Named apart from a failed control because the remedies are opposite:
         # fix the path you typed, versus fix a checkout that cannot run its own

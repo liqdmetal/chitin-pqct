@@ -168,6 +168,16 @@ def test_campaign_records_the_third_outcome_and_does_not_count_it_as_a_kill(
     monkeypatch.setattr(engine, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(engine, "_copy_tree", lambda tree: None)
     monkeypatch.setattr(engine, "discover_slice", lambda t: ("test_mod.py",))
+    # THE SLICE FILE MUST EXIST AND NAME THE TARGET, or the campaign refuses as
+    # slice_blind before any mutant runs and this arm measures nothing.
+    # `campaign` now counts the slice's readers (`slice_readers`) precisely so a
+    # slice that cannot object is refused; a mocked discover_slice returning a
+    # path that is not on disk was an implicit "blind slice" fixture, and the
+    # arms below then saw `results: []`. Repaired to intent -- a real one-file
+    # slice that reads this module -- rather than by relaxing the new guard.
+    (tmp_path / "test_mod.py").write_text(
+        "def test_reads_x():\n    assert 'x' not in ''\n",
+        encoding="utf-8", newline="\n")
     monkeypatch.setattr(engine.tempfile, "mkdtemp", lambda prefix=None: str(tmp_path))
 
     verdicts = iter(["PASSED", "NOT MEASURED", "FAILED"])
