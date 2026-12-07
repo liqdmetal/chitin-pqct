@@ -89,11 +89,27 @@ Measured pre-fix, min of 5 × 20,000: early-diff **0.083 µs** vs late-diff
 **0.119 µs** on the 2,400-byte secret (**1.43x**), 0.079 vs 0.135 on the 4,032-byte
 secret (**1.71x**), with `compare_digest` at **1.00x** on the same input.
 
-Reachability is stated rather than implied: **nothing in this tree compares two
-keypairs** (zero hits for `Keypair ==` / `== Keypair` across `pqct/`, `tests/`,
-`tools/`), so no live path leaked. It is fixed because the property must hold
-before a caller exists, since the natural thing a future caller writes —
-`if recovered == expected` — is exactly the oracle.
+Reachability is stated rather than implied, and stated PRECISELY — because the
+first version of this paragraph was wrong in a way worth recording. It claimed
+"zero hits for `Keypair ==` / `== Keypair` across `pqct/`, `tests/`, `tools/`".
+An AST census of real comparisons (an operand that is actually a `Keypair(...)` /
+`RecoveryKeypair(...)` call, not a match on prose) measured:
+
+| tree | real keypair comparisons |
+|---|---|
+| `pqct/` (production) | **0** |
+| `tools/` | **0** |
+| `tests/` | **2** — `test_constant_time_secret_comparison.py:231` and `:234` |
+
+The two in `tests/` are the deliberate controls that assert equality still
+WORKS, so a fix that refused everything would fail them. So the accurate claim is
+narrower than the one first written: **no production path compares two keypairs**
+— `pqct/` and `tools/` are both zero — and the only comparisons in the tree are
+the two controls that prove the hardening did not break the operation.
+
+It is fixed because the property must hold before a caller exists, since the
+natural thing a future caller writes — `if recovered == expected` — is exactly
+the oracle.
 
 ## 4. Reference code that is measured to leak, and does not claim otherwise
 
