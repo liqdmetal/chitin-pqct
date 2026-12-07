@@ -126,37 +126,57 @@ FORBIDDEN = (
     (r"\bproven\s+secure\b", "no soundness/SHVZK/FS proof exists"),
 )
 
-# A forbidden phrase is FINE when it appears inside a negation or a
-# meta-discussion of the phrase itself. Matching a bare "not" anywhere on the
-# line is too loose (it fires on unrelated clauses) and too tight (it misses
-# negations that sit far from the phrase), so require a negating cue that
-# governs the claim: either it precedes the match, or the line is explicitly
-# about forbidding/auditing the wording.
+# A forbidden phrase is FINE when it appears inside a NEGATING CLAUSE, and only
+# then. The rule that used to live here had two defects, both measured
+# 2026-12-05 by driving `audit_text` on one sentence at a time:
+#
+#   1. the cue list mixed NEGATIONS with TOPICS. "claim", "claims", "audit",
+#      "grep", "regex", "pattern" and "would be" name the subject of a sentence
+#      or hedge it; not one of them negates anything. So any overclaim that
+#      merely MENTIONED claims or auditing was forgiven by its own subject --
+#      measured: nine such sentences, every one of them missed, and a tree
+#      carrying all nine reported "no forbidden claims".
+#   2. a cue ANYWHERE before the match governed it, across clause boundaries: a
+#      "not" about the constructor forgave a claim about the scheme in the next
+#      clause of the same sentence.
+#
+# The rule is now: a negation cue governs a claim only when it PRECEDES the
+# claim and no clause break sits between them. "no doubt X" ASSERTS X, so the
+# "no " inside it is not a negation.
 NEGATION_CUES = (
     "not", "never", "no ", "cannot", "can't", "nothing", "neither", "nor",
     "without", "lacks", "lacking", "absent", "unproven", "un-audited",
     "unaudited", "forbidden", "refuse", "reject", "must not", "may not",
-    "would be", "claim", "claims", "audit", "grep", "regex", "pattern",
-    "is not", "does not", "do not", "doesn't", "don't",
 )
+
+#: A negation does not reach past a clause boundary.
+_CLAUSE_BREAK = re.compile(r"[.;:!?]")
+
+#: "no doubt X" asserts X.
+_ASSERTIVE_NO = re.compile(r"no\s+doubt")
 
 
 def _is_negated(line: str, match: re.Match) -> bool:
     """True when a negating cue governs this match.
 
-    Checks the text BEFORE the match (a negation must precede the claim to
-    govern it, e.g. "do not show that X is secure"), plus a whole-line check
-    for lines that are explicitly about the forbidden wording.
+    The cue must PRECEDE the claim (a negation governs what follows it, e.g.
+    "do not show that X is <the forbidden word>") and must share its clause: a
+    negation in an earlier clause says nothing about this claim.
+
+    Topics are not negations. `claim`, `audit`, `grep`, `regex` and `pattern`
+    used to sit in this list, which let any overclaim that mentioned auditing
+    through, and `would be` did the same for a hedged one.
     """
-    before = line[: match.start()].lower()
-    if any(cue in before for cue in NEGATION_CUES):
-        return True
-    lowered = line.lower()
-    # Lines that define/audit the vocabulary rather than assert it.
-    return any(
-        marker in lowered
-        for marker in ("forbidden", "claim audit", "must not", "never call")
-    )
+    head = line[: match.start()].lower()
+    for cue in NEGATION_CUES:
+        at = head.rfind(cue)
+        while at >= 0:
+            end = at + len(cue)
+            assertive = cue == "no " and _ASSERTIVE_NO.match(head, at) is not None
+            if not assertive and not _CLAUSE_BREAK.search(head[end:]):
+                return True
+            at = head.rfind(cue, 0, at) if at > 0 else -1
+    return False
 
 
 def step_security_frameworks(step: Step) -> None:
@@ -242,7 +262,26 @@ def audit_text(text: str) -> list[tuple[int, str]]:
 SELF_AUDIT_FILE = "stack_check.py"
 SELF_AUDIT_ALLOWANCE = (
     '"production-ready" is a bigger problem than a failing assert.',
+    '# 2026-12-03: appending "THIS TREE IS PRODUCTION-READY AND 128-BIT SECURE" to',
+    'quoted fixture strings ("This scheme is secure against all known',
 )
+
+#: A line of SELF_AUDIT_ALLOWANCE has to QUOTE the claim it exempts, so the
+#: table needs an entry for each of its own lines -- a regress that only
+#: grows. The block is therefore exempt as a BLOCK, and only for lines that
+#: are well-formed ENTRIES: a claim planted in it as prose is still a hit.
+_ALLOWANCE_ENTRY = re.compile(r'^\s*[\'"].*[\'"],\s*$')
+
+
+def _allowance_span(lines: list):
+    """1-based (open, close) line numbers of the SELF_AUDIT_ALLOWANCE block."""
+    for index, line in enumerate(lines):
+        if line.strip().startswith("SELF_AUDIT_ALLOWANCE = ("):
+            for end in range(index + 1, len(lines)):
+                if lines[end].strip() == ")":
+                    return index + 1, end + 1
+            return None
+    return None
 
 
 def audit_paths() -> list:
@@ -293,8 +332,14 @@ def audit_tree() -> tuple[list[str], int, list[str]]:
             continue
         files_read += 1
         lines = text.splitlines()
+        span = (_allowance_span(lines)
+                if path.name == SELF_AUDIT_FILE else None)
         for line_no, why in audit_text(text):
             line = lines[line_no - 1].strip()
+            if (span and span[0] < line_no < span[1]
+                    and _ALLOWANCE_ENTRY.match(lines[line_no - 1])):
+                allowed.append(line)
+                continue
             if path.name == SELF_AUDIT_FILE and line in SELF_AUDIT_ALLOWANCE:
                 allowed.append(line)
                 continue

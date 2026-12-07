@@ -269,3 +269,25 @@ def test_the_one_allowed_line_is_still_allowed_in_the_real_tree():
     step = sc.Step("claim audit")
     sc.step_claim_audit(step)
     assert step.ok is True, step.detail
+
+
+def test_a_claim_planted_inside_the_allowance_block_is_still_caught(
+        monkeypatch, tmp_path):
+    """The block is exempt for well-formed ENTRIES, never for prose.
+
+    The table must quote the claims it exempts, so exempting it as a block is
+    the only exit from a regress that otherwise grows an entry per entry.
+    The cost of that exemption is bounded HERE: a claim written into the block
+    as ordinary prose is not an entry, so it is still reported.
+    """
+    gate = _real_gate_text().replace(
+        "SELF_AUDIT_ALLOWANCE = (",
+        "SELF_AUDIT_ALLOWANCE = (" + '\n' + "    " + PLANTED,
+        1,
+    )
+    assert PLANTED in gate
+    step = _audit(monkeypatch, tmp_path, gate)
+    assert step.ok is False, (
+        "a production-readiness claim written as prose inside the allowance "
+        "block passed the gate: %r" % (step.detail,))
+    assert "production-readiness claim" in step.detail, step.detail
