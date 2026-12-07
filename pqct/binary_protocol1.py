@@ -244,7 +244,7 @@ def verify_protocol1(
         count = len(bit_commitments)
         if count == 0 or count > params.max_vectors:
             return False
-        width = len(proof.responses_g[0])
+        width = len(proof.responses_g[0]) if proof.responses_g else 0
         if width == 0 or len(proof.responses_g) != count:
             return False
         if any(len(row) != width for row in proof.responses_g):
