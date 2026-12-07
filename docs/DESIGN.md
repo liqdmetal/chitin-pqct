@@ -49,7 +49,9 @@ The terms must be bound to versioned account-state commitments and a domain-sepa
 - An encryption layer lets the authorized account owner recover state.
 - A zero-knowledge proof establishes range and conservation.
 - ML-DSA or a non-strippable hybrid signature authorizes the transition.
-- Ledger state and nonce checks prevent replay and enforce ordering.
+- Ledger state checks a canonical `(chain_id, txid)` key, which rejects verbatim
+  replay only; the envelope nonce is bound into the statement but is not replay
+  protection and enforces no ordering (`docs/BINDING_SPEC.md` §2).
 
 No current module combines these roles.
 

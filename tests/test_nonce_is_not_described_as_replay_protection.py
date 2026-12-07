@@ -40,9 +40,9 @@ single offence is a reading of the tree and not a scanner walking nothing.
 WHAT IS AND IS NOT AN OFFENCE
 -----------------------------
 Comments and string literals only, by ``tokenize`` -- never code, never the
-``docs/`` tree (the doc rule is about what the code CLAIMS, and the docs are
-where the rule is written down, so scanning them here would make the guard its
-own subject). A line is an offence when it mentions ``nonce`` AND carries a
+``docs/`` tree, which has its own census at the end of this file -- the
+per-line rule is right for code comments, where one comment line is one
+thought, and wrong for markdown, which wraps one sentence across lines. A line is an offence when it mentions ``nonce`` AND carries a
 replay-protection phrase AND carries no negation on the same line. The negation
 clause is load-bearing rather than generous: ``txid-only tracking is not replay
 protection`` is the CORRECT statement of the same fact, and a guard that
@@ -65,9 +65,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(ROOT, 'pqct')
 
 #: Phrases that attribute replay protection. Case-insensitive.
+#: Phrases that attribute replay protection. Case-insensitive.
+#:
+#: The agreement variants are here because the rule is about the CLAIM and
+#: not about grammar: docs/DESIGN.md says "nonce checks prevent replay",
+#: which the participle-only list above could not see. MEASURED at 680431f
+#: over all 72 files under pqct/: widening adds 0 offenders and misses 0.
 PHRASES = ('replay protection', 'replay-protection', 'anti-replay',
-           'prevents replay', 'prevents a replay', 'replay safety',
-           'replay guard')
+           'prevents replay', 'prevents a replay', 'prevent replay',
+           'prevents replays', 'prevented replay', 'anti replay',
+           'replay safety', 'replay-safe', 'replay guard')
 
 #: A negation on the same line makes the sentence the CORRECT one.
 NEGATION = re.compile(r"\b(not|never|cannot|no|isn't|doesn't|wouldn't|without)\b",
@@ -227,6 +234,179 @@ class _GuardClassBoundary(unittest.TestCase):
                       'does achieve -- that a duplicate pair cannot carry a '
                       'different valid proof. Without it the class reads as a '
                       'replay guard with nothing qualifying it.')
+
+
+# ---------------------------------------------------------------------------
+# The same rule, in docs/
+#
+# The census above reads only ``pqct/``, on the stated ground that the docs are
+# where the rule is written down. That is true of the two files that write it,
+# ``docs/ROADMAP.md`` P1 and ``docs/BINDING_SPEC.md`` 2, and false of the other
+# sixty. ``docs/DESIGN.md`` is the document a reader starts from, and its
+# "Separation of roles" list carried the forbidden claim as a one-line bullet:
+#
+#     - Ledger state and nonce checks prevent replay and enforce ordering.
+#
+# So for as long as this guard has been green, the tree shipped a design
+# document telling a reader the nonce checks prevent replay, while the nonce is
+# bound into the statement and enforced by nothing. A rule policed only against
+# the prose that cites it cannot see the prose that contradicts it.
+#
+# The judgement here is per SENTENCE, not per line, for two measured reasons.
+# Markdown wraps, so a negation and the claim it governs land on different
+# physical lines. And the prohibition is written with a plural quantifier --
+# "nothing may describe the envelope nonce as replay protection" -- which a
+# negation list holding only ``\bno\b`` does not match, so a faithful port of
+# the per-line rule would report the rule itself as an offender.
+# ---------------------------------------------------------------------------
+
+DOCS = os.environ.get('CHITIN_DOCS_DIR') or os.path.join(ROOT, 'docs')
+
+#: A paragraph is what a negation can govern; a sentence is what a claim lives
+#: in. Splitting on sentence-enders keeps "the rule, stated: X. Y is false"
+#: from inheriting the negation across the boundary.
+SENTENCE = re.compile(r'(?<=[.;])\s+')
+
+#: Wider than NEGATION on purpose: the rule's own wording uses "nothing".
+DOC_NEGATION = re.compile(
+    r"\b(not|never|cannot|no|nothing|none|nobody|nor|without|isn't|doesn't|"
+    r"wouldn't)\b", re.I)
+
+#: Measured at 680431f: 62 markdown files, 1,254 paragraphs, 3,905 sentences.
+#: Floors, not equalities -- adding docs is normal and must not read as
+#: breakage.
+MIN_DOCS = 50
+MIN_DOC_PARAGRAPHS = 500
+
+
+def _doc_is_offence(sentence):
+    """The rule, applied to one sentence of markdown."""
+    if not NONCE.search(sentence):
+        return False
+    if not any(phrase in sentence.lower() for phrase in PHRASES):
+        return False
+    return not DOC_NEGATION.search(sentence)
+
+
+def _doc_blocks(path):
+    """(lineno, joined-paragraph) for `path`, blank line separated."""
+    block, start = [], 0
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        for lineno, line in enumerate(fh, 1):
+            if line.strip():
+                if not block:
+                    start = lineno
+                block.append(line.rstrip('\r\n'))
+            elif block:
+                yield start, ' '.join(block)
+                block = []
+    if block:
+        yield start, ' '.join(block)
+
+
+def _doc_census():
+    """(files, paragraphs, sentences, offenders) over ``DOCS``/*.md."""
+    files = 0
+    paras = 0
+    sents = 0
+    offenders = []
+    for name in sorted(os.listdir(DOCS)):
+        if not name.endswith('.md'):
+            continue
+        path = os.path.join(DOCS, name)
+        files += 1
+        for lineno, text in _doc_blocks(path):
+            paras += 1
+            for sentence in SENTENCE.split(text):
+                sents += 1
+                if not _doc_is_offence(sentence):
+                    continue
+                offenders.append((
+                    os.path.relpath(path, ROOT).replace(os.sep, '/'),
+                    lineno, ' '.join(sentence.split())))
+    return files, paras, sents, offenders
+
+
+class _DocScope(unittest.TestCase):
+    def test_the_docs_census_reads_the_docs(self):
+        """A census over a missing docs/ reports the same zero as a clean one."""
+        files, paras, sents, _ = _doc_census()
+        self.assertGreaterEqual(
+            files, MIN_DOCS,
+            'only %d markdown files read under docs/. A move or rename would '
+            'make the guard below pass by reading nothing.' % files)
+        self.assertGreaterEqual(
+            paras, MIN_DOC_PARAGRAPHS,
+            'only %d paragraphs read, which cannot be the whole docs/ tree.'
+            % paras)
+        self.assertGreater(
+            sents, paras,
+            '%d sentences from %d paragraphs means the splitter did nothing '
+            'and every paragraph is being judged as one unbroken claim.'
+            % (sents, paras))
+
+
+class _DocPositiveControl(unittest.TestCase):
+    def test_the_docs_census_can_see_the_phrase(self):
+        """Without this, a clean docs verdict is indistinguishable from a
+        scanner that cannot match the phrase at all."""
+        hits = 0
+        for name in sorted(os.listdir(DOCS)):
+            if not name.endswith('.md'):
+                continue
+            with open(os.path.join(DOCS, name), encoding='utf-8',
+                      errors='replace') as fh:
+                for line in fh:
+                    if any(phrase in line.lower() for phrase in PHRASES):
+                        hits += 1
+        self.assertGreaterEqual(
+            hits, 3,
+            'the phrase occurs %d times in docs/, yet the guard depends on '
+            'finding it. Either the wording of the prohibition changed and '
+            'this file needs updating, or the census is reading nothing.'
+            % hits)
+
+
+class _DocRule(unittest.TestCase):
+    def test_no_doc_describes_the_nonce_as_replay_protection(self):
+        """THE GUARD. Fails on 680431f naming docs/DESIGN.md:52."""
+        _files, _paras, _sents, offenders = _doc_census()
+        self.assertEqual(
+            offenders, [],
+            'a doc describes the envelope nonce as replay protection, which '
+            'docs/ROADMAP.md P1 and docs/BINDING_SPEC.md 2 both forbid until '
+            'the nonce shape is decided (it is bound into the statement and '
+            'enforced by nothing):\n%s'
+            % '\n'.join('  %s:%d  %s' % o for o in offenders))
+
+    def test_the_doc_rule_flags_the_offence_shape(self):
+        """Structural control: the rule is not vacuous by construction."""
+        self.assertTrue(_doc_is_offence(
+            'Ledger state and nonce checks prevent replay and enforce '
+            'ordering.'))
+        self.assertTrue(_doc_is_offence(
+            'The nonce provides anti-replay across the chain.'))
+
+    def test_the_doc_rule_permits_the_prohibition_itself(self):
+        """The rule is written with "nothing may describe...".
+
+        A negation list holding only ``\bno\b`` would make this census flag
+        the sentence that states the rule, which is how a guard becomes its own
+        offender and gets deleted by the next author.
+        """
+        self.assertFalse(_doc_is_offence(
+            'Until decided, nothing may describe the envelope nonce as replay '
+            'protection.'))
+        self.assertFalse(_doc_is_offence(
+            'the envelope nonce is bound into the statement but is not replay '
+            'protection'))
+
+    def test_the_doc_rule_permits_claims_about_other_fields(self):
+        """The census may not creep from the nonce to every use of replay."""
+        self.assertFalse(_doc_is_offence(
+            'replay and double-spend resistance'))
+        self.assertFalse(_doc_is_offence(
+            'txid-only tracking is not replay protection'))
 
 
 if __name__ == '__main__':
