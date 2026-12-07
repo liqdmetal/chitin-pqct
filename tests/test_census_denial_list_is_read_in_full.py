@@ -97,9 +97,8 @@ def test_the_denial_list_is_read_in_full():
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["challenge", "encoding", "gaussian", "matrix_generation",
-                     "protocol1_sampling"], (
-        "the item names five un-campaigned modules and the parser read %r. A "
+    assert names == ["challenge", "encoding", "gaussian", "matrix_generation"], (
+        "the item names four un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check fewer modules while claiming to check the list."
         % (names,))
@@ -115,10 +114,10 @@ def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     """
     line = _current_line()
     denied = C.denied_campaigns(line)
-    assert "protocol1_sampling" in denied, (
-        "protocol1_sampling is named in the item but the parser did not read it, "
-        "so a campaign appearing for it could not turn the arm red")
-    assert len(denied) == 5, (
+    assert "matrix_generation" in denied, (
+        "matrix_generation is the LAST name the item states and the parser did "
+        "not read it, so a campaign appearing for it could not turn the arm red")
+    assert len(denied) == 4, (
         "the parser read %r, so a campaign on any unread name would be "
         "invisible to this arm" % (denied,))
     # The arm's own predicate, evaluated the way the arm evaluates it.
@@ -198,11 +197,14 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
     pre = _pre_fix_module()
 
     current = pre.denied_campaigns(_current_line())
-    assert current == ["protocol1_sampling"], (
+    assert current == ["matrix_generation"], (
         "the pre-fix parser read %r from the current item; it was expected to "
         "read only the LAST name in a comma-and list, which is the defect this "
-        "change fixes. If it read all five, this control is not measuring the "
-        "pre-fix behaviour." % (current,))
+        "change fixes. If it read all four, this control is not measuring the "
+        "pre-fix behaviour. The name moved from `protocol1_sampling` to "
+        "`matrix_generation` only because that module gained a campaign: the "
+        "property under test -- one name out of a comma-and list -- is the same."
+        % (current,))
 
     pre_doc = pre.item_line(pre.read(pre.ROADMAP))
     on_pre = pre.denied_campaigns(pre_doc)
@@ -211,7 +213,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
         "truncated to one there too" % (on_pre,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 5
+    assert len(C.denied_campaigns(_current_line())) == 4
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
