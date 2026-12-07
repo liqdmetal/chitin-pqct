@@ -20,9 +20,21 @@ field in the statement is bound *to the proof*; only a field in the signed
 payload is bound *to the owner's consent*. A field must be in both to be bound
 in the sense this item means.
 
-Every claim below was measured at branch `research/rust-vectors`, HEAD `49f733b`,
-on 2026-11-28. The measurement is reproduced by re-reading the two hash-feeding
+Every claim below is EXECUTED on every build by `tests/test_six_field_binding.py`
+and `tests/test_six_field_binding_total.py`, which re-read the two hash-feeding
 functions named in §7; no claim here rests on a source grep.
+
+The six verdicts were first measured on 2026-11-28 at `49f733b`. THAT ANCHOR IS
+NOT ON THIS BRANCH, and the correction is recorded rather than the sentence
+quietly re-pointed. Measured 2026-12-22 at `6bb7a4d`: `git merge-base
+--is-ancestor 49f733b research/rust-vectors` exits **1**, and
+`git for-each-ref --contains 49f733b` prints nothing -- the commit descends from
+a side history whose merge base with this branch is `0bf3b6b` (17 commits on its
+side, 148 on this one). So a reader following the old sentence checked out
+`research/rust-vectors`, asked for `49f733b`, and got a tree that does not
+contain it. The verdicts themselves did not depend on that anchor -- the table
+and the statements are pinned by the two files named above, and both pass at
+HEAD -- but the provenance line did, and it is withdrawn rather than restated.
 
 ---
 
