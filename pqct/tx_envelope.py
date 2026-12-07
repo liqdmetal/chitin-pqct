@@ -9,7 +9,13 @@ replayed onto another chain, another height, or simply submitted twice.
 The envelope binds a proof to:
   chain_id     -- domain separation between networks (testnet vs anything else)
   prev_state   -- the state root the tx is built against (ordering/fork binding)
-  nonce        -- per-tx uniqueness (replay protection within one chain+state)
+  nonce        -- per-tx uniqueness BY CONSTRUCTION ONLY: bound into the
+                  statement (so it cannot be relabelled) and enforced by
+                  NOTHING. It is not replay protection, and nothing here may
+                  call it that: the node's replay key is (chain_id, txid), and
+                  two valid txs sharing a nonce are both admitted. Pinned by
+                  tests/test_nonce_is_not_described_as_replay_protection.py;
+                  the shape is an open decision (docs/BINDING_SPEC.md section 2).
   expiry       -- bounded validity window, so a stuck tx cannot be revived
                   arbitrarily far in the future
 
