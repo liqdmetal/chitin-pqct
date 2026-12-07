@@ -5,12 +5,20 @@
 was the sole support for "a deliberate API decision rather than a cleanup" --
 the number that says how big the decision is. Nothing executed it.
 
-MEASURED 2026-11-29 by AST census over every `.py` file in the tree (200 files,
-0 parse failures):
+RE-MEASURED 2026-12-03 by AST census over every `.py` file in the tree (264
+files, 0 parse failures):
 
-    HMCKey( call sites   66      54 in tests/, 8 in tools/, 4 in pqct/
-    distinct files       32
+    HMCKey( call sites   67      55 in tests/, 8 in tools/, 4 in pqct/
+    distinct files       33
     HMCKey class defs     1      pqct/hmc.py:81  (excluded, it is the class)
+
+The same census at 2026-11-29, when this pin was written, was 66 sites across
+32 files -- so the figure drifted once more and this pin is what caught it.
+The 67th site is REAL: it arrived with the balance-transcript domain pins in
+`554b0e9`, which constructs its own HMCKey fixture. A guard that must be
+updated when the tree legitimately grows is doing its job; the defect it
+exists for is the figure drifting with NOBODY noticing, which is what the
+66-vs-67 and 32-vs-33 red arms had been saying for several runs.
 
 and at `6f0bc05`, the commit that first wrote the sentence:
 
@@ -177,7 +185,7 @@ def test_the_census_read_the_whole_tree():
 def test_the_call_site_total_matches_the_measured_figure():
     """THE GUARD. Pre-fix this compares 64 against a stated 54."""
     result = census()
-    assert result["total"] == 66, (
+    assert result["total"] == 67, (
         "the tree now constructs HMCKey at %d call sites, and this figure is "
         "what says how large the deferred wire change is. Raise the number in "
         "the test AND in docs/RING_PARAMETER_K.md together, with the date, or "
@@ -188,7 +196,7 @@ def test_the_call_site_total_matches_the_measured_figure():
 def test_the_per_directory_breakdown_matches():
     """A total with no denominator is the defect this file exists to fix."""
     result = census()
-    assert result["by_dir"] == {"tests": 54, "tools": 8, "pqct": 4}, (
+    assert result["by_dir"] == {"tests": 55, "tools": 8, "pqct": 4}, (
         "the slice breakdown moved; the deferred wire change is sized by "
         "where these sites live, not only by how many there are: %r"
         % (result["by_dir"],))
@@ -196,8 +204,8 @@ def test_the_per_directory_breakdown_matches():
 
 def test_the_distinct_file_count_matches():
     result = census()
-    assert len(result["files_with_sites"]) == 32, (
-        "HMCKey is constructed in %d distinct file(s) (measured 32); the "
+    assert len(result["files_with_sites"]) == 33, (
+        "HMCKey is constructed in %d distinct file(s) (measured 33); the "
         "re-pinning cost of a wire change is per-file as well as per-site"
         % (len(result["files_with_sites"]),))
 
@@ -233,7 +241,7 @@ def test_the_document_states_the_slice() -> None:
 
 def test_the_document_names_the_distinct_file_count():
     text = _doc_text()
-    assert re.search(r"32\s*\ndistinct files|32 distinct files", text), (
+    assert re.search(r"33\s*\ndistinct files|33 distinct files", text), (
         "the document no longer states the number of distinct files holding "
         "an HMCKey construction")
 

@@ -73,7 +73,7 @@ claims nothing about the matrices -- it checks the body LENGTH only.
 What is STILL open, unchanged: the bytes themselves. `encode()` continues to
 publish `params.k` beside `ring_rows`, so a reader that trusts `k` alone
 still computes the wrong shape, and the constructor check that would forbid
-the contradiction is still the 66-site wire change deferred below. The
+the contradiction is still the 67-site wire change deferred below. The
 decoder makes the contradiction OBSERVABLE, which is a different thing from
 making it impossible.
 
@@ -107,7 +107,7 @@ making it impossible.
 The narrowest honest fix is a constructor check: refuse an `HMCKey` whose
 `params.k` is not equal to `ring_rows`, or stop publishing `params.k` in the
 params header. Both change serialized bytes, because `HMCKey` is constructed at
-**66 call sites** — 54 in `tests/`, 8 in `tools/`, 4 in `pqct/`, across 32
+**67 call sites** — 55 in `tests/`, 8 in `tools/`, 4 in `pqct/`, across 33
 distinct files. That figure is a dated measurement, not a constant: this
 section originally said "54 `HMCKey(` sites" and 54 was a true count of the
 `tests/` + `pqct/` slice at `6f0bc05`, the commit that wrote it — but the
