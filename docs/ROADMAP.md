@@ -168,7 +168,38 @@
   decode/from_bytes), which is itself pinned so the day one is added it cannot
   arrive without stating its ambiguity rule. HMC's body also carries no inner
   element headers, pinned so a writer cannot add them unnoticed.
-- [ ] Add fuzzing for every parser and verifier boundary.
+- [x] Add fuzzing for every parser and verifier boundary. **Four
+  boundaries, seeded rather than shrinking (`hypothesis` is not a
+  dependency and adding one to a repo with empty `[project]
+  dependencies would be a build change dressed as a test).**
+  `tests/test_parser_fuzz_boundaries.py` (10 tests) feeds 6000 byte
+  strings to the `_Reader` decoders, `TransactionEnvelope.decode`,
+  `decode_transaction` and `RecoveryPayload.decode`, and pins that
+  every refusal is a `ValueError` subclass -- measured 2026-11-28,
+  nothing else escapes any of the four. Reachable refusal sites over
+  that corpus: 5 wire codec, 1 envelope, 11 transaction, 1 recovery;
+  a corpus collapsing to one message would be testing one message, so
+  the floor is pinned below the measured 5. Alias property under fuzz,
+  measured over 20000 mutations of one valid vector encoding:
+  STRICT (decode + `finish`) accepts 8511 with 0 aliases; NON-STRICT
+  accepts the same 8511 but 8 of them consume a PREFIX and leave
+  trailing bytes. So `finish()` is load-bearing and the non-strict arm
+  is pinned as a control, because `decode_vector` cannot close that
+  hole -- it does not own the stream. The declared-count bound is
+  measured as consequence, not asserted: count=1,000,001 with a 2 MB
+  body is refused in 0.000 s at 0.0 MB peak, while count=1,000,000
+  spends 1.86 s and 24.0 MB before the truncation check. Negative
+  control is a MUTATION BATTERY (no repair commit exists to test
+  against): 6 mutants of `wire_codec` executed in-process from source
+  text with no file written, each caught by the guard that names it.
+  **Two of my own first-draft probes were vacuous and the battery is
+  what caught them:** `RingElement.__post_init__` also refuses a
+  non-canonical coefficient, so a probe asking only "did a ValueError
+  escape" survived removal of the decoder's own check; and the first
+  leading-zero probe never put a leading zero in the bigint body, so
+  it decoded on both trees and discriminated nothing. Both are now
+  mutants in the list that must be caught.
+
 - [ ] Measure proof size, proving time, verification time, RAM, and bandwidth.
 - [ ] Add constant-time and side-channel review for secret operations.
 
