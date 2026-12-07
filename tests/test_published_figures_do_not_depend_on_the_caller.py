@@ -43,10 +43,14 @@ that feeds a published figure enters `localcontext(Context(prec=...))`:
 line is kept because callers read it, with a comment saying it is no longer what
 makes the figures reproducible.
 
-NOT FIXED HERE, and named so this pin is not read as covering it:
-`pqct/gaussian.py:17` carries the SAME statement and the SAME defect — measured
-in this file's last arm, it still diverges across threads. It is a different
-module with its own sampler, so it is a separate change.
+THE SIBLING MODULE, fixed on 2026-12-22 and moved out of this file's
+"not fixed here" note: `pqct/gaussian.py` carried the SAME statement. Its
+figures diverged across threads the same way -- and its SAMPLING did not, which
+is a narrower defect than this one and is measured in
+`tests/test_gaussian_figures_do_not_depend_on_the_caller.py`. The last arm in
+this file now asserts that module's fix is still there rather than asserting the
+gap, because an arm that claims a hole after it is closed is the same stale
+instrument as one that claims coverage it does not have.
 """
 import decimal
 import hashlib
@@ -344,24 +348,41 @@ def test_control_the_pre_fix_blob_has_no_declared_precision_name():
 
 
 # ---------------------------------------------------------------------------
-# WHAT IS NOT COVERED, measured rather than assumed.
+# THE SIBLING MODULE, which used to be named here as NOT covered.
 # ---------------------------------------------------------------------------
 
-def test_the_sibling_sampler_is_named_as_still_diverging():
-    """`pqct/gaussian.py` carries the same statement and the same defect.
+def test_the_sibling_sampler_note_has_been_moved_because_it_was_fixed():
+    """`pqct/gaussian.py` carried the same statement and the same defect.
 
-    This arm exists so the fix is not read as covering the package. It asserts
-    the CURRENT measured state: that module still diverges across threads. The
-    day it is fixed this arm goes red, which is the signal to move the note.
+    THIS ARM USED TO ASSERT THE OPPOSITE. It said the module still diverges
+    across threads, and its own docstring promised that the day it was fixed
+    the arm would go red as the signal to move the note. It went red on
+    2026-12-22 and this is the move, so the file is not left claiming a gap it
+    no longer has.
+
+    The repair is measured in its own pin,
+    `tests/test_gaussian_figures_do_not_depend_on_the_caller.py`, which carries
+    the by-value control on the pre-fix blob. This arm only keeps the two
+    modules' stories from drifting apart: it asserts the SHAPE of the fix
+    (a named precision plus localcontext) so a future edit that reverts one
+    module cannot leave this file pointing at a fix that is not there.
+
+    NOT CLAIMED HERE: that every Decimal in the package is now thread-invariant.
+    `pqct/gaussian.py`'s figures are, and `protocol1_sampling`'s are; the rest of
+    the tree was never measured for this axis and this arm says nothing about it.
     """
-    import pqct.gaussian as gaussian
     source = (ROOT / "pqct" / "gaussian.py").read_text(encoding="utf-8")
-    assert "getcontext().prec = 80" in source, (
-        "pqct/gaussian.py no longer sets a module precision; re-measure this "
-        "note rather than leaving a stale claim")
-    assert "localcontext" not in source, (
-        "pqct/gaussian.py now uses localcontext, so it may be fixed; re-measure "
-        "and update the note in this file and in the roadmap")
+    assert "localcontext" in source, (
+        "pqct/gaussian.py stopped using localcontext, so the sibling defect is "
+        "back: its published figures are caller-precision dependent again")
+    assert "_DECIMAL_PRECISION" in source, (
+        "pqct/gaussian.py no longer names the precision its figures are defined "
+        "at, so the number is ambient again")
+
+    # The measured behaviour, not only the source shape: the figures must be
+    # the same whoever asks for them. Kept here as a one-line guard because the
+    # detailed matrix lives in the dedicated pin.
+    import pqct.gaussian as gaussian
 
     def figures():
         profile = gaussian.GaussianProfile(sigma=decimal.Decimal("3"), tail=13)
@@ -371,8 +392,17 @@ def test_the_sibling_sampler_is_named_as_still_diverging():
 
     here = figures()
     there = in_a_worker_thread(figures)
-    assert there["prec"] != here["prec"], "this arm measured nothing"
-    assert (there["total"] != here["total"]
-            or there["weights"] != here["weights"]), (
-        "pqct/gaussian.py is now thread-invariant, so the not-covered note is "
-        "stale: re-measure and update it")
+    # The PRECISIONS still differ -- that is the environment, not a defect, and
+    # asserting otherwise would be asserting that a worker inherits a context it
+    # structurally cannot.
+    assert there["prec"] != here["prec"], (
+        "this arm cannot measure anything: the worker did not start from its own "
+        "decimal context")
+    # The FIGURES must not.
+    assert there["total"] == here["total"], (
+        "pqct/gaussian.py's total_weight still depends on the calling thread's "
+        "precision: %r here against %r in a worker"
+        % (here["total"], there["total"]))
+    assert there["weights"] == here["weights"], (
+        "pqct/gaussian.py's weights still depend on the calling thread's "
+        "precision")

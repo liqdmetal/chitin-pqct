@@ -9,11 +9,42 @@ not constant-time and is not a production cryptographic sampler.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, getcontext
+from decimal import Context, Decimal, getcontext, localcontext
 from hashlib import shake_256
 from math import exp, sqrt
 from typing import Callable, Sequence
 
+# The precision this module's published figures are DEFINED at. Named, not
+# ambient, because `decimal` contexts are THREAD-LOCAL: the `getcontext().prec`
+# assignment below mutates only the thread that imports this module, so a worker
+# thread ran every Decimal operation here at `DefaultContext.prec` (28) instead.
+#
+# MEASURED 2026-12-22 on DESKTOP-V52NF2O, one (sigma=3, tail=13) profile driven
+# from the importing thread and from a worker:
+#
+#   total_weight           differs (80 digits vs 28)
+#   weights                26 of 27 differ
+#   omitted tail bound     differs
+#   sample_truncated       0 of 20,000 draws differ
+#   empirical_histogram    identical over 2,000 draws
+#
+# So the DIVERGENCE IS IN THE PUBLISHED FIGURES, not yet in the sampling
+# outcome -- a narrower defect than the sibling sampler in
+# `protocol1_sampling.py`, where the same class reached a rejection verdict.
+# The figures are what `truncation_distance.profile_distance` and `shvzk_bound`
+# read, so a statistical-distance or soundness number computed in a worker is
+# not the number this module defines, and two runs of the same experiment in
+# different threads publish different decimals with no record of why.
+#
+# The draws staying identical is NOT a reason to leave the sampling arithmetic
+# ambient: it is a measurement of today's fixtures, not a property. `weights`
+# now returns 80-digit decimals in every thread, and the cumulative comparison
+# is evaluated in the same declared context so a future profile cannot inherit
+# the caller's precision.
+_DECIMAL_PRECISION = 80
+# Kept because callers and tests read it, and because a plain import still
+# leaves this thread able to evaluate its own figures. It is NOT what makes
+# them reproducible any more -- _DECIMAL_PRECISION is.
 getcontext().prec = 80
 
 
@@ -111,38 +142,51 @@ class GaussianProfile:
 
     @property
     def weights(self) -> tuple[Decimal, ...]:
-        denominator = Decimal(2) * self.sigma * self.sigma
-        return tuple((-(Decimal(x * x) / denominator)).exp() for x in self.support)
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            denominator = Decimal(2) * self.sigma * self.sigma
+            return tuple((-(Decimal(x * x) / denominator)).exp()
+                         for x in self.support)
 
     @property
     def total_weight(self) -> Decimal:
-        return sum(self.weights, Decimal(0))
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return sum(self.weights, Decimal(0))
 
     @property
     def omitted_two_sided_tail_bound(self) -> Decimal:
         # Continuous Gaussian bound; conservative indicator for the finite
         # support approximation, not a proof of statistical distance.
-        z = Decimal(self.tail) / self.sigma
-        return Decimal(2) * (Decimal("0.5") * (-(z * z) / Decimal(2)).exp())
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            z = Decimal(self.tail) / self.sigma
+            return Decimal(2) * (
+                Decimal("0.5") * (-(z * z) / Decimal(2)).exp())
 
 
 def _uniform_256(source: Callable[[int], bytes]) -> Decimal:
     raw = source(32)
     if len(raw) != 32:
         raise GaussianError("random source returned wrong length")
-    return Decimal(int.from_bytes(raw, "big")) / Decimal(1 << 256)
+    with localcontext(Context(prec=_DECIMAL_PRECISION)):
+        return Decimal(int.from_bytes(raw, "big")) / Decimal(1 << 256)
 
 
 def sample_truncated(profile: GaussianProfile, source: Callable[[int], bytes]) -> int:
     """Sample from the explicitly normalized finite support by inverse CDF."""
     weights = profile.weights
     total = profile.total_weight
-    target = _uniform_256(source) * total
-    running = Decimal(0)
-    for value, weight in zip(profile.support, weights):
-        running += weight
-        if target < running:
-            return value
+    # The cumulative walk is Decimal arithmetic too, so it enters the same
+    # declared context. Measured today the draw sequence did not flip across
+    # threads (0 of 20,000), but that is a fixture result, not a guarantee: the
+    # comparison `target < running` rounds at whatever precision the CALLER
+    # happens to hold, so leaving it ambient would let the next profile decide
+    # its own sampled value by the thread it ran in.
+    with localcontext(Context(prec=_DECIMAL_PRECISION)):
+        target = _uniform_256(source) * total
+        running = Decimal(0)
+        for value, weight in zip(profile.support, weights):
+            running += weight
+            if target < running:
+                return value
     return profile.support[-1]
 
 
