@@ -15,8 +15,11 @@ like replay protection while providing none. Repairing it needs a wire change or
 an account identifier that does not exist yet, so the honest artifact is a test
 that fails the day someone claims the nonce is enforced.
 
-Every assertion here was measured on 2026-11-24 at HEAD 25d96d4; the raw numbers
-and the probe script are under C:/testingtemp/chitin-binding-20261124/.
+Every assertion here was measured on 2026-11-24 at HEAD `25d96d4`, which is
+NOT an ancestor of this branch and is absent from a fresh clone; see
+the correction in `docs/BINDING_SPEC.md`. The raw numbers and the probe script
+sit in a throwaway `chitin-binding-20261124/` artifact directory outside the
+repository.
 
 Controls are the point. A test that "the nonce is not enforced" passes trivially
 against an empty node, so the same file proves the node DOES reject an exact

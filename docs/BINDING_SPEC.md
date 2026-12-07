@@ -7,9 +7,25 @@ enforced) and one is absent. This document states each precisely enough that two
 independent implementations would agree, and records what the tree actually does
 today, measured rather than asserted.
 
-Every claim below was measured on 2026-11-24 at HEAD `25d96d4`. The measurement
-script and its raw output are under `C:/testingtemp/chitin-binding-20261124/`
-(research artifact, not in the repo).
+Every claim below was measured on 2026-11-24 at HEAD `25d96d4`.
+THAT COMMIT IS NOT ON THIS BRANCH, and the correction is recorded rather than
+the sentence quietly re-pointed. Measured 2026-12-22:
+`git merge-base --is-ancestor 25d96d4 research/rust-vectors` exits **1**,
+`git for-each-ref --contains 25d96d4` prints nothing, and a `--no-local` clone
+of this repository does not contain the object at all -- the commit descends
+from a side history whose merge base with this branch is `0bf3b6b` (6 commits
+on its side, 149 on this one). The TREE the anchor names is still
+materialisable and unambiguous: `98b4bfa` (2026-12-06, `feat(pqct): state the
+overflow and balance-range policy as bounds`) carries the identical tree
+`5271280b3c1e6e8ee825a7d9940b0d461fd6fa0c` on `research/rust-vectors`, so the
+content these claims were measured against is on the branch even though the
+sha is not. The claims never depended on the anchor --
+`tests/test_binding_spec.py` executes them on every build -- but the
+provenance line did, and it is withdrawn rather than restated: a reader told
+to check out `25d96d4` arrives nowhere. The measurement script and its raw
+output sit in a throwaway `chitin-binding-20261124/` artifact directory outside
+the repository (research artifact, not in the repo; re-checked 2026-12-22, still
+holding measure.txt, measure2.txt and sizes.txt).
 
 Throughout: **pk** is the ML-DSA-65 public key (1,952 bytes), **sk** its secret
 key (4,032 bytes), **sig** a signature (3,309 bytes), and **addr** =
