@@ -98,6 +98,14 @@ _WINDOW = 320
 #: Attribution distance observed on the widest real claim, with headroom.
 _MAX_OBSERVED_DISTANCE = 120
 
+#: The census source at HEAD 3f5ac6b, pinned as a literal blob sha.
+#:
+#: Never `HEAD:` -- this file is the thing being pinned, so a `HEAD:` reference
+#: becomes the fixed version the moment the fix is committed, and the arm that
+#: is supposed to prove the pre-fix tree could not see the defect would then be
+#: inspecting its own repair.
+PINNED_CENSUS_BLOB = "5710a8d"
+
 
 def attribute(text: str) -> list[tuple[int, int, str, int]]:
     """Every (line, claimed, file, distance) in one document.
@@ -121,17 +129,84 @@ def attribute(text: str) -> list[tuple[int, int, str, int]]:
     return found
 
 
-def census() -> tuple[list[tuple[str, int, int, str, int]], int]:
-    """All attributed claims in `docs/`, plus how many were excluded."""
+def classify(text: str) -> tuple[list[tuple[int, int, str, int]], list[tuple[int, int]]]:
+    """All count claims in one document, split into (attributed, excluded).
+
+    `attribute()` returns only the attributed half and `census()` returned only
+    the SIZE of the other. Measured 2026-12-05: all four `census()` call sites
+    are written `claims, _ = census()`, so the exclusion count was computed and
+    thrown away at every one of them -- the instrument's own report on what it
+    could not check was never read by anything.
+    """
+    attributed: list[tuple[int, int, str, int]] = []
+    excluded: list[tuple[int, int]] = []
+    for match in _CLAIM.finditer(text):
+        lo = max(0, match.start() - _WINDOW)
+        hi = min(len(text), match.end() + _WINDOW)
+        best: str | None = None
+        best_gap: int | None = None
+        for ref in _FILE.finditer(text, lo, hi):
+            gap = min(abs(ref.start() - match.end()), abs(match.start() - ref.end()))
+            if best_gap is None or gap < best_gap:
+                best, best_gap = ref.group(0), gap
+        line = text[: match.start()].count("\n") + 1
+        claimed = int(match.group(1))
+        if best is None or best_gap is None:
+            excluded.append((line, claimed))
+            continue
+        attributed.append((line, claimed, best, best_gap))
+    return attributed, excluded
+
+
+def census(docs: Path | None = None) -> tuple[list[tuple[str, int, int, str, int]], int]:
+    """All attributed claims in `docs/`, plus how many were excluded.
+
+    `docs` is overridable so a control can plant a defect in a real directory
+    tree and drive this exact code, rather than reimplementing the census in a
+    test that would then agree with itself.
+    """
+    root = DOCS if docs is None else docs
     claims: list[tuple[str, int, int, str, int]] = []
     excluded = 0
-    for doc in sorted(DOCS.glob("*.md")):
+    for doc in sorted(root.glob("*.md")):
         text = doc.read_text(encoding="utf-8", errors="replace")
-        attributed = attribute(text)
+        attributed, dropped = classify(text)
         claims.extend((doc.name, line, claimed, path, gap) for line, claimed, path, gap in attributed)
-        # a count in this doc that found no owner is a claim nobody can check
-        excluded += len(_CLAIM.findall(text)) - len(attributed)
+        excluded += len(dropped)
     return claims, excluded
+
+
+def unverifiable_citations(
+    claims: list[tuple[str, int, int, str, int]], exists
+) -> list[str]:
+    """Claims citing a test file that is not on disk.
+
+    Kept as a function rather than inlined in the guard so a control can drive
+    it with a synthetic claim and prove it goes RED by value.
+    """
+    return [
+        f"{doc}:{line} cites {path} for {claimed} tests, but {path} does not exist"
+        for doc, line, claimed, path, _gap in claims
+        if not exists(path)
+    ]
+
+
+def exclusions_whose_doc_cites_a_test_file(docs: Path | None = None) -> list[tuple[str, int, int]]:
+    """Excluded claims from documents that DO name some test file.
+
+    An exclusion is legitimate when the document names no test file at all:
+    there is then no owner to attribute the number to. An exclusion whose
+    document names one is a claim the census failed to attribute, and dropping
+    it is indistinguishable from having had nothing to check.
+    """
+    found: list[tuple[str, int, int]] = []
+    for doc in sorted((DOCS if docs is None else docs).glob("*.md")):
+        text = doc.read_text(encoding="utf-8", errors="replace")
+        if not _FILE.search(text):
+            continue
+        _attributed, dropped = classify(text)
+        found.extend((doc.name, line, claimed) for line, claimed in dropped)
+    return found
 
 
 @pytest.fixture(scope="module")
@@ -202,6 +277,58 @@ def test_every_attribution_is_within_the_observed_window(collected: dict[str, in
     )
 
 
+def test_no_claim_cites_a_test_file_that_does_not_exist() -> None:
+    """GUARD. A citation of a deleted test file is a claim nobody can check.
+
+    The population guard above reads `for line, claimed, path, _gap in claims:
+    actual = collected.get(path); if actual is None: continue`. A path that is
+    not on disk is therefore not "wrong", it is SKIPPED -- so a doc may cite a
+    test file that does not exist, with any number beside it, and the census
+    reports a clean pass. Measured 2026-12-05 by driving the shipped census with
+    `Pinned by tests/test_deleted_last_week.py (42 tests)`: attribute() returns
+    the claim, the fixture's `files` filter drops the path because it does not
+    exist, `collected` never learns it, and the guard's own skip means stale ==
+    [] and the arm passes.
+
+    The skip exists for a real reason -- a cited file that pytest refuses to
+    collect has no count -- but "refuses to collect" and "was deleted" are
+    different facts and only one of them is defensible. Separating them is the
+    fix: a path absent from disk is reported here, by value, with the file named.
+    """
+    claims, _ = census()
+    missing = unverifiable_citations(claims, lambda p: (REPO / p).exists())
+    assert not missing, (
+        "documented test counts citing a file that is not in the tree -- the "
+        "number beside it cannot be checked by anyone:\n  " + "\n  ".join(missing)
+    )
+
+
+def test_every_excluded_claim_is_excluded_for_the_stated_reason() -> None:
+    """GUARD. `census()` calls an exclusion 'a claim nobody can check'.
+
+    That sentence is true only when the document names no test file at all. When
+    the document DOES name one and the claim still found no owner inside the
+    window, the exclusion is the instrument failing, not the doc being
+    unverifiable -- and because nothing ever read the count, the two were
+    indistinguishable. Measured 2026-12-05: 8 exclusions over 62 docs, and all 8
+    come from documents that cite no test file anywhere (AUDIT_FINDINGS.md:20,
+    BALANCE_TRANSCRIPT.md:37, EXPERIMENT_LOG.md:12, FINISH_STATUS.md:32,
+    HARD_BLOCKER_PROGRESS.md:5 and :146, INTEGER_WRAPAROUND_AUDIT.md:16,
+    PROTOCOL5.md:35), so this arm finds 0 today. It is coverage, not a repair of
+    a live wrong number, and it is stated as such rather than ticked as a fix.
+
+    Widening `_WINDOW` was tried and rejected as the fix: 400/500/800/1200 all
+    attribute the same 18 claims, because those 8 documents have no reference to
+    find at any distance.
+    """
+    orphans = exclusions_whose_doc_cites_a_test_file()
+    assert not orphans, (
+        "count claims dropped although their document names a test file -- an "
+        "unattributed claim reads exactly like nothing worth checking:\n  "
+        + "\n  ".join(f"{doc}:{line} ({claimed} tests)" for doc, line, claimed in orphans)
+    )
+
+
 # --------------------------------------------------------------------------
 # Controls: each must PASS on BOTH trees. A control that fails pre-repair is a
 # second guard; a control that fails post-repair means the fix broke behaviour.
@@ -254,3 +381,125 @@ def test_the_split_is_named_as_open_rather_than_pinned() -> None:
     """
     doc = Path(__file__).read_text(encoding="utf-8")
     assert "NOT PINNED: the guard/control split" in doc
+
+
+def test_control_a_deleted_citation_is_flagged_by_value() -> None:
+    """CONTROL. Proves the deleted-citation guard is not vacuous.
+
+    Drives `unverifiable_citations` with a synthetic claim whose file is absent
+    and requires the returned message to NAME that file -- a guard that returned
+    an empty list here would be the defect it exists to catch.
+    """
+    synthetic = [("FAKE.md", 7, 42, "tests/test_deleted_last_week.py", 1)]
+    flagged = unverifiable_citations(synthetic, lambda p: (REPO / p).exists())
+    assert len(flagged) == 1, f"the guard did not flag a deleted citation: {flagged}"
+    assert "tests/test_deleted_last_week.py" in flagged[0]
+    assert "42" in flagged[0]
+    # counter-arm: a citation that DOES exist must stay silent, or the guard is
+    # just a hedge that fires on everything and therefore reports nothing.
+    real = [("FAKE.md", 7, 33, "tests/test_recovery.py", 1)]
+    assert unverifiable_citations(real, lambda p: (REPO / p).exists()) == []
+
+
+class TestPlantedDefectsAreCaughtByValue:
+    """MUTATION BATTERY. This change ADDS coverage, so no pre-fix commit fails it.
+
+    The two guards above report 0 offences against the real docs today -- they
+    are coverage, not the repair of a live wrong number, and saying otherwise
+    would be banking a false "fixed". So the control cannot be "check out the
+    parent and watch it go red". Instead each defect is PLANTED in a real docs
+    tree and these exact production functions are driven over it: if a planted
+    defect does not make the guard fire, the guard is a hedge, and a hedge that
+    fires on everything reports nothing.
+    """
+
+    def test_control_a_planted_deleted_citation_is_caught(self, tmp_path: Path) -> None:
+        """A doc citing a test file that is not on disk must be flagged BY VALUE."""
+        docs = tmp_path / "docs"
+        docs.mkdir()
+        (docs / "PLANTED.md").write_text(
+            "- Depth-review claim. Pinned by tests/test_deleted_last_week.py "
+            "(42 tests: 21 guards, 21 controls).\n",
+            encoding="utf-8",
+        )
+        claims, _excluded = census(docs)
+        missing = unverifiable_citations(claims, lambda p: (REPO / p).exists())
+        assert len(missing) == 1, f"planted deleted citation not flagged: {missing}"
+        assert "tests/test_deleted_last_week.py" in missing[0]
+        assert "42" in missing[0]
+
+    def test_control_an_unplanted_real_citation_stays_silent(self, tmp_path: Path) -> None:
+        """COUNTER-ARM. Same tree shape, a citation that exists: must NOT fire."""
+        docs = tmp_path / "docs"
+        docs.mkdir()
+        (docs / "PLANTED.md").write_text(
+            "- Depth-review claim. Pinned by tests/test_recovery.py (33 tests).\n",
+            encoding="utf-8",
+        )
+        claims, _excluded = census(docs)
+        assert claims, "the planted tree produced no claim; the arm is vacuous"
+        assert unverifiable_citations(claims, lambda p: (REPO / p).exists()) == []
+
+    def test_control_a_planted_orphan_exclusion_is_caught(self, tmp_path: Path) -> None:
+        """A doc that DOES name a test file, whose number found no owner."""
+        docs = tmp_path / "docs"
+        docs.mkdir()
+        filler = "y" * (_WINDOW + 60)
+        (docs / "PLANTED.md").write_text(
+            f"See tests/test_recovery.py. {filler} Then unrelated prose (9 tests).\n",
+            encoding="utf-8",
+        )
+        orphans = exclusions_whose_doc_cites_a_test_file(docs)
+        assert len(orphans) == 1, f"planted orphan exclusion not caught: {orphans}"
+        assert orphans[0][0] == "PLANTED.md"
+        assert orphans[0][2] == 9
+
+    def test_control_an_exclusion_with_no_test_file_anywhere_is_legitimate(self, tmp_path: Path) -> None:
+        """COUNTER-ARM. The real 8 exclusions have this shape; they must stay legal."""
+        docs = tmp_path / "docs"
+        docs.mkdir()
+        (docs / "PLANTED.md").write_text(
+            "- Full test suite: 48 tests passed. No file named here.\n", encoding="utf-8"
+        )
+        assert census(docs)[0] == []
+        assert exclusions_whose_doc_cites_a_test_file(docs) == []
+
+
+def test_the_pre_fix_tree_could_not_see_either_defect() -> None:
+    """MEASURED, not a guard: proves the two arms above are coverage additions.
+
+    Materialises the census from pinned blob `5710a8d` (the version at
+    HEAD 3f5ac6b, pinned as a literal -- never `HEAD:`, which becomes the fix
+    the moment this lands) and asserts the pre-fix source has no way to see
+    either defect: no `classify`, no `unverifiable_citations`, no
+    `exclusions_whose_doc_cites_a_test_file`, and a guard that still carries the
+    silent `if actual is None: continue` skip.
+    """
+    pinned = subprocess.run(
+        ["git", "cat-file", "blob", PINNED_CENSUS_BLOB],
+        cwd=REPO,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert pinned.returncode == 0, (
+        f"could not materialise the pinned pre-fix census blob {PINNED_CENSUS_BLOB}; "
+        f"stderr={pinned.stderr[-400:]!r}"
+    )
+    src = pinned.stdout
+    assert len(src) > 5_000, f"pinned blob looks truncated: {len(src)} chars"
+    for absent in (
+        "def classify(",
+        "def unverifiable_citations(",
+        "def exclusions_whose_doc_cites_a_test_file(",
+        "test_no_claim_cites_a_test_file_that_does_not_exist",
+    ):
+        assert absent not in src, f"the pinned pre-fix blob already has {absent!r}"
+    # The skip the deleted-citation guard exists to un-hide.
+    assert "if actual is None:" in src, (
+        "the pinned pre-fix blob no longer carries the silent skip; the pin is "
+        "aimed at the wrong revision"
+    )
+    assert src.count("claims, _ = census()") == 4, (
+        "expected four call sites discarding the exclusion count in the pre-fix tree"
+    )
