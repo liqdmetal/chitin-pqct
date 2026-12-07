@@ -100,6 +100,49 @@ def challenge_space_size(weight: int, coefficient_bound: int, degree: int) -> in
     return math.comb(degree, weight) * (2 * coefficient_bound) ** weight
 
 
+#: The paper profile this repository's headline figures are quoted on.
+PAPER_PROFILE_WEIGHT = 56
+PAPER_PROFILE_BOUND = 8
+PAPER_PROFILE_DEGREE = 64
+#: The published soundness figure carries two decimals, so that is the rounding
+#: the derived value must reproduce. MEASURED: log2 of the paper set is
+#: 256.04341020732505, which rounds to 256.04 -- the figure every consumer
+#: already quotes, byte for byte.
+PUBLISHED_SOUNDNESS_DECIMALS = 2
+
+
+def paper_challenge_space_bits(decimals: int = PUBLISHED_SOUNDNESS_DECIMALS,
+                               weight: int = PAPER_PROFILE_WEIGHT,
+                               coefficient_bound: int = PAPER_PROFILE_BOUND,
+                               degree: int = PAPER_PROFILE_DEGREE) -> float:
+    """The paper set's soundness bits, COMPUTED at call time, never stored.
+
+    WHY THIS FUNCTION EXISTS. ``security_budget.challenge_soundness_component``
+    published 256.04 at ``Certification.COMPUTED_EXACT`` with the basis
+    "|C_{w,p}| = C(64,56)*16^56 computed exactly in
+    pqct/fiat_shamir_framework.py", while the number it published was a FROZEN
+    DEFAULT ARGUMENT (``bits: float = 256.04``). MEASURED 2026-12-15 at 9fedc07:
+    replacing this module's ``challenge_space_size`` with a different formula at
+    runtime left the published component at exactly 256.04 -- it did not move.
+    So the certification named a computation that no code path performed, and
+    the figure was correct only because a constant happened to be right.
+
+    The same literal appeared a second time in
+    ``multiround_qrom.compare_losses(soundness_bits=256.04)``. One source of
+    truth, read at call time, is what makes both of them impossible to
+    desynchronise from the computation they name.
+
+    Rounding is deliberate and lives HERE rather than at each call site: the
+    published figure is a two-decimal number, and a derived value that silently
+    carried 15 decimals would move every consumer's output. Two decimals keeps
+    every pre-existing figure byte-identical while making it derived.
+    """
+    if decimals < 0:
+        raise FrameworkError("decimals must be nonnegative")
+    size = challenge_space_size(weight, coefficient_bound, degree)
+    return round(math.log2(size), decimals)
+
+
 def sampler_challenge_space_size(weight: int, coefficient_bound: int,
                                  degree: int) -> int:
     """|C| actually REACHABLE by ``pqct.challenge.sample_sparse_challenge``.
@@ -451,6 +494,7 @@ __all__ = [
     "Obligation",
     "Status",
     "challenge_space_size",
+    "paper_challenge_space_bits",
     "forking_loss_bits",
     "paper_framework",
     "qrom_reprogramming_loss_bits",

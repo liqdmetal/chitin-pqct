@@ -231,7 +231,23 @@ class LossComparison:
 
 
 def compare_losses(queries: int = 2 ** 64,
-                   soundness_bits: float = 256.04) -> LossComparison:
+                   soundness_bits: float | None = None) -> LossComparison:
+    """Earlier (3-move) figures against the corrected multi-round ones.
+
+    ``soundness_bits`` defaulted to the LITERAL ``256.04``, the same frozen
+    number ``security_budget.challenge_soundness_component`` published and
+    certified as ``COMPUTED_EXACT``. MEASURED 2026-12-15 at ``9fedc07``: the
+    literal was duplicated here, so changing the challenge-space formula moved
+    neither site. It now derives from the one computation it names, and the
+    published value is byte-identical (log2 = 256.04341020732505, rounded to the
+    two decimals every consumer already quotes).
+
+    An explicit argument is still honoured: a caller comparing against a figure
+    it computed itself must be able to state it.
+    """
+    if soundness_bits is None:
+        from .fiat_shamir_framework import paper_challenge_space_bits
+        soundness_bits = paper_challenge_space_bits()
     return LossComparison(
         queries=queries,
         soundness_bits=soundness_bits,

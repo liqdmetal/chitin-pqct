@@ -160,15 +160,55 @@ def signature_component() -> Component:
     )
 
 
-def challenge_soundness_component(bits: float = 256.04) -> Component:
+def challenge_soundness_component(bits: float | None = None) -> Component:
+    """Challenge-space soundness, DERIVED from the computation it names.
+
+    THE CERTIFICATION USED TO BE A CLAIM NO CODE PATH PERFORMED. This function
+    published 256.04 at ``Certification.COMPUTED_EXACT`` with the basis
+    "|C_{w,p}| = C(64,56)*16^56 computed exactly in
+    pqct/fiat_shamir_framework.py", while the number it published was a FROZEN
+    DEFAULT ARGUMENT (``bits: float = 256.04``). MEASURED 2026-12-15 at
+    ``9fedc07``: replacing the cited module's ``challenge_space_size`` with a
+    different formula at runtime left this component at exactly 256.04 -- it did
+    not move. The figure was correct only because a constant happened to be
+    right, and ``COMPUTED_EXACT`` asserted a computation that never ran.
+
+    So ``bits`` defaults to ``None``, meaning DERIVE. The value is read from
+    ``paper_challenge_space_bits()`` at call time, which computes
+    ``log2(comb(64,56) * 16**56)`` = 256.04341020732505 and rounds it to the two
+    decimals every consumer already quotes, so the published figure is
+    byte-identical to before while now being derived.
+
+    AN OVERRIDE IS NOT COMPUTED EXACTLY BY US, so it does not carry that label.
+    A caller supplying ``bits=`` is stating a figure this module did not derive,
+    and labelling it ``COMPUTED_EXACT`` would be the same defect one layer out.
+    It is downgraded to ``UNANALYSED``, which blocks a claim rather than
+    certifying one. Nothing in this tree passes an explicit value, so no live
+    figure moves.
+    """
+    from .fiat_shamir_framework import paper_challenge_space_bits
+
+    if bits is None:
+        derived = paper_challenge_space_bits()
+        return Component(
+            name="challenge-space soundness",
+            bits_low=derived,
+            bits_high=derived,
+            certification=Certification.COMPUTED_EXACT,
+            basis=(
+                "|C_{w,p}| = C(64,56)*16^56, computed at call time by "
+                "pqct.fiat_shamir_framework.paper_challenge_space_bits() "
+                "(log2 = 256.04341020732505, published at 2 decimals)."
+            ),
+        )
     return Component(
         name="challenge-space soundness",
         bits_low=bits,
         bits_high=bits,
-        certification=Certification.COMPUTED_EXACT,
+        certification=Certification.UNANALYSED,
         basis=(
-            "|C_{w,p}| = C(64,56)*16^56 computed exactly in "
-            "pqct/fiat_shamir_framework.py."
+            "caller-supplied figure; this module did not compute it, so it "
+            "cannot certify it as COMPUTED_EXACT."
         ),
     )
 
