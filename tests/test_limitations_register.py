@@ -55,12 +55,30 @@ ANCHORS = [
     ("SECURITY_FRAMEWORKS.md", "not a deployment recommendation"),
     ("SECURITY_GAMES.md", "It is a specification target, not a proof."),
     ("SIX_FIELD_BINDING.md", "**NOT BOUND**"),
+    ("SIX_FIELD_BINDING.md", "NOT BOUND, and cannot be"),
     ("CONSTANT_TIME_BOUNDARY.md", "not verified by this repository"),
     ("GAUSSIAN_CALIBRATION.md", "It is not constant-time."),
     ("GAUSSIAN_CALIBRATION.md", "not a proof of statistical distance"),
     ("BALANCE_TRANSCRIPT.md", "not a security claim"),
     ("BINDING_SPEC.md", "zero production callers"),
+    # Case-sensitive on purpose, and the case is the documents' own: ROADMAP
+    # writes this one in caps and the register quotes it in caps, while
+    # BINDING_SPEC writes it lowercase for the address row. `_norm` folds
+    # whitespace only, so an anchor has to match the owner's actual casing --
+    # which is what makes a rewrite of the sentence visible.
+    ("ROADMAP.md", "ZERO production callers"),
+    # The register OPENS this cell with a capital while ROADMAP carries the
+    # sentence mid-paragraph, so the anchor is the segment identical in both.
+    ("ROADMAP.md", "distinct valid transactions carrying the same nonce are "
+                    "both accepted"),
 ]
+
+#: How many DATA rows the register's tables carry. Pinned as a number because the
+#: census below is a set comparison: a guard that walks whatever rows it finds
+#: passes over a register whose rows were deleted, and the count is the only
+#: thing that can tell 15 rows from 12. Adding a row is meant to cost one line
+#: here -- that is the same deliberate friction the register applies to itself.
+REGISTER_DATA_ROWS = 15
 
 #: The denial phrases the register itself must carry. If one of these is
 #: paraphrased away, the register has softened a limitation into a claim.
@@ -77,13 +95,71 @@ def _read(name):
     return (DOCS / name).read_text(encoding="utf-8")
 
 
+def _norm(text):
+    """Collapse every run of whitespace to one space.
+
+    MEASURED 2026-12-14 at a312fc5, before this existed: `anchor_present`
+    compared RAW text, so a sentence that the owning document HARD-WRAPS could
+    not be pinned at all. `docs/ROADMAP.md` carries the nonce finding across a
+    line break (`...two distinct valid transactions` / `  carrying the same
+    nonce are both accepted...`), so the sentence was present in the document
+    and `' '.join`-invisible at the same time. A register row that could not be
+    anchored was simply left out of ANCHORS, which is how the three uncovered
+    rows below came to exist.
+
+    Normalizing whitespace does not weaken the check: it still fails on an
+    upstream fix that CHANGES THE WORDS, which is the drift the pin exists to
+    catch. It only stops the filing cabinet from deciding whether a sentence
+    counts as present.
+    """
+    return " ".join(text.split())
+
+
 def anchor_present(owner_text, register_text, sentence):
     """Both the owner and the register must contain the sentence verbatim.
+
+    Verbatim in its WORDS -- whitespace runs are normalized on both sides, see
+    `_norm`, because both documents hard-wrap at 80 columns and the wrap point
+    is a property of the file, not of the limitation.
 
     Pulled out as a function so the controls can prove it can return False --
     an inlined `assert x in y` would be untestable and could be vacuous.
     """
-    return sentence in owner_text and sentence in register_text
+    needle = _norm(sentence)
+    return needle in _norm(owner_text) and needle in _norm(register_text)
+
+
+def register_data_rows(register_text):
+    """The DATA rows of the register's tables, in file order.
+
+    A data row is a `| ... |` line that is not a header (`| limitation |`,
+    `| field |`) and not the `|---|` separator. The registrar's own prose is
+    not a row: a limitation stated in a paragraph and not in a table is outside
+    what this pin claims to cover, and saying which lines its subject is stops
+    that from being an accident.
+    """
+    rows = []
+    for line in register_text.splitlines():
+        if not line.startswith("| ") or not set(line) - set("| -"):
+            continue
+        if line.startswith("| limitation") or line.startswith("| field"):
+            continue
+        rows.append(line)
+    return rows
+
+
+def uncovered_rows(register_text, anchors=None):
+    """Rows no anchor sentence accounts for. Empty means the population is pinned.
+
+    This is the arm that makes ANCHORS a POPULATION rather than a hand-written
+    list: a row added to the register with no matching anchor fails the build,
+    so the register cannot grow a limitation that nothing verifies against its
+    owner.
+    """
+    anchors = ANCHORS if anchors is None else anchors
+    needles = [_norm(sentence) for _, sentence in anchors]
+    return [row for row in register_data_rows(register_text)
+            if not any(needle in _norm(row) for needle in needles)]
 
 
 def cited_owners(register_text):
@@ -152,10 +228,17 @@ def test_the_register_names_the_open_items_rather_than_omitting_them():
 
 
 def test_the_register_stays_a_consolidation():
-    """GUARD. No limitation may be invented here: each must be traceable."""
-    register = REGISTER.read_text(encoding="utf-8")
+    """GUARD. No limitation may be invented here: each must be traceable.
+
+    Compares through `_norm`, the same normalizer `anchor_present` uses, because
+    the blindness this pin exists to catch is a property of the COMPARISON and
+    not of one call site: this arm asserted raw `sentence in _read(owner)` and
+    so could not see a hard-wrapped sentence either. An anchor that the guard
+    above accepts and this one rejects would have been two guards disagreeing
+    about what "present" means.
+    """
     for owner, sentence in ANCHORS:
-        assert sentence in _read(owner), (
+        assert _norm(sentence) in _norm(_read(owner)), (
             "%r is asserted by the register but does not exist in %s, so it "
             "was invented rather than consolidated" % (sentence, owner))
 
@@ -170,6 +253,41 @@ def test_the_register_is_non_trivial():
     assert text.count("|") >= 30, (
         "the register carries %d table cells, too few for its stated tables"
         % text.count("|"))
+
+
+def test_every_register_row_is_anchored_to_an_owner_sentence():
+    """GUARD. The population, not a hand-written list of it.
+
+    MEASURED 2026-12-14 at a312fc5: the docstring above promises this file
+    checks "every quoted sentence in the tables", and ANCHORS held 10 entries
+    while the register carried 15 data rows. Three rows were covered by no
+    anchor at all -- `next state`, the `ReplayGuard` zero-caller row and the
+    same-nonce-accepted row -- so an upstream edit to ANY of those three
+    sentences would have left the register stale with this build green.
+
+    WORSE, AND THIS IS WHY THE ARM IS HERE RATHER THAN A LONGER LIST: an
+    INVENTED row also passed everything. Appending
+
+        | The scheme is **fully constant-time on every path** and has been
+          **independently reviewed**. | `docs/NEVER_EXISTED.md` |
+
+    left all five existing guards green, because each one checks a property
+    the register still had. A register that can grow a limitation nobody owns
+    is the opposite failure from drift and it was not covered.
+    """
+    text = REGISTER.read_text(encoding="utf-8")
+    rows = register_data_rows(text)
+    assert len(rows) == REGISTER_DATA_ROWS, (
+        "the register carries %d data rows, not the pinned %d. If a row was "
+        "ADDED, add its anchor to ANCHORS and raise REGISTER_DATA_ROWS; if a "
+        "row was dropped, a limitation was deleted and the register no longer "
+        "says everything it used to." % (len(rows), REGISTER_DATA_ROWS))
+    missing = uncovered_rows(text)
+    assert not missing, (
+        "%d register row(s) are covered by no ANCHORS sentence, so nothing "
+        "would notice if their owner sentence were rewritten upstream. Add an "
+        "anchor quoting the owning document:\n  %s"
+        % (len(missing), "\n  ".join(row[:110] for row in missing)))
 
 
 # ---------------------------------------------------------------- controls
@@ -218,3 +336,133 @@ def test_control_the_eventual_drift_is_caught():
                               sentence), (
         "an edited owner still satisfied the checker, so the guard is reading "
         "the register only")
+
+
+# ----------------------------------------------------------------- controls
+
+
+def test_control_the_row_census_can_say_no():
+    """CONTROL. The census that gates the population must be able to return a row.
+
+    Without this, `test_every_register_row_is_anchored_to_an_owner_sentence`
+    would pass equally on a census that returns [] because it looked and found
+    nothing and one that returns [] because it never looked. The injected row is
+    an INVENTED limitation -- the failure that was measured to be uncovered
+    before this pin existed -- so the control is the defect itself rather than a
+    neutral string.
+    """
+    text = REGISTER.read_text(encoding="utf-8")
+    planted = (
+        "\n| The scheme is **fully constant-time on every path** and has been "
+        "**independently reviewed**. | `docs/NEVER_EXISTED.md` |\n")
+    assert not uncovered_rows(text), (
+        "precondition: the shipped register must have no uncovered row, or the "
+        "guard above is failing for a different reason than the one it names")
+
+    missing = uncovered_rows(text + planted)
+
+    assert len(missing) == 1, (
+        "the census reported %d uncovered rows over a register with exactly one "
+        "planted row; it is not reading the tables" % len(missing))
+    assert "independently reviewed" in missing[0]
+    # and the count arm sees it independently of the anchor match
+    assert len(register_data_rows(text + planted)) == REGISTER_DATA_ROWS + 1
+
+
+def test_control_a_deleted_row_is_not_a_pass():
+    """CONTROL. The count half: dropping a limitation must not read as green.
+
+    The anchor census alone cannot catch this -- every remaining row still has
+    its anchor, so `uncovered_rows` returns [] over a register that just lost a
+    limitation. That is why REGISTER_DATA_ROWS exists, and this control proves
+    the number is load-bearing rather than decorative.
+    """
+    text = REGISTER.read_text(encoding="utf-8")
+    rows = register_data_rows(text)
+    assert len(rows) == REGISTER_DATA_ROWS, "precondition: the count is exact"
+
+    without_one = text.replace(rows[-1] + "\n", "", 1)
+
+    assert len(register_data_rows(without_one)) == REGISTER_DATA_ROWS - 1, (
+        "the row removal did not take, so this control measures nothing")
+    assert not uncovered_rows(without_one), (
+        "the anchor census DID catch a missing row, which it should not be able "
+        "to do -- the count is the only thing that can see a deletion")
+
+
+def test_control_the_normalizer_sees_what_the_raw_comparison_missed():
+    """CONTROL. The hard-wrap blindness, measured on the document that had it.
+
+    `_norm` exists because `docs/ROADMAP.md` carries the nonce finding across a
+    line break. This arm asserts BOTH halves: the raw comparison cannot see the
+    sentence, and the normalizer can. An arm that only asserted the second half
+    would pass on a normalizer that was never needed.
+    """
+    owner = _read("ROADMAP.md")
+    sentence = "distinct valid transactions carrying the same nonce are both accepted"
+
+    assert sentence not in owner, (
+        "ROADMAP no longer hard-wraps this sentence, so the blindness this "
+        "control exists to record is gone -- re-measure before trusting either "
+        "half")
+    assert sentence in _norm(owner), (
+        "the normalizer cannot see a sentence that IS in the document")
+    assert anchor_present(owner, REGISTER.read_text(encoding="utf-8"), sentence)
+    # the negative direction: a reworded owner must still fail
+    assert not anchor_present(owner.replace("both accepted", "both refused"),
+                              REGISTER.read_text(encoding="utf-8"), sentence), (
+        "normalizing whitespace also made the checker blind to a REWORDED "
+        "sentence, which is the drift this pin exists to catch")
+
+
+#: The ANCHORS list as it stood at a312fc5, BEFORE this pin. Kept as a literal
+#: rather than read from git so the control cannot silently follow the fix: a
+#: control that loads HEAD: becomes the fix the moment the fix is committed.
+PREFIX_ANCHORS = [
+    ("SECURITY_FRAMEWORKS.md", "These are frameworks, not proofs."),
+    ("SECURITY_FRAMEWORKS.md", "not a security claim"),
+    ("SECURITY_FRAMEWORKS.md", "not a deployment recommendation"),
+    ("SECURITY_GAMES.md", "It is a specification target, not a proof."),
+    ("SIX_FIELD_BINDING.md", "**NOT BOUND**"),
+    ("CONSTANT_TIME_BOUNDARY.md", "not verified by this repository"),
+    ("GAUSSIAN_CALIBRATION.md", "It is not constant-time."),
+    ("GAUSSIAN_CALIBRATION.md", "not a proof of statistical distance"),
+    ("BALANCE_TRANSCRIPT.md", "not a security claim"),
+    ("BINDING_SPEC.md", "zero production callers"),
+]
+
+
+def test_control_the_pre_fix_anchor_list_leaves_three_rows_uncovered():
+    """CONTROL BY VALUE. The population gap, measured on the pre-fix list.
+
+    This is the defect stated as a failing vector rather than as prose. Run the
+    SAME census against the ANCHORS list as it stood at a312fc5 and the register
+    as it stands today: three rows are covered by nothing, so an upstream edit
+    to any of those three owner sentences left the register stale with the build
+    green.
+
+    If the pre-fix list ever comes back clean here, the fix has been reverted or
+    the register lost those rows -- either way this control stops measuring the
+    pre-fix tree and goes red rather than passing silently.
+    """
+    text = REGISTER.read_text(encoding="utf-8")
+    prefix_missing = uncovered_rows(text, anchors=PREFIX_ANCHORS)
+
+    assert len(prefix_missing) == 3, (
+        "the pre-fix anchor list now leaves %d rows uncovered, not the measured "
+        "3; the control no longer measures the tree it names:\n  %s"
+        % (len(prefix_missing),
+           "\n  ".join(r[:100] for r in prefix_missing)))
+
+    # and the three are the ones the measurement named, by content.
+    joined = " ".join(prefix_missing)
+    for marker in ("next state", "ReplayGuard.check_and_record", "nonce are both"):
+        assert marker in joined, (
+            "row %r was covered by the pre-fix list, so the measured gap is "
+            "gone" % marker)
+
+    # the shipped list must be strictly better: same register, zero uncovered.
+    assert not uncovered_rows(text), (
+        "the current ANCHORS still leaves rows uncovered")
+    assert len(ANCHORS) > len(PREFIX_ANCHORS), (
+        "the fix did not grow the anchor population")
