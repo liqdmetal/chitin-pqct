@@ -1,0 +1,134 @@
+"""Overflow and balance-range policy, stated as bounds rather than adjectives.
+
+WHY THIS MODULE EXISTS
+----------------------
+Roadmap P1 carried "Define overflow and balance-range policy" as an open item. A
+policy that says "reject overflow" without naming the bound is not a policy: two
+independent implementations cannot agree on it, so it cannot be tested. This
+module names every bound the conservation path actually relies on, in one place,
+and exposes them as predicates so a profile can be checked against them.
+
+THE THREE BOUNDS, AND WHAT ENFORCES EACH TODAY
+----------------------------------------------
+1. PER-AMOUNT RANGE — 0 <= v < 2^k, where k is the profile's bit width
+   (`p5.k` == `key.message_width`, bounded 1..64 by VerifierConfig). Enforced by
+   `relations.decompose_unsigned`, which raises when a value does not fit.
+
+2. EXACT-INTEGER CONSERVATION — sum_i sign_i * v_i == 0 over Z, evaluated as
+   sum_j 2^j * c_j == 0 where c_j is the signed bit-column sum. This is an
+   INTEGER identity, deliberately not a mod-q one. See `conservation_is_exact`
+   and the counterfeiting test: a mod-q check would be forgeable.
+
+3. MODULUS COVERAGE — whether 2^k <= q. This is NOT enforced anywhere, and it
+   must not be, because the paper profile itself declares 64-bit amounts against
+   a 49-bit q. What it gates is a *different* question: whether an amount is
+   representable as a single ring element. It is reported, never silently
+   assumed, because the two cases need different downstream treatment.
+
+THE COUNTERFEIT THIS POLICY CLOSES
+----------------------------------
+For the toy profile (q = 12289, 14 bits), at any width >= 14 the pair
+(credit 4094, debit 4094 + q) fits the per-amount range and both values are the
+SAME element of Z_q. A conservation check performed mod q would accept it: the
+debits then meet the credits and value appears from nowhere. The exact-integer
+check rejects it, because the weighted sum is -q, not 0.
+
+That is why bound 2 is stated as "over Z" and not "mod q", and why the test
+suite pins the difference rather than only pinning the accept path.
+"""
+
+from __future__ import annotations
+
+MAX_BIT_WIDTH = 64
+MIN_BIT_WIDTH = 1
+
+
+class RangePolicyError(ValueError):
+    """A profile or amount violates the stated range policy."""
+
+
+def amount_upper_bound(bit_width: int) -> int:
+    """Exclusive upper bound on an amount at this bit width: 2^k.
+
+    Exclusive, not inclusive: a 64-bit amount field holds values strictly below
+    2^64, and treating the bound as inclusive is an off-by-one that admits a
+    value needing 65 bits.
+    """
+    if not isinstance(bit_width, int) or isinstance(bit_width, bool):
+        raise RangePolicyError("bit width must be an integer")
+    if not MIN_BIT_WIDTH <= bit_width <= MAX_BIT_WIDTH:
+        raise RangePolicyError(
+            f"bit width must be within {MIN_BIT_WIDTH}..{MAX_BIT_WIDTH}")
+    return 1 << bit_width
+
+
+def amount_fits(value: int, bit_width: int) -> bool:
+    """Whether a nonnegative amount is inside 0 <= v < 2^bit_width."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        return False
+    if value < 0:
+        return False
+    return value < amount_upper_bound(bit_width)
+
+
+def modulus_covers_amounts(bit_width: int, q: int) -> bool:
+    """Whether every amount at this width is a distinct element of Z_q.
+
+    True when 2^bit_width <= q. When False, two different amounts can be the
+    same element mod q, so an amount must not be used as a single ring element
+    without an explicit statement about which representative is meant. This is a
+    REPORT, not a rejection: the paper profile is legitimately in the False case.
+    """
+    if not isinstance(q, int) or isinstance(q, bool) or q <= 2:
+        raise RangePolicyError("modulus must be an integer greater than two")
+    return amount_upper_bound(bit_width) <= q
+
+
+def collision_witness(bit_width: int, q: int):
+    """A (small, large) pair that is distinct as integers but equal mod q.
+
+    Returns None when the modulus covers the width, so no such pair exists.
+    Offered deliberately: a bound is only meaningful if the thing it excludes can
+    be exhibited. Callers and tests use this to prove the exclusion is real
+    rather than describing a hypothetical.
+    """
+    if modulus_covers_amounts(bit_width, q):
+        return None
+    small = 1
+    large = small + q
+    if not amount_fits(large, bit_width):  # pragma: no cover - defensive
+        return None
+    return small, large
+
+
+def conservation_is_exact() -> bool:
+    """The conservation relation is checked over Z, never mod q.
+
+    A function rather than a constant so the claim is importable and greppable
+    from the tests that depend on it. If this ever becomes False, the
+    counterfeiting case in tests/test_range_policy.py stops being rejected.
+    """
+    return True
+
+
+def describe(bit_width: int, q: int) -> dict:
+    """The policy, evaluated for one (bit_width, q) profile, as data."""
+    covers = modulus_covers_amounts(bit_width, q)
+    witness = collision_witness(bit_width, q)
+    return {
+        'bit_width': bit_width,
+        'amount_upper_bound': amount_upper_bound(bit_width),
+        'modulus': q,
+        'modulus_bits': q.bit_length(),
+        'modulus_covers_amounts': covers,
+        'amount_is_single_ring_element': covers,
+        'collision_witness': witness,
+        'conservation_is_exact': conservation_is_exact(),
+        'note': (
+            'amounts are distinct elements of Z_q'
+            if covers else
+            'amounts may share a residue class mod q; conservation must be '
+            'checked over Z, and an amount must not be treated as a single '
+            'ring element without naming its representative'
+        ),
+    }

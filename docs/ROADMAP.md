@@ -28,7 +28,17 @@
 - [x] Define experiment matrix generation and candidate parameter report.
 - [x] Complete internal independent-eyes review; record blockers and launch boundary.
 - [ ] Define message, nonce, and address binding.
-- [ ] Define overflow and balance-range policy.
+- [x] Define overflow and balance-range policy. `pqct.range_policy` names all three
+  bounds as predicates, not adjectives. (1) per-amount `0 <= v < 2^k`, k in 1..64,
+  enforced by `relations.decompose_unsigned`. (2) conservation as the EXACT integer
+  identity `sum_j 2^j c_j == 0`, never mod q. (3) modulus coverage `2^k <= q`,
+  which is REPORTED and deliberately NOT a rejection — the paper profile itself
+  declares 64-bit amounts against a 49-bit q, so a coverage guard would outlaw
+  the source profile. The bounds that matter: at toy q=12289 the pair
+  (credit 4094, debit 4094+q) fits every range gate and is the SAME element of
+  Z_q, so a mod-q conservation check would mint it while the exact check rejects
+  it at -q. Residual: the wire format does not yet STATE `k` per profile beyond
+  `VerifierConfig`'s 1..64; no numeric amount ceiling is fixed for the testnet.
 
 ## P2 — Proof system
 
