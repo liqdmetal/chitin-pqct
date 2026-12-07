@@ -80,8 +80,23 @@
   only stated by `tests/test_amount_ceiling_rule3.py`: an AST census over
   `pqct/` and `tools/` resolves each amount-bound call's width argument through
   local aliases and fails on any site deriving it from `params.k`. Measured 19
-  amount-bound call sites, **0** reading `params.k`. The residual that remains
-  is the header itself: `params.k` is still 1 on the wire, so a third-party
+  amount-bound call sites -- **18 in `pqct/`, 1 in `tools/`**, across five
+  callees (`decompose_unsigned` 8, `amount_fits` 5, `amount_upper_bound` 3,
+  `modulus_covers_amounts` 2, `collision_witness` 1) -- **0** reading
+  `params.k`. The 19 is now a FIGURE rather than a recital: rule 3's census can
+  answer "is the rule broken" and "did I parse any file", and cannot answer
+  "how many sites did I judge", so the population was unmeasured and the
+  guarantee shrank silently whenever a package stopped being reached or a
+  callee entered the tree without entering `WIDTH_POSITION`.
+  `tests/test_amount_bound_site_count.py` (7 tests: 4 guards, 3 controls) pins
+  the total, the per-callee breakdown and the package split, because a bare
+  total hides a substitution (one callee's sites gone, another's arrived).
+  Negative control is a four-mutation battery, not a pre-fix tree: nothing was
+  repaired, so nothing can fail against the old code -- documented total 20,
+  breakdown substituted under an unchanged total, package split 19/0, and a
+  counter hard-wired to return 19. All four caught by value. The residual that
+  remains is the header itself: `params.k` is still 1 on the wire, so a
+  third-party
   implementation reading the ring-parameter header alone still computes a
   ceiling of 2. Clearing that needs the 64-site wire change `RING_PARAMETER_K.md`
   deferred, not another rule.
