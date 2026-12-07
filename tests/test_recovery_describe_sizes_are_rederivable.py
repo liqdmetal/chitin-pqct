@@ -71,6 +71,13 @@ def _library_truth():
         "amount_bytes": 8,
         "tag_bytes": 16,
         "nonce_bytes": 12,
+        # The note identity this module binds to. A construction
+        # constant, not a library one: 32 is what
+        # `authorization.Note.note_id` produces (digest(32)), and
+        # `recovery` now refuses any other length -- a payload sealed on
+        # one round-trips for its sender and can never be opened by the
+        # note's holder.
+        "note_id_bytes": 32,
         "payload_bytes": ml_kem_768.CIPHERTEXT_SIZE + 8 + 16,
     }
 

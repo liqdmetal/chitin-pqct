@@ -119,6 +119,13 @@ TAG_SIZE = 16
 NONCE_SIZE = 12
 AMOUNT_BYTES = 8
 
+# The note identity this module binds to. `authorization.Note.note_id` is
+# `hasher.digest(32)` and nothing else, and `public_transaction.py` refuses
+# any other length on the SAME identity -- so a note_id of another length
+# is not a note id at all, and a payload sealed on one can never be opened
+# by the note's holder.
+NOTE_ID_SIZE = 32
+
 # 1,088 + 8 + 16 = 1,112. The nonce is DERIVED, not transmitted: see
 # `_nonce_for`. A random nonce would add 12 bytes to every note for no gain,
 # because the AEAD key is already fresh per note (see `seal`).
@@ -285,8 +292,13 @@ def seal(recipient_public_key: bytes, amount: int, note_id: bytes, *,
         raise RecoveryError(
             f"recovery public key must be {PUBLIC_KEY_SIZE} bytes, "
             f"got {len(recipient_public_key)}")
-    if not isinstance(note_id, (bytes, bytearray)) or not note_id:
-        raise RecoveryError("note id must be non-empty bytes")
+    if not isinstance(note_id, (bytes, bytearray)):
+        raise RecoveryError("note id must be bytes")
+    if len(note_id) != NOTE_ID_SIZE:
+        raise RecoveryError(
+            f"note id must be a {NOTE_ID_SIZE}-byte Note.note_id, "
+            f"got {len(note_id)}"
+        )
     note_id = bytes(note_id)
     # ONE MODULE, TWO ANSWERS TO ONE QUESTION ABOUT THE WIDTH.
     #
@@ -355,8 +367,13 @@ def open_payload(secret_key: bytes, payload: RecoveryPayload, note_id: bytes, *,
         raise RecoveryError(
             f"recovery secret key must be {SECRET_KEY_SIZE} bytes, "
             f"got {len(secret_key)}")
-    if not isinstance(note_id, (bytes, bytearray)) or not note_id:
-        raise RecoveryError("note id must be non-empty bytes")
+    if not isinstance(note_id, (bytes, bytearray)):
+        raise RecoveryError("note id must be bytes")
+    if len(note_id) != NOTE_ID_SIZE:
+        raise RecoveryError(
+            f"note id must be a {NOTE_ID_SIZE}-byte Note.note_id, "
+            f"got {len(note_id)}"
+        )
     note_id = bytes(note_id)
     if not MIN_BIT_WIDTH <= bit_width <= MAX_BIT_WIDTH:
         raise RecoveryError(f"bit width must be within 1..{MAX_BIT_WIDTH}")
@@ -398,6 +415,10 @@ def describe() -> dict:
         "shared_secret_bytes": SHARED_SECRET_SIZE,
         "amount_bytes": AMOUNT_BYTES,
         "tag_bytes": TAG_SIZE,
+        # The one input a second implementation must size correctly: a
+        # payload sealed on a note id of any other length round-trips for
+        # its sender and can never be opened by the note's holder.
+        "note_id_bytes": NOTE_ID_SIZE,
         "nonce_bytes": NONCE_SIZE,
         # DERIVED, not asserted. `False` was a bare literal, and a literal
         # cannot notice the day the payload layout changes underneath it.

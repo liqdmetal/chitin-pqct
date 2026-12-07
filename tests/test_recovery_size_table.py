@@ -234,7 +234,7 @@ def test_the_nonce_is_not_in_the_payload():
         "the payload grew by the nonce size, so the nonce IS transmitted and "
         "the document's 'not transmitted' row is now false")
     # And measured on real bytes, not only on constants.
-    sealed = R.seal(R.generate_keypair().public, 1, b"note-id-000000000000")
+    sealed = R.seal(R.generate_keypair().public, 1, bytes(range(32)))
     assert len(sealed.encode()) == payload, (
         "a sealed payload measures %d bytes; the document states %d"
         % (len(sealed.encode()), payload))

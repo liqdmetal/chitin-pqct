@@ -69,6 +69,14 @@ import pqct.recovery as recovery  # noqa: E402
 #: different file.
 PRE_FIX_BLOB = "5a819cca6a33c0526971b4146f787cf64bcc47fe"
 
+# A REAL note identity: `Note.note_id` is always `digest(32)`, and
+# `recovery.seal` refuses any other length. Every arm in this file is
+# about the WIDTH, so the note id must not be the thing that refuses --
+# before this fixture was repaired, a 13-byte id would have made each
+# arm pass on the note-id refusal instead, which is a green that
+# measured nothing.
+NOTE_ID = bytes(range(32))
+
 BAD_WIDTHS = (0, 65, -3, 100_000)
 
 
@@ -112,13 +120,13 @@ def _load_pre_fix(blob: str):
 @pytest.mark.parametrize("width", BAD_WIDTHS)
 def test_seal_refuses_a_bad_width_in_this_modules_own_class(keypair, width):
     with pytest.raises(recovery.RecoveryError):
-        recovery.seal(keypair.public, 1, b"note-identity", bit_width=width)
+        recovery.seal(keypair.public, 1, NOTE_ID, bit_width=width)
 
 
 @pytest.mark.parametrize("width", BAD_WIDTHS)
 def test_open_payload_refuses_a_bad_width_in_the_same_class(width):
     with pytest.raises(recovery.RecoveryError):
-        recovery.open_payload(keypair_secret(), _payload(), b"note-identity",
+        recovery.open_payload(keypair_secret(), _payload(), NOTE_ID,
                               bit_width=width)
 
 
@@ -131,9 +139,9 @@ def test_the_two_entry_points_agree_on_every_bad_width(keypair):
     """The claim in one assertion: same question, same class, both sides."""
     for width in BAD_WIDTHS:
         seal_class = _class_of(lambda w=width: recovery.seal(
-            keypair.public, 1, b"n", bit_width=w))
+            keypair.public, 1, NOTE_ID, bit_width=w))
         open_class = _class_of(lambda w=width: recovery.open_payload(
-            keypair_secret(), _payload(), b"n", bit_width=w))
+            keypair_secret(), _payload(), NOTE_ID, bit_width=w))
         assert seal_class is open_class, (
             f"bit_width={width}: seal raised {seal_class.__name__} and "
             f"open_payload raised {open_class.__name__}; a caller cannot write "
@@ -165,7 +173,7 @@ def test_a_caller_catching_recovery_error_catches_the_width_refusal(keypair):
     """The natural handler, written the way a caller would write it."""
     caught = False
     try:
-        recovery.seal(keypair.public, 1, b"note-identity", bit_width=0)
+        recovery.seal(keypair.public, 1, NOTE_ID, bit_width=0)
     except recovery.RecoveryError:
         caught = True
     assert caught, (
@@ -184,7 +192,7 @@ def test_the_value_bound_is_still_judged_by_amount_fits(keypair):
     """
     width = 8
     with pytest.raises(recovery.RecoveryError) as caught:
-        recovery.seal(keypair.public, 1 << width, b"note-identity",
+        recovery.seal(keypair.public, 1 << width, NOTE_ID,
                       bit_width=width)
     assert "amount must satisfy" in str(caught.value), (
         "an over-width AMOUNT was refused by the wrong guard: "
@@ -194,9 +202,9 @@ def test_the_value_bound_is_still_judged_by_amount_fits(keypair):
 def test_a_legal_width_still_seals_and_opens(keypair):
     """The guard must not refuse an honest call, including at both endpoints."""
     for width in (range_policy.MIN_BIT_WIDTH, range_policy.MAX_BIT_WIDTH):
-        payload = recovery.seal(keypair.public, 0, b"note-identity",
+        payload = recovery.seal(keypair.public, 0, NOTE_ID,
                                 bit_width=width)
-        assert recovery.open_payload(keypair.secret, payload, b"note-identity",
+        assert recovery.open_payload(keypair.secret, payload, NOTE_ID,
                                      bit_width=width) == 0
 
 
@@ -216,7 +224,7 @@ def test_the_pre_fix_seal_leaked_a_foreign_error_class(keypair):
     """
     old = _load_pre_fix(PRE_FIX_BLOB)
 
-    leaked = _class_of(lambda: old.seal(keypair.public, 1, b"note-identity",
+    leaked = _class_of(lambda: old.seal(keypair.public, 1, NOTE_ID,
                                         bit_width=0))
     assert leaked is not old.RecoveryError, (
         "the pre-fix blob already raised its own RecoveryError for a bad "
@@ -231,7 +239,7 @@ def test_the_pre_fix_seal_leaked_a_foreign_error_class(keypair):
     # ...and the SAME blob's other entry point was already correct, which is
     # what makes this one module disagreeing with itself.
     opened = _class_of(lambda: old.open_payload(keypair_secret(), _payload(),
-                                                b"note-identity", bit_width=0))
+                                                NOTE_ID, bit_width=0))
     assert opened is old.RecoveryError, (
         f"the pre-fix blob's open_payload raised {opened.__name__}, so the two "
         f"entry points were consistent and this pin is aimed at nothing")
@@ -240,7 +248,7 @@ def test_the_pre_fix_seal_leaked_a_foreign_error_class(keypair):
     # defect stated as the caller experiences it.
     escaped = False
     try:
-        old.seal(keypair.public, 1, b"note-identity", bit_width=0)
+        old.seal(keypair.public, 1, NOTE_ID, bit_width=0)
     except old.RecoveryError:
         pass
     except BaseException:  # noqa: BLE001 - the escape IS the measurement

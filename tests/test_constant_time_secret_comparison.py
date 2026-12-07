@@ -293,8 +293,8 @@ def test_control_the_spy_fires_on_plain_equality_and_not_in_compare_digest() -> 
 def test_control_recovery_round_trip_still_works() -> None:
     """CONTROL. End-to-end: the keypair change did not touch seal/open."""
     keypair = generate_recovery_keypair()
-    payload = seal(keypair.public, 12345, b"note-identity")
-    assert open_payload(keypair.secret, payload, b"note-identity") == 12345
+    payload = seal(keypair.public, 12345, bytes(range(32)))
+    assert open_payload(keypair.secret, payload, bytes(range(32))) == 12345
 
 
 # --------------------------------------------------------------------------
