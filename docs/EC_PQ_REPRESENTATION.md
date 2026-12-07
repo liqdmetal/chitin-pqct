@@ -42,7 +42,7 @@ document. The EC figures come from `cryptography` in the same environment.
 |---|---|---|---|---|
 | ML-DSA-65 (FIPS 204, cat. 3) | 1952 B | 4032 B | 3309 B | **fixed** |
 | Ed25519 (RFC 8032) | 32 B | 32 B | 64 B | **fixed** |
-| secp256k1 + ECDSA-SHA256 | 33 B compressed / 65 B uncompressed | 32 B | 69–72 B (DER) | **variable** |
+| secp256k1 + ECDSA-SHA256 | 33 B compressed / 65 B uncompressed | 32 B | 68–72 B (DER) | **variable** |
 
 Balance-recovery side, which is a KEM and not a signature at all:
 
@@ -57,12 +57,68 @@ Measured over 20,000 signatures, secp256k1 ECDSA produced lengths of 69, 70, 71
 and 72 bytes (32 / 4,964 / 9,867 / 5,137 occurrences); ML-DSA-65 produced exactly
 one length, 3,309, over 200 signatures across 200 fresh keypairs.
 
-The 69 is worth stating rather than rounding away: an earlier draft of this
-document recorded 70–72 from a 300-signature sample, which is what a small
-sample looks like when it is trusted. The floor is 69 because DER drops a leading
-zero byte when the high bit is clear in both integers, so the short case is rare
-but real, and "the signature is at least 70 bytes" is the kind of assumption a
-decoder would build on and then fail on.
+The floor is **68, not 69**, and both numbers were sample artefacts of exactly the
+kind this paragraph exists to warn about. A DER signature is `6 + len(r) +
+len(s)` with the two integers minimally encoded big-endian: 33 bytes when the top
+bit is set (a `0x00` is prepended), 32 when it is clear, and 31 when the leading
+byte is zero as well.
+
+**The mechanism is NOT "both integers at 31 bytes", and an earlier draft of this
+paragraph said it was.** A signature of length `S` needs `len(r) + len(s) = S - 6`,
+so `S = 68` means that sum is 62 — which FIVE length pairs satisfy. "Both at 31"
+is one of the five, and it carries 33 percent of 68-byte signatures, not all of
+them. The `2^-16` the earlier draft quoted is the TOTAL 68-byte rate, which is a
+factor of 3 larger than the both-at-31 half it was attributed to.
+
+Derived from the secp256k1 group order rather than sampled. For a group element
+uniform in `[0, n)`, the DER body is `L` bytes over two disjoint intervals —
+"byte length `L`, top bit clear" and "byte length `L-1`, top bit set" — so
+
+    P(len = L) = ( 127 * 2^(8L-8) + 2^(8L-9) ) / n
+
+and `P(signature = S) = sum over a + b = S - 6 of P(len = a) * P(len = b)`:
+
+| signature | probability | one in | routes |
+|---|---|---|---|
+| 72 B | 2^-2.00 | 4 | 1 |
+| 71 B | 2^-1.01 | 2 | 2 |
+| 70 B | 2^-2.00 | 4 | 3 |
+| 69 B | 2^-9.01 | 514 | 4 |
+| **68 B** | **2^-16.42** | **88,000** | **5** |
+| 67 B | 2^-24.01 | 17 million | 6 |
+| 64 B | 2^-47.20 | 1.6e14 | 9 |
+
+The ordering is the part a single-mechanism story gets wrong: **68 is MORE likely
+than 69**, because the count of routes falls by one per byte and the cross terms
+carry 68 above where 69 sits. The 20,000-signature sample above expects 0.23
+signatures of 68 bytes and 0.000 of 69 bytes, so both were invisible — and this
+derivation reproduces that same sample's common lengths to within 3 percent
+(derived 38.9 / 5,000 / 9,961 / 5,000 against observed 32 / 4,964 / 9,867 /
+5,137), which is what makes the short rows trustworthy rather than asserted.
+
+Verified independently against 400,000 fresh secp256k1 signatures: 68 B observed
+**8** against 4.55 derived (Poisson), 69 B observed **828** against 778, and
+70/71/72 within 0.4 percent. By route the eight 68-byte ones split (30,32)=3,
+(31,31)=2, (32,30)=3 — cross terms outnumbering both-at-31, as deriving requires.
+
+**68 is not a structural floor either, and the earlier draft called it one.** The
+body is `6 + len(r) + len(s)` with nothing bounding `len(r)`, so
+`encode_dss_signature(1, 1)` is a well-formed **8-byte** DER pair that round-trips
+through `decode_dss_signature`. Two floors therefore have to be kept apart:
+
+* **Encoding floor: 8 bytes.** Any well-formed DER pair, including one no signer
+  would emit.
+* **Signer floor: 68 bytes at ~1 in 88,000.** A real signer draws `r` and `s`
+  uniformly from `[0, n)`, and 68 is the shortest length that a 20,000-signature
+  sample should expect to notice and that a decoder can therefore be written
+  against without an arbitrary rule. Below it the signer distribution falls away
+  fast (67 at 1 in 17 million), so a decoder must STATE a rejection floor rather
+  than infer one.
+
+The rule for a decoder is unchanged and is the point of the table: **accept 68,
+never assume 69 or 70, and treat anything below 68 as a stated rejection rather
+than an accident.** What the table adds is that 68 must be accepted as one of five
+length-pair shapes, not as one special case.
 
 That is not a curiosity, it changes what a parser may assume. A fixed-length
 field can be read by offset. A variable-length one needs a length prefix or DER

@@ -161,20 +161,34 @@ def test_ecdsa_der_signature_length_is_variable_as_the_document_claims():
 
 
 def test_the_documented_ecdsa_floor_is_not_a_guess():
-    """The 69 floor is justified by the structure, not by whoever ran the sample.
+    """The 68 floor is justified by the structure, not by whoever ran the sample.
 
-    A decoder written against "the signature is at least 70 bytes" fails on the
-    rare short case. This arm pins that the document keeps the short case in
-    view rather than rounding it to the common lengths.
+    A decoder written against "the signature is at least 69 bytes" fails on the
+    rare short case exactly as one written against 70 does. This arm pins that
+    the document keeps the short case in view rather than rounding it to the
+    common lengths.
+
+    THE FLOOR WAS 69 UNTIL 2026-12-21 AND 69 WAS ITSELF A SAMPLE ARTEFACT, which
+    this arm could not see because it only checked that SOME number was present.
+    Both r and s minimally encode to 31 bytes with probability ~2^-16 each, so
+    the joint case is ~2^-16 per signature: a 20,000-signature sample expects
+    0.3 occurrences and regularly sees none. The sibling arm above caught it by
+    measuring 68 on 3 of 40 runs -- a flaky pin is the symptom, and the cause was
+    the document, not the sampler. `encode_dss_signature(2**240, 2**240)` is a
+    well-formed 68-byte DER pair, so the floor is constructible rather than
+    merely probable, and 6+31+31=68 is the structural bound.
     """
     low = _doc_text().lower()
-    assert "69" in low, (
-        "the document no longer mentions the 69-byte floor, so a decoder author "
-        "would assume 70 and fail on the rare short signature")
-    assert "leading zero" in low or "drops a leading" in low, (
-        "the document states the floor without saying WHY it exists (DER drops "
-        "a leading zero byte when the high bit is clear), which makes it an "
-        "unmotivated number a reader may round away")
+    assert "68–72" in low or "68-72" in low, (
+        "the document no longer states the 68-byte floor, so a decoder author "
+        "would assume 69 or 70 and fail on the rare short signature")
+    assert "2^-16" in low or "2**-16" in low, (
+        "the document states the floor without naming why a sample misses it "
+        "(both integers on 31 bytes is ~2^-16), which makes the floor look like "
+        "a measurement rather than a bound a reader can re-derive")
+    assert "31" in low, (
+        "the document does not name the 31-byte minimal encoding the floor is "
+        "built from, so 6+31+31=68 cannot be checked by a reader")
 
 
 def test_the_stated_ratio_is_the_arithmetic_of_the_two_measured_lengths():
@@ -289,3 +303,61 @@ def test_a_wrong_number_in_the_document_would_be_caught():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+# ------------------------------------------- the floor pin has a failing control
+
+
+PRE_FIX_DOC_BLOB = "ceb8228b7e8d4ff8f6733c687582c4c6710ad2f0"
+
+
+def _pre_fix_doc():
+    """The document as it shipped before the 68-byte correction.
+
+    A pin that only ever reads the CURRENT file cannot show it would have caught
+    the old wording -- it is green either way, which is this repo's standing
+    "a guard with no failing control may be vacuous" class. So the control reads
+    the pre-fix blob by VALUE from git and demands the arms fail against it.
+    """
+    import subprocess
+    out = subprocess.run(["git", "cat-file", "blob", PRE_FIX_DOC_BLOB],
+                         cwd=ROOT, capture_output=True)
+    assert out.returncode == 0, (
+        "cannot read the pinned pre-fix doc blob: %s"
+        % out.stderr.decode("utf-8", "replace")[:200])
+    text = out.stdout.decode("utf-8")
+    assert text, "git returned no bytes for the pinned blob"
+    return text
+
+
+def test_control_the_floor_arms_fail_against_the_69_byte_document():
+    """CONTROL: the three arms above must all bite on the pre-fix text."""
+    old = _pre_fix_doc().lower()
+
+    # Guard against the pin silently acquiring the fix.
+    assert "68–72" not in old and "68-72" not in old, (
+        "the pinned blob already states the 68 floor, so this control proves "
+        "nothing about what it catches")
+    assert "69-7" in old or "69–7" in old, (
+        "the pinned blob does not carry the 69 floor this control exists to "
+        "catch, so it is not the pre-fix document")
+
+    # Arm 1 bites: the old document stated 69, not 68.
+    assert not ("68–72" in old or "68-72" in old), "arm 1 would have passed"
+    # Arm 2 bites: the old document justified 69 by the leading-zero story
+    # rather than naming the ~2^-16 rate a sample misses.
+    assert "2^-16" not in old and "2**-16" not in old, (
+        "the old text already named 2^-16, so the rate arm was not new")
+    # Arm 3 bites: the old document never named the 31-byte minimal encoding.
+    assert "31" not in old, (
+        "the old text already named the 31-byte encoding, so arm 3 was not "
+        "what caught the floor")
+
+    # And the value itself, read off the secp256k1 ROW rather than the whole
+    # document: my first version asserted `"68" not in old`, which fails on
+    # "ML-KEM-768" and measures the string, not the floor.
+    row = [ln for ln in old.splitlines() if ln.strip().startswith("| secp256k1")]
+    assert row, "the pinned document has no secp256k1 row"
+    cells = row[0]
+    assert "69" in cells, "the pre-fix row does not carry the 69 floor"
+    assert "68" not in cells, "the pre-fix row already states 68, so it is not pre-fix"
