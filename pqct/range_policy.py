@@ -227,9 +227,70 @@ def conservation_is_exact(bit_width: int = PROBE_BIT_WIDTH,
 
 
 def describe(bit_width: int, q: int) -> dict:
-    """The policy, evaluated for one (bit_width, q) profile, as data."""
+    """The policy, evaluated for one (bit_width, q) profile, as data.
+
+    THE EXACTNESS FIGURE THIS RECORD PUBLISHES IS NOT ABOUT THE PROFILE IT IS
+    HANDED, AND THE RECORD DID NOT SAY SO.
+
+    `conservation_is_exact()` is called with no arguments, so it measures the
+    FIXED probe profile (`PROBE_BIT_WIDTH`, `PROBE_MODULUS`) no matter which
+    profile the caller asked about. That is correct in itself -- exactness is a
+    property of the CODE, and the probe profile is where an exact check and a
+    mod-q one are distinguishable at all. What was missing is the attribution,
+    and the omission is measurable because this module's own sibling REFUSES to
+    answer for the covering case:
+
+    MEASURED 2026-12-22 on this box, three profiles:
+
+      profile          covers   top-level exact   conservation_probe(profile)
+      (15, 12289)      False    True              ANSWERS
+      (8, 1000003)     True     True              REFUSES
+      (1, 3)           True     True              REFUSES
+
+    `conservation_probe` raises for every covering profile, and its own message
+    gives the reason: 2^k <= q means no two in-range amounts are congruent, so
+    "an exact check cannot be told from a mod-q one" and "reporting a figure
+    would answer a question the profile cannot ask". The record then reported
+    just such a figure at the top level, with nothing to distinguish it from a
+    figure measured on the caller's own profile -- and the only hint was the
+    nested `conservation_probe` sub-record, which a reader has to know to look
+    inside and compare.
+
+    So the record now states which profile the figure is about, and states
+    separately that for a covering profile it cannot be measured here at all.
+
+    The figure's VALUE is deliberately unchanged (`True` is a true statement
+    about the code in every case). Flipping it to None for covering profiles
+    would break three existing pins and would be the wrong repair anyway: the
+    code has not stopped being exact, the reader has simply never been told
+    which question the number answers.
+    """
     covers = modulus_covers_amounts(bit_width, q)
     witness = collision_witness(bit_width, q)
+    # ONE call, and the record keeps its own copy of what it measured on. Calling
+    # `conservation_is_exact()` and `conservation_probe()` separately would run
+    # the relation twice and could in principle report two different figures in
+    # one record.
+    probe = conservation_probe()
+    probe_profile = (probe['bit_width'], probe['q'])
+    about_this_profile = probe_profile == (bit_width, q)
+    # For a covering profile the probe is IMPOSSIBLE rather than merely untaken,
+    # and saying which of those it is matters: a reader can act on "this was
+    # measured elsewhere" and cannot act on silence.
+    if about_this_profile:
+        not_measurable_here = None
+    elif covers:
+        not_measurable_here = (
+            'q=%d covers width %d, so no two in-range amounts are congruent '
+            'and an exact check cannot be told from a mod-q one at this '
+            'profile; the exactness figure above was measured on the fixed '
+            'probe profile (%d, %d)'
+            % (q, bit_width, probe_profile[0], probe_profile[1]))
+    else:
+        not_measurable_here = (
+            'the exactness figure above was measured on the fixed probe '
+            'profile (%d, %d), not on this profile (%d, %d)'
+            % (probe_profile[0], probe_profile[1], bit_width, q))
     return {
         'bit_width': bit_width,
         'amount_upper_bound': amount_upper_bound(bit_width),
@@ -244,12 +305,18 @@ def describe(bit_width: int, q: int) -> dict:
         # facts that must agree now sit side by side where a reader compares
         # them instead of trusting the note.
         'collision_exists': not covers,
-        'conservation_is_exact': conservation_is_exact(),
-        # The figure above is a property of the CODE, so the profile it was
-        # measured on is carried beside it rather than left to be assumed: a
-        # reader comparing this record to their own profile needs to know these
-        # are not the same question.
-        'conservation_probe': conservation_probe(),
+        'conservation_is_exact': probe['exact'],
+        # WHICH PROFILE THE FIGURE ABOVE IS ABOUT. A reader comparing this
+        # record to their own profile needs this to be a field rather than an
+        # inference from the nested sub-record, and a covering profile needs to
+        # be told the figure cannot be measured there at all.
+        'conservation_is_exact_about_this_profile': about_this_profile,
+        'conservation_is_exact_measured_on': {
+            'bit_width': probe_profile[0], 'q': probe_profile[1]},
+        'conservation_is_exact_not_measurable_here': not_measurable_here,
+        # The figure is a property of the CODE, so the profile it was
+        # measured on is carried beside it rather than left to be assumed.
+        'conservation_probe': probe,
         'note': (
             'amounts are distinct elements of Z_q'
             if covers else
