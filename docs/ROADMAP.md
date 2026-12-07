@@ -363,7 +363,30 @@ in both runs, exactly as the earlier 600 s TimeoutExpired was.
 
 ## P5 — Migration decision
 
-- [ ] Publish a security document and limitations.
+- [x] Publish a security document and limitations. **The security document is
+  `docs/LIMITATIONS.md`, and the item's second half is the finding: a register
+  is only as complete as the list of rows someone remembered to add.**
+  MEASURED 2026-12-06 at `5e89f1c`: the register is tracked (blob
+  `5f38042d416c9546e8b036d430bcd1ebed8c246f`, 5,522 B, 89 lines), it
+  consolidates nine owning documents, and `tests/test_limitations_register.py`
+  pins every one of its 15 data rows to a verbatim sentence in the document
+  that owns it (35 arms). WHAT THE TICK DOES NOT CLAIM, and it is most of this
+  item: that pin is ONE-WAY. It fails when an owner sentence a row already
+  quotes is rewritten upstream; it cannot fail when an owning document states a
+  NEW limitation that no row quotes, because `ANCHORS` is by construction a
+  list of what the register ALREADY says. MEASURED on this tree: ROADMAP
+  records a thread-locality hazard for the Gaussian sampler ("A sampler that is
+  correct in the thread that imported it and biased in a pool worker is a live
+  hazard, not a curiosity") and a hang in `_uniform_bounded` ("the code's
+  response to a degenerate stream is to LOOP rather than to raise"), and
+  `docs/LIMITATIONS.md` carried NEITHER -- 0 occurrences of "thread",
+  "worker", "decimal", "prec", "XOF" or "loop" -- with the build green.
+  Both are rows now (17 total), so those two facts are closed; the one-way
+  property is NOT closed, and
+  `tests/test_roadmap_p5_publish_item_matches_the_register.py` pins it in both
+  directions rather than reporting it done. The tick cannot survive the
+  register's deletion either, so it is not a tick that names a file it never
+  reads.
 - [ ] Decide whether the scheme is suitable for a new account class.
 - [ ] Specify migration and recovery semantics.
 - [ ] Specify how legacy EC balances are treated.

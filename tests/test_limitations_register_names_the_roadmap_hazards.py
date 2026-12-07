@@ -265,13 +265,33 @@ def test_control_every_absent_token_was_absent():
 
 
 def test_control_a_reworded_owner_sentence_fails_the_anchor():
-    """CONTROL. Whitespace folding must not have made the check blind."""
+    """CONTROL. Whitespace folding must not have made the check blind.
+
+    REWORDED IN NORMALIZED SPACE, and that is the repair rather than a
+    convenience. `str.replace` on the RAW document only rewrites occurrences
+    that happen to be unwrapped, and this sentence is now quoted in the owner
+    TWICE -- once in the campaign paragraph and once in the P5 tick -- with
+    different wrap points, so a raw reword left one full copy behind and the
+    anchor still matched. That was correct behaviour from `hazards_missing` and
+    a broken FIXTURE: the control means "every occurrence of the sentence is
+    reworded", so it says that, and it asserts the occurrence count it is
+    reworking so a future third quotation is visible here instead of quietly
+    disarming the arm.
+    """
     roadmap = _read(ROADMAP)
     assert hazards_missing(_read(REGISTER), roadmap) == [], (
         "precondition: the real pair is clean")
-    reworded = roadmap.replace("is a live hazard, not a curiosity",
-                               "has been measured and is negligible")
-    assert reworded != roadmap, "the reword did not take, so this measures nothing"
+    flat = _norm(roadmap)
+    phrase = "is a live hazard, not a curiosity"
+    occurrences = flat.count(phrase)
+    assert occurrences >= 1, (
+        "the owner no longer carries the sentence this control reworks, so it "
+        "would measure nothing: %r" % (phrase,))
+    reworded = flat.replace(phrase, "has been measured and is negligible")
+    assert reworded != flat, "the reword did not take, so this measures nothing"
+    assert phrase not in reworded, (
+        "a full copy of the sentence survived the reword, so the anchor could "
+        "match on the copy rather than on the owner's claim")
     assert hazards_missing(_read(REGISTER), reworded), (
         "a reworded owner sentence still satisfied the anchor, so this guard "
         "would not catch an upstream edit")
