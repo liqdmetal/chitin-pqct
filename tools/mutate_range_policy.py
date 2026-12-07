@@ -240,6 +240,69 @@ def _run_slice(tree: Path, slice_files=None) -> tuple[bool, str]:
     return result.returncode == 0, tail.strip().splitlines()[-1] if tail.strip() else ""
 
 
+#: The pytest exit codes that mean the slice RAN and its assertions decided the
+#: outcome: 0 = every test passed, 1 = at least one test failed. Every other
+#: code is pytest declining to run the suite -- 2 collection error or interrupt,
+#: 3 internal error, 4 usage error, 5 nothing collected -- so no assertion was
+#: ever evaluated.
+_SLICE_RAN_CODES = (0, 1)
+
+#: The third outcome, and the whole point of `_slice_verdict`. A mutant whose
+#: slice never ran is evidence in NEITHER direction: it is not a kill, because no
+#: test objected to the change, and it is not a survivor, because the tests were
+#: never given the chance to look.
+NOT_MEASURED = "NOT MEASURED"
+
+
+def _slice_verdict(tree: Path, slice_files=None) -> tuple[str, str]:
+    """(verdict, note) where verdict is "PASSED", "FAILED" or NOT_MEASURED.
+
+    `_run_slice` answers a boolean, which is all the CONTROL needs: the
+    unmutated copy either passes or the instrument is broken. A MUTANT needs a
+    third answer, because "the tests objected" and "the tests could not run"
+    arrive as the same nonzero exit code and only one of them is coverage.
+
+    MEASURED 2026-12-12 on a copy of this tree, target `pqct/range_policy.py`:
+
+        clean            rc=0 | 165 passed, 12 subtests passed in 8.89s
+        unimportable     rc=2 | 14 errors in 0.85s
+        import raises    rc=2 | 14 errors in 0.48s
+
+    A module with a syntax error, or one that raises at import, made
+    `_run_slice` return False and `campaign` record KILLED -- a perfect score
+    for a module that cannot be imported at all. So rc==1 additionally requires
+    the summary to name a failure: a run that both errors and fails is still a
+    kill, and a run that only errored is not a measurement of the mutant.
+
+    MEASURED, and it is why this is latent rather than a live inflation: every
+    mutant in all 13 campaigns was applied to its target and the module imported,
+    and ZERO made it unimportable. No shipped score is wrong today; this closes
+    the branch before one can be.
+    """
+    files = tuple(slice_files) if slice_files else FALLBACK_SLICE
+    env = dict(os.environ)
+    if (tree / ".git").exists() is False and Path(_REAL_GIT_DIR).is_dir():
+        env.setdefault("GIT_DIR", _REAL_GIT_DIR)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"],
+            cwd=str(tree), capture_output=True, text=True, timeout=600, env=env,
+        )
+    except subprocess.TimeoutExpired:
+        # A hung slice measured nothing. The engine already has this precedent:
+        # protocol1_sampling's XOF-counter mutant loops forever rather than
+        # failing, and it was recorded UNMEASURED, not killed.
+        return NOT_MEASURED, "slice timed out"
+    tail = (result.stdout or "") + (result.stderr or "")
+    note = tail.strip().splitlines()[-1] if tail.strip() else ""
+    code = result.returncode
+    if code == 0:
+        return "PASSED", note
+    if code == 1 and "failed" in tail:
+        return "FAILED", note
+    return NOT_MEASURED, note or ("pytest exit %d" % code)
+
+
 def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
              slice_files=None) -> dict:
     """Apply each mutant in an isolated copy and record whether any test objected."""
@@ -258,7 +321,8 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
         # A CONTROL, run before any mutant: the unmutated copy must PASS. Without
         # it, a copy that could not import at all would kill every mutant and the
         # campaign would report a perfect score for a broken instrument.
-        clean_passed, clean_note = _run_slice(scratch, slice_files)
+        control_verdict, clean_note = _slice_verdict(scratch, slice_files)
+        clean_passed = control_verdict == "PASSED"
 
         results = []
         for name, old, new, claim in mutants:
@@ -269,17 +333,25 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
                 continue
             copy_path.write_text(mutated, encoding="utf-8", newline="\n")
             try:
-                passed, note = _run_slice(scratch, slice_files)
+                verdict, note = _slice_verdict(scratch, slice_files)
             finally:
                 copy_path.write_text(pristine, encoding="utf-8", newline="\n")
-            results.append(structured(name, claim,
-                                      "SURVIVED" if passed else "KILLED", note))
+            if verdict == NOT_MEASURED:
+                results.append(structured(name, claim, NOT_MEASURED, note))
+            else:
+                results.append(structured(name, claim,
+                                          "SURVIVED" if verdict == "PASSED"
+                                          else "KILLED", note))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
     killed = sum(1 for r in results if r["outcome"] == "KILLED")
     survived = sum(1 for r in results if r["outcome"] == "SURVIVED")
     inapplicable = sum(1 for r in results if r["outcome"] == "NOT APPLICABLE")
+    # A slice that never ran is counted apart from both killed and survived. It
+    # is not folded into `applied` to lift the score, and it is not dropped to
+    # lift it either: the campaign is stated as incomplete, which is what it is.
+    not_measured = sum(1 for r in results if r["outcome"] == NOT_MEASURED)
     applied = killed + survived
     return {
         "status": "ok" if clean_passed else "control_failed",
@@ -292,6 +364,7 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
         "killed": killed,
         "survived": survived,
         "not_applicable": inapplicable,
+        "not_measured": not_measured,
         # The score is over APPLIED mutants only. A mutant that could not be
         # applied is not evidence of coverage, and folding it in would inflate
         # the figure in exactly the direction that hides a stale campaign.
@@ -324,7 +397,8 @@ def main(argv=None) -> int:
         print()
         print(f"  mutants {report['mutants']}  applied {report['applied']}  "
               f"killed {report['killed']}  survived {report['survived']}  "
-              f"n/a {report['not_applicable']}")
+              f"n/a {report['not_applicable']}  "
+              f"not measured {report['not_measured']}")
         score = report["score"]
         print("  score %s (killed / applied)" %
               ("n/a" if score is None else f"{score:.3f}"))
@@ -332,6 +406,12 @@ def main(argv=None) -> int:
     if not report["control_passed"]:
         print("  the unmutated copy failed its own slice: the instrument is broken, "
               "so no mutant outcome is meaningful", file=sys.stderr)
+        return 2
+    if report["not_measured"]:
+        print("  %d mutant slice(s) NOT MEASURED (collection error, import raise or "
+              "timeout): no assertion ever ran, so that outcome is not a kill. "
+              "The campaign is incomplete, not clean." % report["not_measured"],
+              file=sys.stderr)
         return 2
     if report["not_applicable"]:
         print("  a mutant could not be applied (stale anchor): the campaign is "
