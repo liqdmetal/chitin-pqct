@@ -212,6 +212,43 @@ class GrindingReport:
         # third state is named rather than folded because a report whose
         # denominator is nonsense is worse than one that answered nothing: it
         # looks like a measurement.
+        # A COUNT THAT IS NOT AN INTEGER IS NOT A COUNT. This guard is
+        # FIRST because every comparison below it silently accepts what it
+        # was handed, and two of the shapes print a NUMBER.
+        #
+        # MEASURED 2026-12-16 on DESKTOP-V52NF2O by constructing
+        # `GrindingReport` directly over eight attempts values:
+        #
+        #   1000       cause None  bound -9.9658   (the intended case)
+        #   True       cause None  bound -0.0      <-- the DANGEROUS value
+        #   2.5        cause None  bound -1.3219
+        #   1000.0     cause None  bound -9.9658
+        #   "1000"     raises TypeError: '<' not supported between
+        #              instances of 'str' and 'int'
+        #   None       raises TypeError: '<' not supported between
+        #              instances of 'NoneType' and 'int'
+        #
+        # `True` is the worst of the four silent ones and it is the exact
+        # defect this property was written to remove, arrived at from a new
+        # direction: `math.log2(True)` is `math.log2(1)`, so the bound comes
+        # out `-0.0` -- the maximally dangerous figure the docstring above
+        # names, published by a report whose denominator is a BOOLEAN. A
+        # caller that wrote `attempts=some_flag` gets a byte-identical
+        # figure to one that ground out a single favourable attempt.
+        #
+        # `2.5` is subtler and is why this is a TYPE test rather than a
+        # truthiness one: `-log2(2.5)` is a perfectly ordinary-looking bound
+        # computed over two and a half attempts, and nothing downstream can
+        # tell it from a real one. A count is an integer or it is an
+        # arithmetic error upstream.
+        #
+        # THE REMEDY IS THE CALLER'S ARITHMETIC, NOT ANOTHER RUN -- the same
+        # distinction `attempts_negative` draws, for the same reason, and
+        # kept under its own name so an operator is not sent to re-count.
+        # `type(...) is not int` rather than `isinstance`, because bool is an
+        # int subclass and `True` is precisely the shape being excluded.
+        if type(self.attempts) is not int:
+            return "attempts_not_a_count"
         if self.attempts < 0:
             return "attempts_negative"
         if self.attempts == 0:
@@ -247,6 +284,17 @@ class GrindingReport:
                 f"WEAKENED: a zeta with peak {self.minimum_peak_seen} < "
                 f"{self.nominal_peak} appeared -- the cancellation margin "
                 "can be ground down"
+            )
+        if self.bound_unavailable == "attempts_not_a_count":
+            # NO COUNT WAS GIVEN, SO THERE IS NOTHING TO RE-RUN. Distinct
+            # from both "never asked" and "impossible sign": the fault is
+            # the TYPE of the denominator, which no simulation can produce.
+            return (
+                f"NOT A COUNT: attempts is {self.attempts!r} "
+                f"({type(self.attempts).__name__}), not an integer -- a "
+                "simulation count cannot be fractional, boolean or "
+                "non-numeric, so this report has no denominator and no "
+                "advantage bound can be claimed over it"
             )
         if self.bound_unavailable == "attempts_negative":
             # A DENOMINATOR THAT CANNOT EXIST. Distinct from "never asked":
