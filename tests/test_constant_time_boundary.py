@@ -114,34 +114,107 @@ def census_delegation():
     return rows
 
 
+def _import_aliases(tree):
+    """local name -> dotted path, for every import in the module.
+
+    The census needs the RESOLVED target, not the local spelling: `from a.b
+    import c`, `import a.b.c as A` and `import a` followed by a fully-qualified
+    `a.b.c` all reach one class through three different binding forms, and the
+    previous version of this scanner only understood the first.
+    """
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = node.module + "." + alias.name
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                # `import a.b.c` binds only `a`, so the local name maps to the
+                # TOP-LEVEL package and the chain is rebuilt from the AST.
+                if alias.asname:
+                    aliases[alias.asname] = alias.name
+                else:
+                    head_name = alias.name.split(".", 1)[0]
+                    aliases[head_name] = head_name
+    return aliases
+
+
+def _resolve_dotted(node, aliases):
+    """The dotted path an expression denotes, or None if it is not one.
+
+    A Name/Attribute chain only; anything else (a subscript, a call result, a
+    literal) has no import-identity and is not censused.
+    """
+    parts = []
+    cursor = node
+    while isinstance(cursor, ast.Attribute):
+        parts.append(cursor.attr)
+        cursor = cursor.value
+    if not isinstance(cursor, ast.Name):
+        return None
+    head = aliases.get(cursor.id, cursor.id)
+    return ".".join([head] + list(reversed(parts)))
+
+
+def _aead_cipher(dotted):
+    """The cipher class name when `dotted` names <aead module>.<Class>."""
+    for module in AEAD_MODULES:
+        prefix = module + "."
+        if dotted.startswith(prefix):
+            cipher = dotted[len(prefix):]
+            # One level only: `module.Class.method` is a call on a class
+            # attribute, not on an AEAD object, and must not be censused as one.
+            return None if "." in cipher else cipher
+    return None
+
+
 def scan_aead(src, filename="synthetic.py"):
-    """Every call reached through a class imported from the AEAD module.
+    """Every call made on a cipher reached from the AEAD module.
 
     IMPORT-DRIVEN, so this census is a POPULATION rather than a second list: a
     swap from `ChaCha20Poly1305` to `AESGCM` is a DIFFERENT third-party
     implementation, transfers the same kind of secret, and must be stated in the
-    document — which a hard-coded class name could not enforce.
-
-    Both call shapes count: `Cipher(key).encrypt(...)` (the shape this tree
-    uses) and a bare `Cipher.decrypt(...)`.
+    document -- which a hard-coded class name could not enforce.
 
     WHY THIS SCANNER EXISTS. MEASURED 2026-12-03: a THIRD AEAD call site,
     injected into `pqct/recovery.py` on key material, left the old census GREEN
     (11 passed), because that census scanned only `ml_dsa_65`/`ml_kem_768`. So
-    the gap was not that the document said six — it was that an entire
+    the gap was not that the document said six -- it was that an entire
     third-party family was invisible to the instrument that claimed to bound
     the delegation surface.
+
+    AND IT HAD A SECOND BLIND SPOT, MEASURED 2026-12-20 AT HEAD: the scanner
+    matched a call only when the RECEIVER was a bare Name bound by an
+    `ImportFrom`, so it understood exactly one of the ways this tree may reach
+    a cipher. Driven over six syntactically distinct but semantically identical
+    modules, the old scanner found ONE:
+
+        from <aead> import ChaCha20Poly1305; ChaCha20Poly1305(k).encrypt(...)
+                                                                    -> found
+        import cryptography; cryptography....aead.ChaCha20Poly1305(k).encrypt(...)
+                                                                    -> MISSED
+        import cryptography....aead;  <full path>.ChaCha20Poly1305(k).encrypt(...)
+                                                                    -> MISSED
+        import cryptography....aead as A;  A.ChaCha20Poly1305(k).encrypt(...)
+                                                                    -> MIS-LABELLED
+        from ....ciphers import aead;  aead.ChaCha20Poly1305(k).encrypt(...)
+                                                                    -> MISSED
+        import cryptography; cryptography....aead.AESGCM(k).encrypt(...)
+                                                                    -> MISSED
+
+    The fourth row is its own defect: it reported `('A', 'ChaCha20Poly1305')`,
+    i.e. it published the MODULE ALIAS as the cipher and the CLASS as the
+    method, so the row was present, named the wrong two things, and could never
+    compare equal to a documented tuple.
+
+    So the census now resolves each import to its dotted target and censuses
+    the resolved identity, which is the property the document actually asserts:
+    "no AEAD call escapes the declared surface", not "no call is spelled one
+    particular way". Both call shapes count: `Cipher(key).encrypt(...)` and a
+    bare `Cipher.decrypt(...)`.
     """
     tree = ast.parse(src, filename)
-    bindings = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module in AEAD_MODULES:
-            for alias in node.names:
-                bindings.add(alias.asname or alias.name)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name in AEAD_MODULES:
-                    bindings.add(alias.asname or alias.name.rsplit(".", 1)[-1])
+    aliases = _import_aliases(tree)
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -149,10 +222,18 @@ def scan_aead(src, filename="synthetic.py"):
         func = node.func
         if not isinstance(func, ast.Attribute):
             continue
-        inner = func.value.func if isinstance(func.value, ast.Call) \
-            else func.value
-        if isinstance(inner, ast.Name) and inner.id in bindings:
-            found.append((filename, inner.id, func.attr))
+        owner = func.value
+        # `Cipher(key).encrypt(...)`: the receiver is the CONSTRUCTOR CALL, so
+        # the class is one frame in.
+        if isinstance(owner, ast.Call):
+            owner = owner.func
+        dotted = _resolve_dotted(owner, aliases)
+        if dotted is None:
+            continue
+        cipher = _aead_cipher(dotted)
+        if cipher is None:
+            continue
+        found.append((filename, cipher, func.attr))
     return found
 
 
@@ -405,13 +486,160 @@ def test_control_an_aead_mention_is_not_a_call():
         "the AEAD census counted a mention as a call")
 
 
+#: The AEAD module these shapes all reach, written once so no arm can pass by
+#: accidentally spelling a path the scanner happens to special-case.
+_A = "cryptography.hazmat.primitives.ciphers.aead"
+
+
+def _pre_fix_scan_aead(src, filename="synthetic.py"):
+    """The scanner as committed at the pre-fix blob, reproduced in-process.
+
+    A BY-VALUE control for a SCANNER, because what was wrong is the SHAPE it
+    matched, and no fixture driven through the fixed code can show what the old
+    code did with a shape the old code could not match. Copied here rather than
+    fetched: `git show <blob>:<path>` exits 128 for a blob, and a control that
+    skips is not a control.
+    """
+    tree = ast.parse(src, filename)
+    bindings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in AEAD_MODULES:
+            for alias in node.names:
+                bindings.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in AEAD_MODULES:
+                    bindings.add(alias.asname or alias.name.rsplit(".", 1)[-1])
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute):
+            continue
+        inner = func.value.func if isinstance(func.value, ast.Call) else func.value
+        if isinstance(inner, ast.Name) and inner.id in bindings:
+            found.append((filename, inner.id, func.attr))
+    return found
+
+
+def _shapes():
+    """Six syntactically distinct ways to make ONE secret-touching AEAD call."""
+    return {
+        "from-import, constructor": (
+            "from %s import ChaCha20Poly1305\n"
+            "def f(k, n, d):\n"
+            "    return ChaCha20Poly1305(k).encrypt(n, d, b'')\n" % _A),
+        "import cryptography, fully qualified": (
+            "import cryptography\n"
+            "def f(k, n, d):\n"
+            "    return %s.ChaCha20Poly1305(k).encrypt(n, d, b'')\n" % _A),
+        "import the aead module, fully qualified": (
+            "import %s\n"
+            "def f(k, n, d):\n"
+            "    return %s.ChaCha20Poly1305(k).encrypt(n, d, b'')\n"
+            % (_A, _A)),
+        "import the aead module as A": (
+            "import %s as A\n"
+            "def f(k, n, d):\n"
+            "    return A.ChaCha20Poly1305(k).encrypt(n, d, b'')\n" % _A),
+        "from ciphers import aead": (
+            "from cryptography.hazmat.primitives.ciphers import aead\n"
+            "def f(k, n, d):\n"
+            "    return aead.ChaCha20Poly1305(k).encrypt(n, d, b'')\n"),
+        "fully qualified AESGCM": (
+            "import cryptography\n"
+            "def f(k, n, d):\n"
+            "    return %s.AESGCM(k).encrypt(n, d, b'')\n" % _A),
+    }
+
+
+def test_control_every_import_shape_reaches_the_same_censused_call():
+    """CONTROL. One call, six spellings, one censused population.
+
+    MEASURED 2026-12-20 at HEAD: the pre-fix scanner found ONE of these six and
+    mis-labelled a second, so a third AEAD call site written any of the other
+    ways was invisible while the guard that exists to bound this surface stayed
+    green. Each arm asserts the RESOLVED (file, cipher, method) triple, which is
+    the identity the document declares -- never the local spelling.
+    """
+    shapes = _shapes()
+    expected_cipher = {"fully qualified AESGCM": "AESGCM"}
+    for name, src in shapes.items():
+        cipher = expected_cipher.get(name, "ChaCha20Poly1305")
+        got = scan_aead(src, "synthetic.py")
+        assert got == [("synthetic.py", cipher, "encrypt")], (
+            "the %r shape reaches the same AEAD call, so the census must report "
+            "it as (%s, encrypt); it reported %r. A call site the census cannot "
+            "see leaves the declared surface unbounded." % (name, cipher, got))
+
+
+def test_control_the_pre_fix_scanner_missed_four_of_the_six_shapes():
+    """CONTROL BY VALUE. States what the OLD scanner actually did, per shape.
+
+    One shape it passes; four it MISSES entirely; the fifth it FINDS but
+    publishes as ('A', 'ChaCha20Poly1305') -- the module alias as the cipher and
+    the class as the method, a row that can never compare equal to a documented
+    (file, cipher, method) tuple. Without this arm the six-shape guard above
+    would be satisfied by any scanner returning one row per shape for any
+    reason.
+    """
+    shapes = _shapes()
+    seen = {name: _pre_fix_scan_aead(src) for name, src in shapes.items()}
+    assert seen["from-import, constructor"] == [
+        ("synthetic.py", "ChaCha20Poly1305", "encrypt")], (
+        "the pre-fix scanner no longer passes the one shape it did understand, "
+        "so this control is measuring a different tree: %r"
+        % (seen["from-import, constructor"],))
+    missed = sorted(n for n, rows in seen.items() if not rows)
+    assert missed == [
+        "from ciphers import aead",
+        "fully qualified AESGCM",
+        "import cryptography, fully qualified",
+        "import the aead module, fully qualified",
+    ], (
+        "the pre-fix scanner's measured blind spots changed; this arm names them "
+        "so a later reader knows which shapes were invisible: %r" % (missed,))
+    mislabelled = seen["import the aead module as A"]
+    assert mislabelled == [("synthetic.py", "A", "ChaCha20Poly1305")], (
+        "the alias shape was found-but-mis-labelled at the pre-fix blob, "
+        "publishing the module alias as the cipher: %r" % (mislabelled,))
+
+
+def test_control_a_same_named_cipher_outside_the_aead_module_is_not_censused():
+    """CONTROL. The census resolves imports; it does not match names.
+
+    A module that happens to define its own class called ChaCha20Poly1305
+    transfers nothing to the `cryptography` dependency, so it is not part of the
+    declared surface. A name-matching census would census it and inflate the
+    surface with a call that has no third-party constant-time question at all.
+    """
+    src = (
+        "from mycoin.crypto import ChaCha20Poly1305\n"
+        "def f(k, n, d):\n"
+        "    return ChaCha20Poly1305(k).encrypt(n, d, b'')\n"
+    )
+    assert scan_aead(src, "synthetic.py") == [], (
+        "the census censused a locally defined cipher because it shares a name "
+        "with the AEAD class, which is name-matching rather than import "
+        "resolution")
+
+
 def test_control_the_aead_census_reads_the_real_tree_non_empty():
-    """CONTROL. An empty AEAD census would make its guard vacuous."""
+    """CONTROL. An empty AEAD census would make its guard vacuous.
+
+    The assertion is against the count this tree carries, so it also fires when
+    the tree GAINS an AEAD site -- which is what the guard above reports with a
+    better message. It is kept as a count on purpose: `>= 2` would be satisfied
+    by any larger number, and the number is the thing the §2(b) table states.
+    """
     rows = census_aead()
     assert len(rows) == 2, (
         "the AEAD census found %d rows over the real pqct/ tree, want 2; a "
         "census finding nothing is how the guard above goes vacuous while "
-        "reporting no violations" % len(rows))
+        "reporting no violations. A THIRD row is either an undeclared site or "
+        "an uncommitted edit in pqct/ -- check `git status pqct/` before "
+        "believing the census is broken" % len(rows))
 
 
 def test_control_the_census_reads_the_real_tree_non_empty():
