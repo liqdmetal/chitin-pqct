@@ -61,6 +61,70 @@ class Certification(Enum):
     UNANALYSED = "unanalysed"                 # nobody has done it
 
 
+def _refuse_non_finite(name: str, figure: str, value: float) -> None:
+    """A non-finite figure is not a measurement, and the two causes are OPPOSITE.
+
+    THE ORDERING GUARD COULD NOT SEE THIS. `Component.__post_init__` checked
+    only `bits_low > bits_high`, and every comparison against NaN is False, so
+    a NaN bound passed the one check that existed, kept
+    `certification=TWO_METHODS_AGREE`, and was published as a certified number.
+
+    MEASURED 2026-12-22 at `552c60f` on this module, blob `4656dd74`:
+
+      Component('M-SIS binding', nan, nan, TWO_METHODS_AGREE, ...)
+        -> ACCEPTED.  certified=True  is_range=False
+        -> summary()['components'][0]['bits'] == 'nan'
+        -> budget verdict: "all components certified; residual nan-nan bits
+           -- still requires external review"
+
+    `'nan-nan'` is byte-identical in SHAPE to a real published range
+    (`'91.5-117.3'`), and `certified: True` sits beside it, so the reader is
+    told a component was measured and given a non-number. Same on the loss
+    axis: `Loss(bits=nan, established=True)` was accepted and moved the
+    residual to `nan-nan` while the verdict still opened "all components
+    certified".
+
+    NaN IS REACHABLE FROM THE ANALYZERS, it is not a hypothetical. Both
+    `msis_hardness` and `mlwe_hardness` compute `min_cost_bits` as
+    `min(values) if values else float("nan")`, and the empty branch is real:
+
+      analyze_msis(n_module=8, d=64, q=2**49, beta=2.0)
+        -> required_blocksize = nan, costs_bits = {}
+        -> min_cost_bits = nan
+        -> note: "block size unresolved: delta=1.0000069... unreachable
+           below block size 100000"
+
+    So the NaN means "no cost model resolves because this instance is off the
+    top of the scale", which `mixed_bound_msis.py` already states in words
+    ("unreachable by any bounded BKZ block size, so this extreme is off-scale
+    hard (no finite bit figure applies)"). That sentence is the honest answer
+    and it is NOT a bit figure. Refused rather than coerced: clamping NaN to
+    0.0 would publish the absent-as-zero defect this module exists to remove,
+    and clamping to the analyzer's largest model would invent a measurement.
+
+    The two causes are kept apart because their remedies are opposite:
+    a NaN from an empty cost-model dict means the CALLER must say the instance
+    is off-scale hard; an infinity means the caller passed a non-number.
+    "Cannot be measured here" and "this is not a number" are not one state.
+    """
+    if math.isfinite(value):
+        return
+    if math.isnan(value):
+        raise BudgetError(
+            f"{name}: {figure} is NaN, which is not a measurement. Both "
+            "analyzers return NaN when no cost model resolves at all "
+            "(`min(values) if values else float('nan')` on an empty "
+            "cost-model dict), and that state means the instance is off-scale "
+            "hard -- state it in words, because a NaN compared against a "
+            "security target is always False and reads as a certified figure"
+        )
+    raise BudgetError(
+        f"{name}: {figure} is {value!r}, an infinite figure. No cost model "
+        "returns one; a reduction that divides by an absent denominator does, "
+        "and it is a caller error rather than an unmeasured instance"
+    )
+
+
 @dataclass(frozen=True)
 class Component:
     """One security-providing assumption."""
@@ -72,6 +136,10 @@ class Component:
     basis: str
 
     def __post_init__(self) -> None:
+        # Finiteness BEFORE ordering: every comparison against NaN is False,
+        # so a NaN pair satisfies `bits_low > bits_high` by never tripping it.
+        _refuse_non_finite(self.name, "bits_low", self.bits_low)
+        _refuse_non_finite(self.name, "bits_high", self.bits_high)
         if self.bits_low > self.bits_high:
             raise BudgetError(f"{self.name}: low bound exceeds high bound")
 
@@ -92,6 +160,14 @@ class Loss:
     bits: float
     basis: str
     established: bool
+
+    def __post_init__(self) -> None:
+        # The loss axis has the same defect the component axis had, one layer
+        # over: a NaN here SUMS into `total_loss`, so `residual_low` becomes
+        # NaN and the verdict still opens "all components certified".
+        # `established` does not save it -- a NaN loss was measured moving the
+        # residual for established=True AND for established=False.
+        _refuse_non_finite(self.name, "bits", self.bits)
 
 
 def msis_component(bits_low: float = 91.5, bits_high: float = 117.3
