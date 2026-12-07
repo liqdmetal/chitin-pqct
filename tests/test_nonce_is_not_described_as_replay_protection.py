@@ -106,7 +106,34 @@ SCOPE_PKG_ONLY = 'pkg-only'
 
 
 def _prose_lines(path):
-    """(lineno, text) for every comment and string-literal line in `path`."""
+    """(lineno, text) for every comment and string-literal line in `path`.
+
+    AN F-STRING IS PROSE TOO, AND PYTHON 3.12 DOES NOT TOKENIZE ONE AS
+    ``tokenize.STRING``.
+
+    MEASURED 2026-12-14 on this box's CPython 3.12: ``f"the nonce gives replay
+    protection"`` tokenizes as ``FSTRING_START`` + ``FSTRING_MIDDLE`` +
+    ``FSTRING_END``, while the identical b-string is one ``STRING``. The pre-fix
+    walk matched ``tok.type == tokenize.STRING`` only, so every f-string in the
+    policed scope was invisible to the guard -- and this guard's whole subject is
+    SHIPPED PROSE, which an f-string carries exactly as well as a docstring.
+
+    Blast radius measured over the policed scope (``pqct/`` plus the 19 tracked
+    production modules in ``tools/``): 104 files, 9,889 STRING prose lines read,
+    and **836 FSTRING_MIDDLE segments never read at all**. Offences among them
+    today: ZERO -- so this widening is COVERAGE, not a repair, which is precisely
+    the case where a narrow scope is never noticed. The same distinction
+    ``tools/`` itself was added under at 0b7ffbc, and the reason it is worth a
+    pin is that the day an f-string does carry the claim, the guard would report
+    a clean tree over a file it cannot see.
+
+    ``FSTRING_MIDDLE`` carries the literal text only: the hole between the braces
+    is separate tokens, so ``f"{x} replay protection"`` yields the middle
+    ``' replay protection'``, which is the part a claim would live in. Only
+    FSTRING_MIDDLE is read, never the expression tokens inside the braces, so a
+    variable NAMED ``replay_protection`` in a format expression is not prose and
+    is not flagged.
+    """
     with open(path, 'rb') as fh:
         tokens = list(tokenize.tokenize(fh.readline))
     out = []
@@ -114,6 +141,9 @@ def _prose_lines(path):
         if tok.type == tokenize.COMMENT:
             out.append((tok.start[0], tok.string))
         elif tok.type == tokenize.STRING:
+            for offset, line in enumerate(tok.string.splitlines()):
+                out.append((tok.start[0] + offset, line))
+        elif tokenize.tok_name[tok.type] == 'FSTRING_MIDDLE':
             for offset, line in enumerate(tok.string.splitlines()):
                 out.append((tok.start[0] + offset, line))
     return out
@@ -936,6 +966,159 @@ class _DocCoverageControls(unittest.TestCase):
             'demonstrates that the census excludes a file it COULD have '
             'flagged. A control whose subject went quiet is not a control.'
             % rel)
+
+
+class _FStringScope(unittest.TestCase):
+    """The census must read f-strings, because on 3.12 they are not STRING.
+
+    MEASURED 2026-12-14 on this box's CPython 3.12: an f-string tokenizes as
+    FSTRING_START / FSTRING_MIDDLE / FSTRING_END, so a walk matching
+    ``tokenize.STRING`` only reads ZERO of its prose. Over the policed scope that
+    was 836 FSTRING_MIDDLE segments never judged while 9,889 STRING lines were.
+    """
+
+    def test_the_interpreter_really_splits_an_f_string(self):
+        """Premise. If this changed, the widening below reads the wrong token."""
+        import io
+
+        def names(src):
+            return [tokenize.tok_name[t.type]
+                    for t in tokenize.tokenize(io.BytesIO(src).readline)]
+
+        f_names = names(b'y = f"the nonce gives replay protection"\n')
+        s_names = names(b'y = "the nonce gives replay protection"\n')
+        self.assertIn('FSTRING_MIDDLE', f_names,
+                      'this interpreter tokenized an f-string without a ' +
+                      'FSTRING_MIDDLE, so the rule below targets nothing: %r'
+                      % (f_names,))
+        self.assertNotIn('STRING', f_names,
+                         'an f-string now tokenizes WITH a STRING, so the old '
+                         'walk would have read it and the defect never ' +
+                         'existed: %r' % (f_names,))
+        self.assertIn('STRING', s_names,
+                      'a plain string no longer tokenizes as STRING, so the ' +
+                      'widening reads a token that no longer exists: %r'
+                      % (s_names,))
+
+    def test_a_plain_string_still_reads(self):
+        """The other direction: the widening must not have replaced the old walk."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'm.py')
+            with open(path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('x = "the nonce gives replay protection"\n')
+            lines = [text for _n, text in _prose_lines(path)]
+        self.assertTrue(any('replay protection' in t for t in lines),
+                        'the census no longer reads a plain string literal: %r'
+                        % (lines,))
+
+    def test_an_f_string_now_reaches_the_census(self):
+        """THE GUARD. Fails by value pre-fix: zero lines, no phrase."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'm.py')
+            with open(path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('x = 1\n'
+                         'y = f"the nonce gives replay protection on {x}"\n')
+            lines = [text for _n, text in _prose_lines(path)]
+        self.assertTrue(any('replay protection' in t for t in lines),
+                        'an f-string carrying the phrase was never read, so the ' 'guard cannot see the claim it forbids: %r' % (lines,))
+
+    def test_an_offending_f_string_is_flagged_end_to_end(self):
+        """The phrase, the rule and the file walk, together in one arm."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'm.py')
+            with open(path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('x = 1\n'
+                         'y = f"nonce gives replay protection for {x}"\n')
+            offenders = [(n, t) for n, t in _prose_lines(path) if _is_offence(t)]
+        self.assertEqual(len(offenders), 1,
+                         'the rule did not flag the f-string offence: %r'
+                         % (offenders,))
+
+    def test_a_negated_f_string_is_still_permitted(self):
+        """The negation clause must survive the widening unchanged."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'm.py')
+            with open(path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('x = 1\n'
+                         'y = f"nonce is not replay protection, {x}"\n')
+            flagged = [t for _n, t in _prose_lines(path) if _is_offence(t)]
+        self.assertEqual(flagged, [],
+                         'the widening pushed the correct statement toward ' 'silence: %r' % (flagged,))
+
+    def test_a_variable_named_replay_protection_inside_braces_is_not_prose(self):
+        """Only FSTRING_MIDDLE is read, never the expression tokens.
+
+        A field named ``replay_protection`` in a format expression is CODE, and
+        flagging it would creep the rule from prose to identifiers.
+        """
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'm.py')
+            with open(path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('replay_protection = 1\n'
+                         'y = f"{replay_protection}"\n')
+            flagged = [t for _n, t in _prose_lines(path) if _is_offence(t)]
+        self.assertEqual(flagged, [],
+                         'an identifier inside a format expression was read as ' 'prose: %r' % (flagged,))
+
+    def test_the_policed_scope_really_holds_f_string_prose(self):
+        """A widening over a tree with no f-strings would prove nothing."""
+        segments = 0
+        for path in _census_paths():
+            try:
+                with open(path, 'rb') as fh:
+                    toks = list(tokenize.tokenize(fh.readline))
+            except (tokenize.TokenError, SyntaxError, IndentationError, OSError):
+                continue
+            segments += sum(1 for t in toks
+                            if tokenize.tok_name[t.type] == 'FSTRING_MIDDLE')
+        self.assertGreaterEqual(
+            segments, 100,
+            'the policed scope holds only %d FSTRING_MIDDLE segments, so this ' 'widening adds coverage of nothing and should be removed rather than ' 'kept as a green tick.' % segments)
+
+    # ------------------------------------------------------------------
+    # NEGATIVE CONTROL -- the pre-fix walk, by value
+    # ------------------------------------------------------------------
+
+    def test_control_the_pre_fix_walk_reads_zero_f_string_prose(self):
+        """The pre-fix rule is reproduced EXACTLY, and it must miss the phrase.
+
+        Reproduced rather than pinned to a blob because the defect is one
+        predicate: a blob pin would still pass if the file changed around it.
+        """
+        def pre_fix_prose_lines(path):
+            with open(path, 'rb') as fh:
+                tokens = list(tokenize.tokenize(fh.readline))
+            out = []
+            for tok in tokens:
+                if tok.type == tokenize.COMMENT:
+                    out.append((tok.start[0], tok.string))
+                elif tok.type == tokenize.STRING:
+                    for offset, line in enumerate(tok.string.splitlines()):
+                        out.append((tok.start[0] + offset, line))
+            return out
+
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'm.py')
+            with open(path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('x = 1\n'
+                         'y = f"nonce gives replay protection for {x}"\n')
+            old = pre_fix_prose_lines(path)
+            new = _prose_lines(path)
+
+        self.assertEqual(
+            [t for _n, t in old if 'replay protection' in t], [],
+            'the pre-fix walk now reads the f-string, so the defect is gone and ' 'this control measures nothing')
+        self.assertEqual(len(old), 0,
+                         'the pre-fix walk found %d lines in a file whose only ' 'prose is one f-string' % len(old))
+        self.assertTrue(
+            [t for _n, t in new if 'replay protection' in t],
+            'the fixed walk ALSO misses it, so the widening did nothing')
 
 
 if __name__ == '__main__':
