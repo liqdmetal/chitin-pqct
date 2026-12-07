@@ -81,7 +81,37 @@
 - [ ] Evaluate published lattice range-proof constructions.
 - [ ] Evaluate published multiplicative-relation proofs.
 - [ ] Select a proof system only after proof-size and verifier-cost measurements.
-- [ ] Bind account, asset, epoch, previous state, next state, and transaction ID.
+- [ ] Bind account, asset, epoch, previous state, next state, and transaction
+  ID. **Specified and measured, 2 of 6 bound.** `docs/SIX_FIELD_BINDING.md`
+  separates the item into four states because the six fields were never one
+  thing, and answers three questions per field (does it exist, is it inside the
+  Fiat-Shamir statement, is it inside the signed payload) since none implies
+  another. BOUND: previous state (`prev_state_root` is a statement operand AND
+  is in the signed encoding) and transaction ID, one-directionally — txid =
+  H(payload), the payload embeds the envelope, so txid commits to the statement
+  through the payload; putting txid INTO the statement would be circular, so
+  the rule is stated rather than a field added. NOT BOUND, a real gap: ASSET
+  and EPOCH — neither word occurs in a single module under `pqct/`, so a
+  transaction is asset-blind (two assets over one ring and profile share every
+  commitment domain) and epoch-free. Fixing asset needs an identifier in both
+  the statement and the commitment domain, a wire and profile change across the
+  54 construction sites `docs/RING_PARAMETER_K.md` already records, so it is
+  recorded as open rather than landed unreviewed. NOT BOUND, structural: next
+  state — `next_state_root` is computed by the node AFTER acceptance from the
+  previous root and the accepted txids, so a sender cannot bind a value that
+  does not exist until after the event it describes; what the item means is
+  that the next root must be a deterministic function of the previous root and
+  the accepted set, which it is. NOT BOUND, and the near-miss worth recording:
+  ACCOUNT — there is no account identifier, and `account_count` is
+  `len(config.signs)`, a count of +1/-1 ROLE markers, naming nobody. Two of my
+  own measuring instruments reported false positives here and both would have
+  entered the spec: a substring test matched `account` inside `account_count`,
+  and a filter keyed on the `envelope.` receiver discarded every field read in
+  `TransactionEnvelope.statement` itself (it is a method, so they appear as
+  `self.`). Ownership today binds to a 1,952-byte ML-DSA-65 KEY per note at
+  signature level, which is stronger than an address but is not an account.
+  Pinned by `tests/test_six_field_binding.py` (8 tests: 5 pins, 3 controls),
+  reading operands as AST (receiver, attribute) pairs rather than as text.
 - [ ] Add negative, overflow, replay, and cross-context rejection tests.
 
 ## P3 — Engineering
