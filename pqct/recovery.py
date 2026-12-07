@@ -325,7 +325,28 @@ def describe() -> dict:
         "amount_bytes": AMOUNT_BYTES,
         "tag_bytes": TAG_SIZE,
         "nonce_bytes": NONCE_SIZE,
-        "nonce_transmitted": False,
+        # DERIVED, not asserted. `False` was a bare literal, and a literal
+        # cannot notice the day the payload layout changes underneath it.
+        # The claim is exactly "the wire budget includes no nonce", which
+        # is arithmetic over the same constants a second implementation
+        # reads: if NONCE_SIZE ever joins PAYLOAD_SIZE, this flips to True
+        # on its own. `tests/test_recovery.py` pinned the literal, so the
+        # old pin would have stayed green while describe() said both
+        # "nonce_bytes = 12" and "nonce_transmitted = False" for a payload
+        # that had begun carrying it.
+        "nonce_transmitted": PAYLOAD_SIZE == (
+            KEM_CIPHERTEXT_SIZE + AMOUNT_BYTES + TAG_SIZE + NONCE_SIZE),
+        # The KDF domain was stated and the NONCE domain was not, though
+        # both are inputs to opening a payload. A second implementation
+        # built from this record could derive the AEAD key and could not
+        # derive the nonce, so it could not open a single note -- and
+        # "nonce_transmitted": False told it the nonce was not the missing
+        # piece. NONCE_DOMAIN is a constant in this module; a reader of
+        # describe() had no way to learn it.
+        "nonce_derivation": (
+            "SHAKE256, domain " + NONCE_DOMAIN.decode() + ", over the "
+            "shared secret and the note id; " + str(NONCE_SIZE)
+            + " bytes, derived rather than carried"),
         "payload_bytes": PAYLOAD_SIZE,
         "kdf": "SHAKE256, domain CHITIN-RECOVERY-KDF-V1",
         "aad": "the note id (SHAKE256, domain CHITIN-NOTE-V1) verbatim",
