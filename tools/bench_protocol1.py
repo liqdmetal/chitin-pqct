@@ -114,15 +114,58 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
 
+    # WHY THIS BLOCK EXISTS, not just what it does: the entry below is the
+    # ONLY place this tool says why a figure is missing, and it used to say one
+    # cause for three different situations. MEASURED 2026-12-03 at 74c5c5e:
+    #
+    #   --repeats 0        run_one was never called. 0 samples dispatched.
+    #   --max-attempts 0   run_one was called, allowed 0 attempts; the prover
+    #                      never executed. 0 samples dispatched.
+    #   real exhaustion    every run spent its whole budget and was rejected.
+    #
+    # All three printed the identical
+    #   "no accepted sample within max_attempts across repeats"
+    # and all three reported "attempts_last_accepted": 0, because that field
+    # was assigned only INSIDE the accepted branch -- so a run that dispatched
+    # nothing and a run that dispatched against a real budget were the same
+    # record. A reader of that JSON cannot tell a measured rejection from a
+    # tool that was never asked to measure, which is this lab's standing
+    # defect class with the sign flipped: not absence rendered as zero, but
+    # absence rendered as a RESULT.
+    #
+    # The third case is currently unreachable on the sampled path -- measured
+    # 144 combinations over both candidates, vectors 1..3, bit widths 2..9 and
+    # max_attempts 1..3: 0 rejections, every run accepted on attempt 1. So the
+    # note as written has never described this tool's behaviour; it only ever
+    # fired for the two zero-dispatch cases above.
+    #
+    # Absent, not zero: attempts_last_accepted is None when no run was
+    # accepted, and attempts_per_run records what each run actually spent.
+    dispatch_note = None
+    if args.repeats <= 0:
+        dispatch_note = (
+            "NOTHING WAS DISPATCHED: --repeats %d, so run_one was never "
+            "called and no sample was attempted. Every figure here is "
+            "absent, not measured." % args.repeats
+        )
+    elif args.max_attempts <= 0:
+        dispatch_note = (
+            "NOTHING WAS DISPATCHED: --max-attempts %d, so each run was "
+            "allowed zero proof attempts and the prover never executed. "
+            "Every figure here is absent, not measured." % args.max_attempts
+        )
+
     output = []
     for candidate in candidate_set():
         prove_times = []
         verify_times = []
         proof_bytes = None
         accepted_any = False
-        attempts_last = 0
+        attempts_last = None
+        attempts_per_run = []
         for _ in range(args.repeats):
             result = run_one(candidate, args.vectors, args.bit_width, args.max_attempts)
+            attempts_per_run.append(result.attempts_used)
             if result.accepted:
                 accepted_any = True
                 prove_times.append(result.prove_seconds)
@@ -135,6 +178,9 @@ def main() -> None:
             "q": candidate.q,
             "vectors": args.vectors,
             "bit_width": args.bit_width,
+            "repeats_requested": args.repeats,
+            "attempts_allowed_per_run": args.max_attempts,
+            "attempts_per_run": attempts_per_run,
             "accepted_any_repeat": accepted_any,
             "attempts_last_accepted": attempts_last,
             "proof_bytes": proof_bytes,
@@ -144,8 +190,16 @@ def main() -> None:
             entry["prove_per_sec"] = 1.0 / statistics.median(prove_times) if statistics.median(prove_times) > 0 else None
             entry["verify_seconds_median"] = statistics.median(verify_times)
             entry["verify_per_sec"] = 1.0 / statistics.median(verify_times) if statistics.median(verify_times) > 0 else None
+        elif dispatch_note is not None:
+            entry["note"] = dispatch_note
+            entry["note_kind"] = "nothing-dispatched"
         else:
-            entry["note"] = "no accepted sample within max_attempts across repeats"
+            entry["note"] = (
+                "%d run(s) each stopped at max_attempts=%d without an "
+                "accepted sample; attempts used per run: %r"
+                % (len(attempts_per_run), args.max_attempts, attempts_per_run)
+            )
+            entry["note_kind"] = "exhausted"
         output.append(entry)
 
     print(json.dumps({
