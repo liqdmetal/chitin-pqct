@@ -38,7 +38,13 @@ Guard 4  the rejection sampler's draw count varies with the bound, so
          `_uniform_bounded` is measured rather than assumed.
 Guard 5  the roadmap RECORDS the numbers rather than denying a measurement
          exists -- the defect this repo keeps re-finding is a doc sentence that
-         outlived its code.
+         outlived its code. As first written it asserted only that the
+         SUBSTRINGS '13' and '1.33' appeared somewhere in a 5,227-character
+         bullet, which is not a measurement: measured 2026-12-05, a doc
+         claiming '7 distinct counts' where the instrument returns 13 passed,
+         and a doc claiming the sampler 'no longer leaks the value (x1.00)'
+         passed too. Guard 6 now re-derives every figure from the instrument
+         and compares it to the figure the doc states.
 
 CONTROLS (must pass on any tree)
 Control A  `_uniform_unit` reads exactly 32 bytes once per call: what constant
@@ -60,6 +66,7 @@ measures them, it does not certify them.
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -294,3 +301,136 @@ def test_the_roadmap_records_the_measurement_instead_of_denying_it():
             f"sentence that names an instrument but no result is a pointer, "
             f"not a measurement"
         )
+
+
+#: The two figures the side-channel bullet states, each anchored to the shape
+#: that says what it is. `13` alone is not a figure: the same line also calls
+#: the support 13-valued, so a bare substring test cannot tell the number of
+#: DISTINCT COUNTS from the size of the SUPPORT.
+_LINEAR_FIGURE = re.compile(
+    r"(\d+) distinct counts over a (\d+)-value support, x(\d+\.\d+)")
+_BISECT_FIGURE = re.compile(
+    r"(\d+) distinct counts of (\d+), x(\d+\.\d+)")
+
+
+def _derive_linear():
+    """Re-derive the linear-scan figures from the instrument, not the doc."""
+    rows = _load_instrument().measure_linear_scan()["rows"]
+    counts = [pulled for _, pulled, _ in rows]
+    return (len(set(counts)), len(rows), max(counts) / min(counts))
+
+
+def _derive_bisect():
+    """Re-derive the bisect figures from the instrument, not the doc."""
+    result = _load_instrument().measure_bisect()
+    counts = [probes for _, probes in result["rows"]]
+    return (
+        len(set(counts)),
+        result["support"],
+        max(counts) / min(counts),
+    )
+
+
+def _stated_figures(line):
+    """(linear, bisect) as the doc STATES them, or AssertionError if absent."""
+    linear = _LINEAR_FIGURE.search(line)
+    bisect = _BISECT_FIGURE.search(line)
+    assert linear, (
+        "the side-channel bullet no longer states the linear-scan figures in a "
+        "form that can be checked (expected 'N distinct counts over a N-value "
+        "support, xN.NN'); a figure phrased loosely cannot be compared to the "
+        "instrument")
+    assert bisect, (
+        "the side-channel bullet no longer states the bisect figures in a "
+        "checkable form (expected 'N distinct counts of N, xN.NN')")
+    def as_tuple(match):
+        return (int(match.group(1)), int(match.group(2)),
+                float(match.group(3)))
+    return as_tuple(linear), as_tuple(bisect)
+
+
+def test_the_roadmap_figures_equal_what_the_instrument_returns():
+    """GUARD: the recorded figures must EQUAL the measurement, not merely exist.
+
+    The defect this replaces, measured 2026-12-05 on the pre-fix test file:
+    the guard asserted `'13' in line` and `'1.33' in line` over a 5,227-char
+    bullet. Two mutated documents passed it unchanged:
+
+        **7 distinct counts over a 13-value support, x13.00**   -> passed
+        13 distinct counts ... the sampler no longer leaks (x1.00) -> passed
+
+    The first is a wrong count hiding behind a correct support figure; the
+    second is the repo's own forbidden claim -- that a measured leak is gone --
+    sitting in the line whose job is to record that it exists.
+    """
+    line = _roadmap_side_channel_line()
+    stated_linear, stated_bisect = _stated_figures(line)
+
+    measured_linear = _derive_linear()
+    assert stated_linear[0] == measured_linear[0], (
+        f"the doc states {stated_linear[0]} distinct linear-scan counts but the "
+        f"instrument returns {measured_linear[0]}; a distinct count is the whole "
+        f"claim (the walk is one-to-one with the value), so a wrong number here "
+        f"understates or overstates the leak itself")
+    assert stated_linear[1] == measured_linear[1], (
+        f"the doc states a {stated_linear[1]}-value support but the instrument "
+        f"covered {measured_linear[1]} values")
+    assert abs(stated_linear[2] - measured_linear[2]) <= 0.01, (
+        f"the doc states x{stated_linear[2]:.2f} but the instrument measures "
+        f"x{measured_linear[2]:.2f}")
+
+    measured_bisect = _derive_bisect()
+    assert stated_bisect[0] == measured_bisect[0], (
+        f"the doc states {stated_bisect[0]} distinct bisect probe counts but the "
+        f"instrument returns {measured_bisect[0]}")
+    assert stated_bisect[1] == measured_bisect[1], (
+        f"the doc states a {stated_bisect[1]}-value support but the instrument "
+        f"covered {measured_bisect[1]} values")
+    assert abs(stated_bisect[2] - measured_bisect[2]) <= 0.01, (
+        f"the doc states x{stated_bisect[2]:.2f} but the instrument measures "
+        f"x{measured_bisect[2]:.2f}")
+
+
+def test_control_the_figure_guard_rejects_a_wrong_number_by_value():
+    """CONTROL for the guard above: a wrong figure must be REJECTED by value.
+
+    Without this, `test_the_roadmap_figures_equal_what_the_instrument_returns`
+    could pass because the regex never matches or because both sides were read
+    from the same source. The mutant is built from the real line and the
+    comparison is run exactly as the guard runs it, so a green result here
+    means the guard cannot see a wrong number.
+    """
+    line = _roadmap_side_channel_line()
+    stated_linear, stated_bisect = _stated_figures(line)
+    measured_linear = _derive_linear()
+
+    # The premise: the real line IS the measurement, or the guard below is
+    # compared against nothing.
+    assert stated_linear[0] == measured_linear[0], (
+        "the real line does not carry the measured count, so this control "
+        "would not be testing a mutation of a correct figure")
+
+    # Mutant: the distinct-count figure only, support figure untouched. This
+    # is the shape that passed the old substring guard.
+    wrong = measured_linear[0] + 1
+    mutant = line.replace(
+        f"{stated_linear[0]} distinct counts over a "
+        f"{stated_linear[1]}-value support",
+        f"{wrong} distinct counts over a {stated_linear[1]}-value support",
+        1,
+    )
+    assert mutant != line, "the mutation did not land"
+    mut_linear, mut_bisect = _stated_figures(mutant)
+    assert mut_linear[0] == wrong
+    assert mut_bisect == stated_bisect, (
+        "the mutation disturbed the bisect figure too; the control must move "
+        "one number")
+    assert mut_linear[0] != measured_linear[0], (
+        "the mutant still states the measured count, so the guard cannot fail "
+        "on it")
+
+    # And the OLD substring test would have passed on this same mutant: the
+    # support figure it also matches is still 13.
+    assert str(stated_linear[1]) in mutant, (
+        "the mutant lost the support figure the old guard matched, so it does "
+        "not reproduce the vacuity being replaced")
