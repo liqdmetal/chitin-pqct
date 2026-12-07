@@ -288,6 +288,45 @@ def seal(recipient_public_key: bytes, amount: int, note_id: bytes, *,
     if not isinstance(note_id, (bytes, bytearray)) or not note_id:
         raise RecoveryError("note id must be non-empty bytes")
     note_id = bytes(note_id)
+    # ONE MODULE, TWO ANSWERS TO ONE QUESTION ABOUT THE WIDTH.
+    #
+    # `open_payload` has guarded `bit_width` against the stated interval since
+    # it existed. `seal` never did: it passed the width to `amount_fits`,
+    # which reaches `range_policy.amount_upper_bound`, which raises
+    # `RangePolicyError`. That is a DIFFERENT class from this module's own
+    # `RecoveryError`, and neither is the other's parent (both subclass
+    # `ValueError` and stop there).
+    #
+    # MEASURED 2026-12-22 at blob 5a819cca, through the real functions:
+    #
+    #   bit_width   seal() raises        open_payload() raises
+    #   0           RangePolicyError     RecoveryError
+    #   65          RangePolicyError     RecoveryError
+    #   -3          RangePolicyError     RecoveryError
+    #
+    # and `isinstance(RangePolicyError, RecoveryError)` is **False**, so this
+    # is not a cosmetic difference: a caller that writes the natural
+    #
+    #     try: payload = recovery.seal(pub, amount, note_id, bit_width=k)
+    #     except recovery.RecoveryError: ...   # the module's documented class
+    #
+    # does NOT catch a bad width on the sealing side, while the same handler
+    # on the opening side does. Measured directly: `k=0` and `k=65` escape as
+    # `RangePolicyError`.
+    #
+    # This class of defect is the one this repository already records as
+    # "two layers, one question, two answers" (`relations.decompose_unsigned`
+    # against the policy layer, closed for the width ceiling). Here it is one
+    # module against itself, so the intercept happens before the call rather
+    # than by wrapping it: a function's own precondition should not be
+    # delegated to a callee that answers in someone else's error vocabulary.
+    #
+    # `amount_fits` is still the one place the VALUE is judged, and it still
+    # returns False rather than raising for an unfitting amount, so the
+    # `raise RecoveryError("amount must satisfy ...")` below is unchanged and
+    # the boundary it states stays exactly where it was.
+    if not MIN_BIT_WIDTH <= bit_width <= MAX_BIT_WIDTH:
+        raise RecoveryError(f"bit width must be within 1..{MAX_BIT_WIDTH}")
     if not amount_fits(amount, bit_width):
         raise RecoveryError(
             f"amount must satisfy 0 <= amount < 2^{bit_width}")
