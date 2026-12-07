@@ -247,7 +247,47 @@
   it decoded on both trees and discriminated nothing. Both are now
   mutants in the list that must be caught.
 
-- [ ] Measure proof size, proving time, verification time, RAM, and bandwidth.
+- [x] Measure proof size, proving time, verification time, RAM, and bandwidth. All
+  five figures are now published by `tools/bench_protocol1.py`, each with its
+  SEMANTICS stated, because four of the five names are ambiguous and a figure
+  whose meaning is unstated is not a measurement. MEASURED 2026-12-03, repeats=3,
+  vectors=2, bit_width=4, on this machine:
+  `toy-ntt-32` proof 1,306 B / wire 39,725 B (statement 15 + public keys 32,836
+  + commitments 5,568 + proof 1,306) / prove 0.155 s / verify 0.053 s / peak
+  working set 27,987,968 B (+3,342,336 B across the candidate's repeats);
+  `toy-ntt-64` proof 2,854 B / wire 227,195 B (statement 15 + public keys
+  196,678 + commitments 27,648 + proof 2,854) / prove 0.188 s / verify 0.170 s /
+  peak 36,802,560 B (+8,814,592 B). Proof size is 3.3% of the message at
+  n=32 and 1.3% at n=64: on THIS profile the public keys are 83% and 87% of
+  what an exchange moves, so a "bandwidth" figure that quoted the proof alone
+  would understate the exchange by 30x and 80x.
+  **What "bandwidth" means here, and what it does not.** It is the SIZE OF THE
+  MESSAGE an exchange moves, computed from the shipping encoders
+  (`HMCKey.encode`, `RingElement.encode`, `encode_response_tuple`) and
+  published as `wire_bytes` + `wire_bytes_by_part`. It is NOT a rate: nothing
+  in this tree measures memory bandwidth or network throughput, and a
+  fabricated GB/s would be worse than the silence it replaced. The encoder is
+  ALIAS-AWARE because `run_one` sets `key_f = key_e` and `key_g = base_key`, so
+  a naive four-key sum reports 2x the public-key bytes a verifier actually
+  receives (measured: 32,836 B counted once vs 65,672 B counted per-argument).
+  **What "RAM" means here, and what it does not.** It is the high-water mark of
+  the whole PROCESS via `GetProcessMemoryInfo`, published as
+  `ram_peak_working_set_bytes` AND as the delta across one candidate's repeats.
+  It is NOT the allocation of one proof, and the two are published apart
+  because a peak never decreases: a delta of 0 means "no NEW memory", never
+  "no memory", so `ram_peak_already_reached` says which world a 0 lives in. A
+  bare 0 would be this lab's standing defect one figure over. On a platform
+  without the call the reader returns `(None, reason)` and the JSON publishes
+  `ram_peak_delta_bytes: null` + `ram_unavailable_reason`, never a confident 0.
+  Residual, stated rather than implied: **no per-proof allocation isolation**
+  (the delta is per-candidate and monotone, so the n=64 figure is partly the
+  n=32 figure's peak), and no bandwidth RATE of any kind.
+  Pinned by `tests/test_bench_ram_and_wire_bytes.py` (11 tests: 6 guards, 2
+  controls, 3 non-vacuity arms) which drives the real `main()` and asserts the
+  figures against encodings it rebuilds from the fleet's own key generator,
+  so the aliasing arm is checked against real key bytes rather than a number
+  the test invented. Negative control imports `tools/bench_protocol1.py` at
+  the pinned sha `96399aa` and requires the guard predicates to go RED there.
 - [ ] Add constant-time and side-channel review for secret operations. **Secret COMPARISON reviewed and repaired; the rest is not.** This item is not one thing and ticking it would claim the whole of it, so it stays open with the covered slice named. Covered: `Keypair` (ML-DSA-65) and `RecoveryKeypair` (ML-KEM-768) are both `@dataclass(frozen=True)` holding a field `secret` and defining no `__eq__`, so Python synthesised a field-by-field comparison and `bytes.__eq__` returns at the FIRST differing byte -- a per-byte timing oracle over a 4,032- and a 2,400-byte secret. Measured here 2026-11-28 (min of 5 x 20,000): early-diff 0.083 us vs late-diff 0.119 us on the 2,400-byte secret (**1.43x**), 0.079 vs 0.135 on the 4,032-byte one (**1.71x**), and `hmac.compare_digest` at **1.00x** on the same input. Both keypairs now define `__eq__` via `compare_digest` and a `__hash__` over the PUBLIC key only, so hashing never walks key material. **Reachability stated, not implied: NOTHING in this tree compares two keypairs** (zero hits for `Keypair ==` and `== Keypair` over `pqct/`, `tests/`, `tools/`), so no live path leaked this; it is fixed because the property must hold before a caller exists, and the natural thing a future caller writes -- `if recovered == expected` -- is exactly the oracle. Pinned by `tests/test_constant_time_secret_comparison.py` (14 tests: 5 guards, 9 controls) with a **deterministic** discriminator rather than a timing assertion -- a `bytes` subclass logging the length of every buffer dispatched to Python-level `==` -- because a 1.43x timing assertion is flaky and a flaky test is a broken instrument. Its control arm proves the spy fires on plain equality and never inside `compare_digest`, so the guards cannot be vacuous. A fifth guard is an AST census: no dataclass may hold a field named `secret`/`sk`/`private`-family with a synthesised `__eq__`, so the next one cannot arrive silently; an earlier draft of that census included the bare name `key` and swept in `VerifierConfig.key` and `TransactionEnvelope.nonce`, **both public and on the wire**, which is an inventory of the wrong thing and was narrowed. NC in a detached worktree at `27814f0`, pre-fix state verified independently (0 `compare_digest`, 0 `import hmac`, 0 own `__eq__` in either file): **5 guards FAIL there, 9 controls pass on both trees.** NOT COVERED, and this is most of the item: the ML-KEM/ML-DSA implementations themselves are third-party (`pqcrypto`) and their constant-time properties are not measured here; the `int.from_bytes`/`to_bytes` amount paths in `recovery.py` branch on value length only -- MEASURED 2026-11-28 with `tools/measure_amount_timing.py` (min-of-7-trials x 20,000, 8-byte amount, 7 magnitudes 0..2^63-1): `int.from_bytes` is FLAT at **x1.033** spread across the whole range, indistinguishable from the `hmac.compare_digest` control's **x1.021** on this harness; `int.to_bytes` moves with magnitude at **x1.145** (0.0515 -> 0.0590 us, a 0.0075 us absolute delta), which is ~7x the control's absolute spread but still sub-10ns and monotone in population count rather than in value. Re-run the instrument rather than trusting this sentence. Pinned by `tests/test_amount_timing_instrument.py` (5 tests) which does NOT assert a timing bound -- a flaky timing assertion is a broken instrument -- but pins instead that the instrument reports FLAT on a flat subject, reports a large ratio on a subject doing ~50x the work (so the flat arm is not vacuous), measures every magnitude in every arm, and that this roadmap records the numbers rather than denying a measurement exists. Not claimed: what a remote observer sees, or any cache model; range-check predicates in `range_policy.py` are value-comparisons over PUBLIC amounts by design; and the lattice sampling paths under `protocol1_*.py`/`gaussian.py` are MEASURED 2026-11-28 with `tools/measure_sampling_leak.py`, by OPERATION COUNT rather than by timing so the figures are exact and reproducible: `gaussian.sample_truncated` performs exactly index+1 support iterations, making its iteration count ONE-TO-ONE with the returned value (**13 distinct counts over a 13-value support, x13.00** span), so a local observer recovers the sample with no cryptanalysis; `protocol1_sampling.FiniteDiscreteGaussian.sample` takes a bisect probe count that varies with the value's CDF position (**2 distinct counts of 13, x1.33**, bounded by a binary search), milder but still value-dependent; and `_uniform_bounded` behind `sample_box` draws more than once per value whenever a candidate is rejected (68 draws for 64 values at bound 3 and bound 1000), while the `_uniform_unit` control reads exactly 32 bytes once per call. Re-run the instrument rather than trusting this sentence. Pinned by `tests/test_sampling_leak_instrument.py` (8 tests: 5 guards, 3 controls) which asserts no timing bound -- a flaky timing assertion is a broken instrument -- but pins that the linear-scan count is distinct for every value, that the bisect spread is smaller than it, that the rejection arm really exercised a retry, and that this roadmap carries the numbers rather than denying one exists. Both samplers remain research reference code and neither is constant-time.
 
 ## P4 — Shadow ledger

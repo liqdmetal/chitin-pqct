@@ -37,6 +37,8 @@ class BenchResult:
     prove_seconds: float
     verify_seconds: float
     proof_bytes: int
+    wire_bytes: int | None = None
+    wire_bytes_by_part: dict | None = None
 
 
 def _fixture(candidate, vector_count: int, bit_width: int):
@@ -59,6 +61,103 @@ def _fixture(candidate, vector_count: int, bit_width: int):
         base_key.commit(row, opening) for row, opening in zip(bits, openings)
     )
     return params, base_key, key_e, key_g, bits, openings, commitments, randomness_width
+
+
+def _peak_working_set_bytes():
+    """This process's PEAK working-set size in bytes, or ``(None, why not)``.
+
+    Windows: ``GetProcessMemoryInfo``. Everywhere else that call does not
+    exist, and the figure is ABSENT rather than zero -- a proof does not cost
+    0 bytes of RAM because the platform has no counter for it. That
+    distinction is the whole reason this returns a reason alongside the
+    number instead of a bare int.
+
+    WHAT THIS MEASURES, precisely: the high-water mark of the whole PROCESS,
+    not the allocation of one proof. It never decreases, so a candidate that
+    reports the same peak as the one before it used no NEW memory -- which is
+    a different statement from "used no memory", and the caller publishes
+    ``ram_peak_already_reached`` precisely so the two cannot be confused.
+    """
+    if sys.platform != 'win32':
+        return None, (
+            'peak working set is read through GetProcessMemoryInfo, which this '
+            'platform (%s) does not provide' % sys.platform
+        )
+    try:
+        import ctypes
+        import ctypes.wintypes as wintypes
+
+        class _ProcessMemoryCounters(ctypes.Structure):
+            _fields_ = [
+                ('cb', wintypes.DWORD),
+                ('PageFaultCount', wintypes.DWORD),
+                ('PeakWorkingSetSize', ctypes.c_size_t),
+                ('WorkingSetSize', ctypes.c_size_t),
+                ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
+                ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+                ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                ('PagefileUsage', ctypes.c_size_t),
+                ('PeakPagefileUsage', ctypes.c_size_t),
+            ]
+
+        # argtypes/restype are not decoration: letting ctypes guess truncated
+        # the HANDLE and the call returned FALSE with a zeroed struct, which
+        # reads as "peak working set is 0 bytes" if the return code is ignored.
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi = ctypes.WinDLL('psapi', use_last_error=True)
+        psapi.GetProcessMemoryInfo.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(_ProcessMemoryCounters), wintypes.DWORD,
+        ]
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+
+        counters = _ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        ok = psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb,
+        )
+        if not ok:
+            return None, (
+                'GetProcessMemoryInfo failed (win32 error %d)'
+                % ctypes.get_last_error()
+            )
+        return int(counters.PeakWorkingSetSize), None
+    except Exception as exc:  # noqa: BLE001 - reported by every caller
+        return None, 'peak working set could not be read: %s' % (exc,)
+
+
+def _wire_bytes(statement, keys, commitments, proof):
+    """Bytes an exchange of this proof actually moves, part by part.
+
+    ALIAS-AWARE: ``run_one`` sets ``key_f = key_e``, so the SAME ``HMCKey``
+    object arrives twice. Counting it twice would publish a public-key figure
+    twice the size of what a verifier is actually sent, so identical objects
+    are counted once.
+
+    THIS IS THE WHOLE EXTENT OF "BANDWIDTH" IN THIS TOOL. It is the size of
+    the message, not a rate. Nothing in this tree measures memory bandwidth
+    or network throughput, and an invented GB/s figure would be worse than an
+    absent one -- so the roadmap says which of the two was meant.
+    """
+    parts = {
+        'statement_bytes': len(statement),
+        'public_key_bytes': 0,
+        'commitment_bytes': 0,
+        'proof_bytes': 0,
+    }
+    seen = set()
+    for key in keys:
+        if id(key) in seen:
+            continue
+        seen.add(id(key))
+        parts['public_key_bytes'] += len(key.encode())
+    parts['commitment_bytes'] = sum(
+        len(element.encode()) for row in commitments for element in row
+    )
+    parts['proof_bytes'] = len(encode_response_tuple(proof))
+    parts['total_bytes'] = sum(parts.values())
+    return parts
 
 
 def run_one(candidate, vector_count: int, bit_width: int, max_attempts: int) -> BenchResult:
@@ -89,7 +188,11 @@ def run_one(candidate, vector_count: int, bit_width: int, max_attempts: int) -> 
         )
     except SampledProtocol1Error:
         prove_seconds = time.perf_counter() - t0
-        return BenchResult(candidate.name, candidate.n, candidate.q, vector_count, bit_width, randomness_width, max_attempts, False, prove_seconds, 0.0, 0)
+        return BenchResult(
+            candidate.name, candidate.n, candidate.q, vector_count, bit_width,
+            randomness_width, max_attempts, False, prove_seconds, 0.0, 0,
+            wire_bytes=None, wire_bytes_by_part=None,
+        )
     prove_seconds = time.perf_counter() - t0
 
     t1 = time.perf_counter()
@@ -100,9 +203,13 @@ def run_one(candidate, vector_count: int, bit_width: int, max_attempts: int) -> 
     verify_seconds = time.perf_counter() - t1
 
     proof_bytes = len(encode_response_tuple(sampled.proof))
+    wire = _wire_bytes(
+        b"bench-statement", (base_key, key_e, key_f, key_g), commitments, sampled.proof,
+    )
     return BenchResult(
         candidate.name, candidate.n, candidate.q, vector_count, bit_width,
         randomness_width, sampled.attempts, ok, prove_seconds, verify_seconds, proof_bytes,
+        wire_bytes=wire['total_bytes'], wire_bytes_by_part=wire,
     )
 
 
@@ -163,6 +270,8 @@ def main() -> None:
         accepted_any = False
         attempts_last = None
         attempts_per_run = []
+        wire_by_part = None
+        ram_before = _peak_working_set_bytes()
         for _ in range(args.repeats):
             result = run_one(candidate, args.vectors, args.bit_width, args.max_attempts)
             attempts_per_run.append(result.attempts_used)
@@ -171,7 +280,9 @@ def main() -> None:
                 prove_times.append(result.prove_seconds)
                 verify_times.append(result.verify_seconds)
                 proof_bytes = result.proof_bytes
+                wire_by_part = result.wire_bytes_by_part
                 attempts_last = result.attempts_used
+        ram_after = _peak_working_set_bytes()
         entry = {
             "candidate": candidate.name,
             "n": candidate.n,
@@ -184,7 +295,26 @@ def main() -> None:
             "accepted_any_repeat": accepted_any,
             "attempts_last_accepted": attempts_last,
             "proof_bytes": proof_bytes,
+            "wire_bytes": None if wire_by_part is None else wire_by_part['total_bytes'],
+            "wire_bytes_by_part": wire_by_part,
         }
+        # RAM: the delta is growth of the PROCESS high-water mark across this
+        # candidate's repeats. It is 0 in two very different worlds -- nothing
+        # new was allocated, or an earlier candidate already set the mark -- so
+        # both numbers are published and the flag says which world this is. A
+        # bare 0 here would be the defect this file already carries a note
+        # about, one figure over.
+        if ram_after[0] is None or ram_before[0] is None:
+            entry['ram_peak_working_set_bytes'] = ram_after[0]
+            entry['ram_peak_delta_bytes'] = None
+            entry['ram_peak_already_reached'] = None
+            entry['ram_unavailable_reason'] = ram_after[1] or ram_before[1]
+        else:
+            delta = ram_after[0] - ram_before[0]
+            entry['ram_peak_working_set_bytes'] = ram_after[0]
+            entry['ram_peak_delta_bytes'] = delta
+            entry['ram_peak_already_reached'] = delta == 0
+            entry['ram_unavailable_reason'] = None
         if prove_times:
             entry["prove_seconds_median"] = statistics.median(prove_times)
             entry["prove_per_sec"] = 1.0 / statistics.median(prove_times) if statistics.median(prove_times) > 0 else None

@@ -91,6 +91,15 @@ def _run_main(module, argv):
     return json.loads(out.getvalue())
 
 
+#: The commit whose tools/bench_protocol1.py carries the DEFECT this file guards.
+#: PINNED TO A SHA, NEVER TO HEAD. Once the fix landed (96399aa) HEAD: IS the
+#: fix, so a HEAD-based loader imports the repaired module and every control
+#: asserts the defect's ABSENCE as though it were its presence. That is exactly
+#: what happened 2026-12-03: three controls in this file went red the moment the
+#: fix was committed, and the fault was the pin, not the guards.
+PRE_FIX_REF = '74c5c5e9f21a1b246433e51471cd3b231004b928'
+
+
 def _load_pre_fix():
     """Import tools/bench_protocol1.py as it exists at HEAD, under a new name.
 
@@ -101,7 +110,7 @@ def _load_pre_fix():
     """
     try:
         source = subprocess.run(
-            ['git', '-C', ROOT, 'show', 'HEAD:tools/bench_protocol1.py'],
+            ['git', '-C', ROOT, 'show', PRE_FIX_REF + ':tools/bench_protocol1.py'],
             capture_output=True, check=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
