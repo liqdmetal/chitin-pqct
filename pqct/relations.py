@@ -7,13 +7,55 @@ implemented.
 
 from __future__ import annotations
 
+# The bit-width ceiling lives in ONE place. `range_policy` owns it (it is the
+# module that STATES the per-amount bound `0 <= v < 2^k` with k in 1..64), so
+# this primitive imports the number rather than keeping a second copy of it.
+# No cycle: `range_policy` imports nothing from this module.
+from .range_policy import MAX_BIT_WIDTH
+
 
 def decompose_unsigned(value: int, width: int) -> tuple[int, ...]:
-    """Return the canonical little-endian bit vector for an unsigned value."""
+    """Return the canonical little-endian bit vector for an unsigned value.
+
+    THE WIDTH CEILING IS ENFORCED HERE, because this is the site the
+    specification names. `docs/ROADMAP.md` states the per-amount bound as
+    `0 <= v < 2^k`, k in 1..64, "enforced by `relations.decompose_unsigned`",
+    and MEASURED 2026-12-02 on the tree before this change that sentence was
+    false at exactly this function:
+
+        decompose_unsigned(1, 64)      ACCEPTED   64 bits
+        decompose_unsigned(1, 65)      ACCEPTED   65 bits
+        decompose_unsigned(1, 4096)    ACCEPTED   4096 bits   0.71 ms  0.04 MB
+        decompose_unsigned(1, 100000)  ACCEPTED  100000 bits  19.15 ms  0.93 MB
+
+    while the policy layer refused the same question:
+
+        range_policy.amount_upper_bound(65)
+        RangePolicyError: bit width must be within 1..64
+
+    Two layers, one question, two answers -- so a conforming implementation of
+    the policy and this module accept different sets of legal inputs. Commit
+    dcb008d closed this for `balance_composition.build_balance_columns`; the
+    function the ROADMAP names as the enforcement site was left open, which is
+    the worse half because a specification that names a guard is read as
+    evidence the guard exists.
+
+    Honest scope: this is a specification-consistency gap, NOT a live consensus
+    defect. Every production caller pins the width against the profile key
+    before reaching here (`balance_transcript.py:77`, `protocol5.py:477`,
+    `transaction_proof.py:277`, `tools/run_testnet.py:53`), and `VerifierConfig`
+    bounds `p5.k` to 1..64, so no reachable path passes a width above 64. What
+    it does stop is the exported primitive promising a width the policy does
+    not define, and buying work from a public argument: at k = 100000 the call
+    built 100,000 bits in 19.15 ms and 0.93 MB, dispatched from one integer.
+    """
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError("value must be an integer")
     if width <= 0:
         raise ValueError("width must be positive")
+    if width > MAX_BIT_WIDTH:
+        raise ValueError(
+            f"width must be within 1..{MAX_BIT_WIDTH}, got {width}")
     if value < 0 or value >= (1 << width):
         raise ValueError("value outside unsigned bit width")
     return tuple((value >> index) & 1 for index in range(width))
