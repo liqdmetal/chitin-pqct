@@ -84,12 +84,19 @@ def _current_line():
 
 
 def test_the_denial_list_is_read_in_full():
-    """THE GUARD. Four names in the item, four names out of the parser."""
+    """THE GUARD. Three names in the item, three names out of the parser.
+
+    WAS FOUR, and the count moving is not the guard weakening: `tx_envelope`
+    gained a campaign (`tools/mutate_tx_envelope.py`), so the item no longer
+    denies it. The arm still asserts the parser reads EVERY name the item
+    states, which is the property that was broken, and the list stays a
+    snapshot rather than a derived count so a parser that under-reads cannot
+    satisfy it by agreeing with itself.
+    """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["balance_transcript", "parameters", "tx_envelope",
-                     "wire_codec"], (
-        "the item names four un-campaigned modules and the parser read %r. A "
+    assert names == ["balance_transcript", "parameters", "wire_codec"], (
+        "the item names three un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check one module while claiming to check the list." % (names,))
 
@@ -97,14 +104,16 @@ def test_the_denial_list_is_read_in_full():
 def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     """The failure mode the defect hid, asserted directly.
 
-    `tx_envelope` is the SECOND of four names and was never captured by the
-    pre-fix parser. Simulate its campaign arriving and require the predicate the
-    arm uses to notice.
+    `tx_envelope` WAS the second of four names and the pre-fix parser could not
+    read it; it has since gained a campaign, so the arm now names `parameters`,
+    the middle of the remaining three, which is still not the final name the
+    pre-fix parser reads. Simulate a campaign arriving for it and require the
+    predicate the arm uses to notice.
     """
     line = _current_line()
     denied = C.denied_campaigns(line)
-    assert "tx_envelope" in denied, (
-        "tx_envelope is named in the item but the parser did not read it, so a "
+    assert "parameters" in denied, (
+        "parameters is named in the item but the parser did not read it, so a "
         "campaign appearing for it could not turn the arm red")
     # The arm's own predicate, evaluated the way the arm evaluates it.
     would_flag = [m for m in denied if C.has_campaign(m)]
@@ -185,8 +194,8 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
     current = pre.denied_campaigns(_current_line())
     assert current == ["parameters"], (
         "the pre-fix parser read %r from the current item; it was expected to read "
-        "only the final name, which is the defect this change fixes. If it reads "
-        "all four, this control is not measuring the pre-fix behaviour." % (current,))
+        "only one name, which is the defect this change fixes. If it read "
+        "all three, this control is not measuring the pre-fix behaviour." % (current,))
 
     pre_doc = pre.item_line(pre.read(pre.ROADMAP))
     on_pre = pre.denied_campaigns(pre_doc)
@@ -196,7 +205,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
         % (on_pre,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 4
+    assert len(C.denied_campaigns(_current_line())) == 3
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
