@@ -39,9 +39,18 @@ absent would overstate what was shown.
 
 A DIFFERENT DEFECT I LOOKED FOR AND DID NOT SHIP A GUARD FOR
 ------------------------------------------------------------
-``_gammainc_series``/``_gammaincc_cf`` cap at ``_ITMAX = 500`` and return
-whatever the last term was. That IS a real numerical limit -- measured, the budget
-is exhausted from df=20,000 on, and no return value carries a convergence flag.
+``_gammainc_series``/``_gammaincc_cf`` capped at ``_ITMAX = 500`` and returned
+whatever the last term was. That WAS a real numerical limit, and the boundary
+recorded here was WRONG: the series budget is exhausted from a=4339 (df=8678) on,
+not df=20,000 -- measured by counting iterations to convergence, 501 at a=4339 and
+7,094 at a=1e6. Two consequences this note did not draw: a p-value of 0.500
+(df=2e6, its own mean) was published as 0.808, and the two expansions disagreed by
+0.3087 across their seam at x=a+1. FIXED: the budget is now sized from measurement
+(100,000) and both loops raise ``GoodnessOfFitError`` rather than return a partial
+sum. The reachability argument below is unchanged and still true -- no caller in
+this tree reaches the boundary -- which is why this is pinned as a specification
+property, not as a live wrong answer. Guards:
+``tests/test_gamma_convergence_is_not_a_partial_sum.py``.
 It is UNREACHABLE from this tree: the real callers use ``min_expected=50`` with
 250-20,000 samples, so the usable-bin count caps at 400 and df at 199, and
 ``check_accepted_goodness_of_fit`` runs 250 samples (df <= 4). A guard for it

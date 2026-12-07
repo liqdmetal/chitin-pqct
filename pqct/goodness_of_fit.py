@@ -23,7 +23,11 @@ class GoodnessOfFitError(ValueError):
     """Invalid goodness-of-fit input."""
 
 
-_ITMAX = 500
+# Iteration budget for both incomplete-gamma expansions. Sized from measurement, not
+# taste: the series needs 501 iterations at a=4339 (df=8678) and 7,094 at a=1e6
+# (df=2e6); the continued fraction needs 1,850 at a=1e7. 500 silently truncated
+# every evaluation from df=8678 on, so the published p-value was a partial sum.
+_ITMAX = 100000
 _EPS = 1e-14
 _TINY = 1e-290
 
@@ -44,6 +48,15 @@ def _gammainc_series(a: float, x: float) -> float:
         total += term
         if abs(term) < abs(total) * _EPS:
             break
+    else:
+        # A partial sum is not a p-value. Before this, the loop fell out of its
+        # budget and returned whatever the last term happened to be: at df=2e6
+        # the chi-square mean (true p=0.500) was published as 0.808, a 62%
+        # error, with nothing anywhere saying the expansion had not converged.
+        raise GoodnessOfFitError(
+            "gamma series did not converge in %d iterations "
+            "(a=%r, x=%r): refusing to publish a partial sum"
+            % (_ITMAX, a, x))
     result = total * exp(log_prefactor)
     return min(1.0, max(0.0, result))
 
@@ -71,6 +84,14 @@ def _gammaincc_cf(a: float, x: float) -> float:
         h *= delta
         if abs(delta - 1.0) < _EPS:
             break
+    else:
+        # Same rule as the series: an unconverged fraction is a limit, not a
+        # result. Named separately because the two branches fail at different
+        # rates and a shared message would not say which one ran out.
+        raise GoodnessOfFitError(
+            "gamma continued fraction did not converge in %d iterations "
+            "(a=%r, x=%r): refusing to publish a partial result"
+            % (_ITMAX, a, x))
     result = exp(log_prefactor) * h
     return min(1.0, max(0.0, result))
 
