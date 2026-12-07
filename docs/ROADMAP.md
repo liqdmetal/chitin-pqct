@@ -73,7 +73,7 @@
   them and publishes `params.k` anyway. Measured: the production generator with
   default parameters emits a header stating `k=2` beside `ring_rows=8`, and no
   bound catches the mix-up because `MAX_RING_ROWS` and `MAX_BIT_WIDTH` are both
-  64. Fixing it changes serialized bytes and 54 construction sites, so it is
+  64. Fixing it changes serialized bytes and 64 construction sites, so it is
   recorded, not applied. The amount ceiling is now FIXED at 31 for the demo
   profile by `docs/AMOUNT_CEILING.md` (commit 49f733b), and that document's
   rule 3 -- "`params.k` is never the amount width" -- is ENFORCED rather than
@@ -83,7 +83,7 @@
   amount-bound call sites, **0** reading `params.k`. The residual that remains
   is the header itself: `params.k` is still 1 on the wire, so a third-party
   implementation reading the ring-parameter header alone still computes a
-  ceiling of 2. Clearing that needs the 54-site wire change `RING_PARAMETER_K.md`
+  ceiling of 2. Clearing that needs the 64-site wire change `RING_PARAMETER_K.md`
   deferred, not another rule.
 
 ## P2 — Proof system
@@ -105,7 +105,7 @@
   transaction is asset-blind (two assets over one ring and profile share every
   commitment domain) and epoch-free. Fixing asset needs an identifier in both
   the statement and the commitment domain, a wire and profile change across the
-  54 construction sites `docs/RING_PARAMETER_K.md` already records, so it is
+  64 construction sites `docs/RING_PARAMETER_K.md` already records, so it is
   recorded as open rather than landed unreviewed. NOT BOUND, structural: next
   state — `next_state_root` is computed by the node AFTER acceptance from the
   previous root and the accepted txids, so a sender cannot bind a value that

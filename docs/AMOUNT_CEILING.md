@@ -83,7 +83,7 @@ value an amount may carry, and for that question the answer is `p5.k` /
 ## What is NOT claimed or changed
 
 - **No wire change.** `params.k` is left at 1. Removing it or correcting it
-  changes serialized bytes and 54 `HMCKey(` construction sites, which is the
+  changes serialized bytes and 64 `HMCKey(` construction sites, which is the
   deliberate API decision `RING_PARAMETER_K.md` already deferred — and this repo
   sits at the `research/rust-vectors` boundary where a wire change re-pins
   vectors. Fixing the header is a separate, larger item.

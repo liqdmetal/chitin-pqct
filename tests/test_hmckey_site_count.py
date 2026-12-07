@@ -319,5 +319,150 @@ def test_control_the_ast_total_differs_from_the_naive_substring_count():
         "what it claims to parse" % naive)
 
 
+
+
+
+# --------------------------------------------------------------------------
+# the figure is cited in FIVE documents, and only one of them was pinned
+# --------------------------------------------------------------------------
+# MEASURED 2026-11-29, after `f7b2530` corrected `RING_PARAMETER_K.md`'s own
+# "54" to 64: the SAME stale figure survived in four other documents, as six
+# live citations --
+#
+#     AMOUNT_CEILING.md        "and 54 `HMCKey(` construction sites"
+#     ROADMAP.md        x3     "and 54 construction sites" / "the 54-site wire
+#                              change" / "across the 54 construction sites"
+#     SIX_FIELD_BINDING.md x2  "already has 54 construction" / "across 54
+#                              construction sites"
+#
+# `f7b2530` fixed the number in one place because it looked at one file. Every
+# one of those sentences DEFERS the same wire change on the strength of the same
+# integer, so a reader who checks any of the other four is told the change is
+# ten sites smaller than it is. That is this file's own defect class one level
+# up: a figure that IS pinned, beside five restatements that are not, so the
+# corpus disagrees with itself and only the pinned copy is right.
+#
+# The scanner below matches the SHAPE a site-count citation takes, in all three
+# phrasings actually used, and requires every one to equal the measured total.
+# It deliberately does not match a bare number, because the same documents quote
+# unrelated figures that must survive untouched: `2^48.54` (MSIS_HARDNESS.md, a
+# q-ary hardness bound) and `k=2` beside `ring_rows=8`. A regex that swept those
+# in would fail on every tree and teach nobody anything.
+
+CITED = re.compile(
+    r"(?P<n>\d+)"
+    r"(?:"
+    r"-site\b"
+    r"|\s+`HMCKey\(`\s+construction\s+sites?"
+    r"|\s+construction\s+sites?"
+    r")",
+    re.IGNORECASE)
+
+#: A sentence recording what the figure USED to be is history, not a live claim.
+HISTORY = re.compile(r"originally said|was a true count|superseded", re.IGNORECASE)
+
+
+def _doc_files(root=ROOT):
+    docs = os.path.join(root, "docs")
+    return sorted(os.path.join(docs, n) for n in os.listdir(docs)
+                  if n.endswith(".md"))
+
+
+def _citations_in_text(text):
+    """(line number, number, line) for every live site-count citation."""
+    found = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if HISTORY.search(line):
+            continue
+        for match in CITED.finditer(line):
+            found.append((lineno, int(match.group("n")), line.strip()))
+    return found
+
+
+def _all_citations(root=ROOT):
+    out = []
+    for path in _doc_files(root):
+        text = io.open(path, encoding="utf-8", newline="").read()
+        for lineno, number, line in _citations_in_text(text):
+            out.append((os.path.basename(path), lineno, number, line))
+    return out
+
+
+def test_the_scanner_read_the_documents_at_all():
+    """Pinned first: a scanner that matches nothing agrees with every corpus."""
+    cited = _all_citations()
+    assert len(cited) >= 6, (
+        "the citation scanner found only %d site-count sentence(s); six were "
+        "measured across four documents, so a smaller reading is a broken "
+        "instrument rather than a clean corpus: %r" % (len(cited), cited[:4]))
+    docs = {name for name, _lineno, _n, _line in cited}
+    assert len(docs) >= 4, (
+        "the figure is restated in four documents and the scanner read %d: %r"
+        % (len(docs), sorted(docs)))
+
+
+def test_every_document_cites_the_measured_figure():
+    """THE GUARD. Pre-fix, six citations say 54 against a tree that has 64."""
+    measured = census()["total"]
+    wrong = [(name, lineno, number, line)
+             for name, lineno, number, line in _all_citations()
+             if number != measured]
+    assert not wrong, (
+        "the tree constructs HMCKey at %d call sites and %d document "
+        "sentence(s) say otherwise. Every one of these defers the same wire "
+        "change, so each is a different size of the same decision: %r"
+        % (measured, len(wrong), wrong[:6]))
+
+
+def test_no_document_still_carries_the_superseded_figure_as_a_live_claim():
+    """54 may survive only where it is labelled as the old figure."""
+    live = [c for c in _all_citations() if c[2] == 54]
+    assert not live, (
+        "the superseded figure is still asserted as current in %r; it was a "
+        "true count of one unstated slice at 6f0bc05 and the tree has moved"
+        % (live[:4],))
+
+
+# --------------------------------------------------------------------------
+# controls: these pass on BOTH trees
+# --------------------------------------------------------------------------
+def test_control_the_scanner_leaves_an_unrelated_number_alone():
+    """2^48.54 is a hardness exponent; k=2 is a matrix order. Neither is a site."""
+    text = ("Eq.(2) RHS at delta=1.0045 = 2^48.54\n"
+            "the generator emits a header stating `k=2` beside `ring_rows=8`\n"
+            "the change touches 2 profiles\n")
+    assert _citations_in_text(text) == [], (
+        "the scanner swept in a number that does not size a construction-site "
+        "change, so it would fail on documents that are correct")
+
+
+def test_control_the_scanner_reads_all_three_phrasings():
+    """Missing a phrasing means those sentences go unchecked, silently."""
+    text = ("the 12-site wire change\n"
+            "and 12 `HMCKey(` construction sites\n"
+            "across the 12 construction sites it records\n")
+    found = _citations_in_text(text)
+    assert [n for _l, n, _line in found] == [12, 12, 12], (
+        "the scanner read %r; all three phrasings size the same change and a "
+        "phrase it does not know is a sentence nobody checks" % (found,))
+
+
+def test_control_a_wrong_number_is_reported_not_corrected():
+    """The scanner must not be hardcoded to the number it is checking."""
+    text = "the 7-site wire change\n"
+    found = _citations_in_text(text)
+    assert [n for _l, n, _line in found] == [7], (
+        "a citation of 7 was not read as 7, so the guard would compare against "
+        "a constant rather than against what the document says")
+
+
+def test_control_history_is_not_a_live_claim():
+    """The superseded figure must stay recorded, and stay out of the census."""
+    text = 'section originally said "54 `HMCKey(` sites" and 54 was a true\n'
+    assert _citations_in_text(text) == [], (
+        "a sentence recording the old figure was counted as a live claim, so "
+        "the corpus could never both keep its history and pass")
+    assert "54" in text, "the control's premise is wrong"
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

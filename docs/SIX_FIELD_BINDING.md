@@ -127,7 +127,7 @@ rule.
 This is a real gap for P2 and it is recorded as open, not argued away. It is not
 fixed here because a correct fix is a wire and profile change — an asset
 identifier must enter both the statement and the commitment domain — and
-`docs/RING_PARAMETER_K.md` records that this tree already has 54 construction
+`docs/RING_PARAMETER_K.md` records that this tree already has 64 construction
 sites for one profile field. Editing that surface unreviewed, as a research
 side-effect of a documentation run, is how a serialized-bytes change lands
 without the analysis it needs.
@@ -242,7 +242,7 @@ are signed but are not statement operands.
 
 | Item | Blocks | Why not done |
 |---|---|---|
-| Asset identifier in statement and commitment domain | §4 | Wire + profile change across 54 construction sites; needs its own analysis |
+| Asset identifier in statement and commitment domain | §4 | Wire + profile change across 64 construction sites; needs its own analysis |
 | Epoch, if the scheme adopts one | §5 | Depends on an unmade scheme decision (per-epoch amounts vs epoch-free notes) |
 | Account identifier, if the scheme adopts accounts | §3 | Depends on the same decision; `account_count` is not it |
 

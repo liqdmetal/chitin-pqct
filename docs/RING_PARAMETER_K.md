@@ -73,7 +73,7 @@ claims nothing about the matrices -- it checks the body LENGTH only.
 What is STILL open, unchanged: the bytes themselves. `encode()` continues to
 publish `params.k` beside `ring_rows`, so a reader that trusts `k` alone
 still computes the wrong shape, and the constructor check that would forbid
-the contradiction is still the 54-site wire change deferred below. The
+the contradiction is still the 64-site wire change deferred below. The
 decoder makes the contradiction OBSERVABLE, which is a different thing from
 making it impossible.
 
