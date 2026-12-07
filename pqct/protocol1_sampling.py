@@ -78,6 +78,98 @@ class FiniteDiscreteGaussian:
     tail: int
 
     def __post_init__(self) -> None:
+        """Refuse a profile this sampler cannot actually sample from.
+
+        THE GUARD WAS ONE ORDERING COMPARISON, SO A NON-FINITE SIGMA WALKED
+        THROUGH IT AND THE SAMPLER SILENTLY BECAME UNIFORM. This is the same
+        defect `pqct.gaussian.GaussianProfile` closed on 2026-12-05 at
+        `014c28e`, one module over, and it was left open here.
+
+        MEASURED 2026-12-06 on DESKTOP-V52NF2O at 41650593, driving the real
+        constructor and the real `sample` over 400 draws at tail 3:
+
+            sigma=3          weights distinct -> probs 0.1063 0.1403 0.1658
+                                                 0.1752 0.1658 0.1403 0.1063
+            sigma=Infinity   ONE distinct weight -> probs 0.1429 x 7, i.e.
+                             EXACTLY the uniform law over the support
+            sigma=1e30       same, uniformly 0.1429
+
+        and the reason is arithmetic rather than luck: `denominator` is
+        `2*inf*inf` = Infinity, so every exponent `-(x*x)/inf` is zero and
+        `.exp()` of zero is exactly 1. A `Decimal("Infinity")` sigma is
+        therefore the UNIFORM distribution while still answering to the name
+        D_sigma -- `sample` returns a well-formed int for every draw and
+        nothing raises.
+
+        IT IS NOT ONLY A SAMPLING LIE. `omitted_tail_bound` is a published
+        diagnostic and `float(self.sigma)` is computed there, so the same
+        profile reports `1.0` -- the claim that ALL the mass is outside the
+        support -- where sigma=3 reports 8.03e-06 and sigma=13 reports 0.4506.
+        A figure that looks like a measurement is produced from a parameter
+        that has stopped meaning anything.
+
+        FINITENESS IS CHECKED BEFORE THE ORDERING, and the order is load
+        bearing rather than stylistic: `Decimal("NaN") <= 0` RAISES
+        `InvalidOperation`, a decimal exception escaping from a constructor
+        that documents `SamplingError`, so testing the comparison first means
+        NaN never reaches a verdict. MEASURED 2026-12-06: constructing with
+        `sigma=Decimal("NaN")` raised `decimal.InvalidOperation` -- the one
+        path by which a caller who catches `SamplingError` gets an exception
+        of a type the module never promised. `is_finite()` answers without
+        raising (measured: False for NaN, sNaN and both infinities; True for
+        Decimal("3.0")), so it screens both before the comparison runs.
+
+        THE FOREIGN TYPES THAT ESCAPED AS TypeError, on both fields. A float
+        sigma, a str sigma and a float tail all passed the comparison and then
+        died frames later -- MEASURED `unsupported operand type(s) for *:
+        'decimal.Decimal' and 'float'` on sigma 2.5, `'<=' not supported
+        between instances of 'str' and 'int'` on sigma "3", and `'float'
+        object cannot be interpreted as an integer` on tail 3.0. The parameter
+        is what is wrong, so the parameter is what the message must name. An
+        `int` sigma stays accepted because it already worked (`Decimal * int`
+        is exact) rather than charging a working caller for a tidy signature.
+
+        A BOOLEAN TAIL WAS ACCEPTED AS 1. `True` is an `int`, so
+        `FiniteDiscreteGaussian(Decimal("3"), True)` built a profile over
+        (-1, 0, 1) -- a caller passing a flag where a tail belongs got a
+        three-point sampler instead of an error. `type(tail) is not int`
+        refuses it without refusing the real 1. A boolean SIGMA is refused by
+        the same rule the sibling uses: `True` is an `int`, so it would be
+        accepted as sigma=1 by the isinstance test below, which is a flag read
+        as a standard deviation.
+
+        THE ORDERING LINE IS UNCHANGED AND UNIQUE. `tools/mutate_protocol1_sampling.py`
+        splices the single sigma/tail ordering comparison for two of its
+        mutants and requires each target to occur EXACTLY ONCE in the source,
+        so the new checks are ordered around that line rather than folded into
+        it -- and this docstring deliberately does NOT quote the line, because
+        quoting it would make the target occur twice and turn both mutants into
+        NOT APPLICABLE.
+        """
+        sigma = self.sigma
+        # Type first: the comparisons below are the checks that would raise a
+        # bare TypeError on a foreign type, so nothing else can screen for it.
+        if type(sigma) is bool or not isinstance(sigma, (int, Decimal)):
+            raise SamplingError(
+                f"sigma must be a Decimal or int, got {type(sigma).__name__}; "
+                f"a float or str reaches the weight arithmetic and raises "
+                f"TypeError there")
+        # Finiteness BEFORE the ordering: a NaN comparison raises
+        # InvalidOperation instead of returning a verdict.
+        if isinstance(sigma, Decimal) and not sigma.is_finite():
+            if sigma.is_nan():
+                raise SamplingError(
+                    "sigma is NaN; a NaN sigma has no width at all, and "
+                    "comparing it against 0 raises InvalidOperation rather "
+                    "than refusing")
+            raise SamplingError(
+                "sigma is infinite; an infinite sigma collapses every weight "
+                "to 1, so the sampler returns the UNIFORM distribution over "
+                "the support while still being named D_sigma")
+        if type(self.tail) is not int:
+            raise SamplingError(
+                f"tail must be an int, got {type(self.tail).__name__}; a "
+                f"boolean tail is a flag read as a truncation radius")
         if self.sigma <= 0 or self.tail < 0:
             raise SamplingError("sigma must be positive and tail nonnegative")
         denominator = Decimal(2) * self.sigma * self.sigma
