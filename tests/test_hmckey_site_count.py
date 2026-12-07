@@ -1,0 +1,323 @@
+"""The "54 `HMCKey(` sites" figure was a count nobody could re-check.
+
+`docs/RING_PARAMETER_K.md` defers a wire change because it would touch the
+`HMCKey` constructor at every call site. The count it gave was **54**, and it
+was the sole support for "a deliberate API decision rather than a cleanup" --
+the number that says how big the decision is. Nothing executed it.
+
+MEASURED 2026-11-29 by AST census over every `.py` file in the tree (200 files,
+0 parse failures):
+
+    HMCKey( call sites   64      52 in tests/, 8 in tools/, 4 in pqct/
+    distinct files       31
+    HMCKey class defs     1      pqct/hmc.py:81  (excluded, it is the class)
+
+and at `6f0bc05`, the commit that first wrote the sentence:
+
+    total 62       tests/ 50   tools/ 8   pqct/ 4      tests/+pqct/ = 54
+
+So 54 was never a fabricated number. It was a TRUE count of the `tests/` +
+`pqct/` slice at the moment it was written -- and it was unusable anyway,
+because the sentence it sits in says the change touches "the fixtures", which
+is `tests/` alone (50 then, 52 now), and it named no slice at all. A reader
+checking 54 against the fixtures would have found 50; against the whole tree,
+62. A number that agrees with one unstated slice and disagrees with every
+stated one is not a measurement a second implementation can act on.
+
+WHY THIS IS THE REPO'S OWN DEFECT CLASS
+---------------------------------------
+"Written down precisely enough that two independent implementations would
+agree" is this lane's bar for done, and a bare integer with no denominator
+fails it: it cannot be re-derived, so it cannot be checked, so it drifts in
+silence. The pinned number had already drifted upward by two before anyone
+looked. This file makes the count executable and the slice explicit.
+
+WHY THE CENSUS IS AN AST AND NOT A GREP
+---------------------------------------
+The obvious `grep -c 'HMCKey('` measures the wrong thing twice over: it counts
+the `class HMCKey:` line and any mention inside a comment or a string, and it
+counts a hypothetical `notHMCKey(` because the substring is present. The
+control arms below build exactly those sources and require the census to
+disagree with the substring count on them, so a future "simplification" to
+grep fails a test instead of quietly reporting a different number under the
+same name.
+
+WHAT IS PINNED
+--------------
+  - The measured counts, with the tree size and the parse-failure count
+    asserted FIRST, so a walker that silently stopped finding files cannot
+    report a smaller tree as a smaller count.
+  - The document's live figure, parsed out of prose, must equal the measured
+    total -- and the per-directory breakdown must be stated, because that is
+    what makes the whole an auditable slice rather than a bare integer.
+  - The superseded 54 must still be present and labelled as history. Deleting
+    it would lose the only record of why the number looked right.
+
+CONTROLS pass on both trees; the guards fail on the pre-fix document by value
+(measured 64 against a stated 54), which is the negative control.
+"""
+
+import ast
+import io
+import os
+import re
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOC = os.path.join(ROOT, "docs", "RING_PARAMETER_K.md")
+
+SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "venv",
+             "target", "node_modules", ".mypy_cache", ".ruff_cache"}
+
+
+# --------------------------------------------------------------------------
+# the census
+# --------------------------------------------------------------------------
+def _python_files(root):
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in sorted(filenames):
+            if name.endswith(".py"):
+                found.append(os.path.join(dirpath, name))
+    return found
+
+
+def _calls_in_source(source):
+    """HMCKey(...) call sites in one source string. Raises SyntaxError upward."""
+    tree = ast.parse(source)
+    sites = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name):
+            name = func.id
+        elif isinstance(func, ast.Attribute):
+            name = func.attr
+        else:
+            name = None
+        if name == "HMCKey":
+            sites += 1
+    return sites
+
+
+def census(root=ROOT):
+    """Every HMCKey(...) call site in the tree, with the reading's own facts.
+
+    ``files_scanned`` and ``parse_failures`` are returned so a caller can pin
+    them: a census that walked nothing reports zero sites and looks calm.
+    """
+    files = _python_files(root)
+    by_dir = {}
+    files_with_sites = set()
+    total = 0
+    parse_failures = []
+    for path in files:
+        rel = os.path.relpath(path, root).replace("\\", "/")
+        try:
+            source = io.open(path, encoding="utf-8", newline="").read()
+            sites = _calls_in_source(source)
+        except (SyntaxError, UnicodeDecodeError) as exc:
+            parse_failures.append((rel, "%s: %s" % (type(exc).__name__, exc)))
+            continue
+        if sites:
+            total += sites
+            top = rel.split("/")[0] if "/" in rel else "."
+            by_dir[top] = by_dir.get(top, 0) + sites
+            files_with_sites.add(rel)
+    return {
+        "files_scanned": len(files),
+        "parse_failures": parse_failures,
+        "total": total,
+        "by_dir": by_dir,
+        "files_with_sites": sorted(files_with_sites),
+    }
+
+
+def _substring_count(root=ROOT):
+    """The naive measurement the AST census must not silently equal."""
+    hits = 0
+    for path in _python_files(root):
+        try:
+            text = io.open(path, encoding="utf-8", newline="").read()
+        except UnicodeDecodeError:
+            continue
+        hits += text.count("HMCKey(")
+    return hits
+
+
+def _doc_text():
+    return io.open(DOC, encoding="utf-8", newline="").read()
+
+
+# --------------------------------------------------------------------------
+# guards: the measurement, and the reading that supports it
+# --------------------------------------------------------------------------
+def test_the_census_read_the_whole_tree():
+    """A walker that stopped early reports a smaller tree as a smaller total.
+
+    Pinned first, deliberately: every count below is meaningless if this fails.
+    """
+    result = census()
+    assert result["files_scanned"] >= 150, (
+        "the census walked only %d .py file(s); the tree held 200 when the "
+        "figure was measured, so a smaller walk cannot be compared against it"
+        % result["files_scanned"])
+    assert not result["parse_failures"], (
+        "the census could not parse %d file(s), so its total is a lower bound "
+        "presented as a count: %r"
+        % (len(result["parse_failures"]), result["parse_failures"][:5]))
+    assert result["total"] > 0, (
+        "the census found zero HMCKey call sites in a tree that constructs "
+        "them; that is a broken instrument, not an empty tree")
+
+
+def test_the_call_site_total_matches_the_measured_figure():
+    """THE GUARD. Pre-fix this compares 64 against a stated 54."""
+    result = census()
+    assert result["total"] == 64, (
+        "the tree now constructs HMCKey at %d call sites, and this figure is "
+        "what says how large the deferred wire change is. Raise the number in "
+        "the test AND in docs/RING_PARAMETER_K.md together, with the date, or "
+        "the document is describing a different tree: by_dir=%r"
+        % (result["total"], result["by_dir"]))
+
+
+def test_the_per_directory_breakdown_matches():
+    """A total with no denominator is the defect this file exists to fix."""
+    result = census()
+    assert result["by_dir"] == {"tests": 52, "tools": 8, "pqct": 4}, (
+        "the slice breakdown moved; the deferred wire change is sized by "
+        "where these sites live, not only by how many there are: %r"
+        % (result["by_dir"],))
+
+
+def test_the_distinct_file_count_matches():
+    result = census()
+    assert len(result["files_with_sites"]) == 31, (
+        "HMCKey is constructed in %d distinct file(s) (measured 31); the "
+        "re-pinning cost of a wire change is per-file as well as per-site"
+        % (len(result["files_with_sites"]),))
+
+
+def test_the_document_states_the_measured_total():
+    """The live number in prose must equal the live number in the tree."""
+    text = _doc_text()
+    measured = census()["total"]
+    stated = [int(n) for n in re.findall(
+        r"\*\*(\d+)\*\*[^\n]*?call sites|\*\*(\d+)\s*call sites",
+        text) if n] if False else None
+    stated = [int(m) for m in re.findall(r"\*\*(\d+)\s+call sites\*\*", text)]
+    assert stated, (
+        "docs/RING_PARAMETER_K.md no longer states the call-site total in the "
+        "form '**N** call sites', so the figure cannot be checked against the "
+        "tree at all")
+    assert stated == [measured], (
+        "the document states %r call site(s) and the tree constructs HMCKey "
+        "at %d; one of them is describing a different tree"
+        % (stated, measured))
+
+
+def test_the_document_states_the_slice() -> None:
+    """The breakdown is what turns the total into something re-derivable."""
+    text = _doc_text()
+    result = census()
+    for top, count in result["by_dir"].items():
+        assert re.search(r"%d\s+in\s+`%s/`" % (count, top), text), (
+            "the document does not state that %s/ contributes %d call site(s), "
+            "so a second implementation cannot reproduce the total from it"
+            % (top, count))
+
+
+def test_the_document_names_the_distinct_file_count():
+    text = _doc_text()
+    assert re.search(r"31\s*\ndistinct files|31 distinct files", text), (
+        "the document no longer states the number of distinct files holding "
+        "an HMCKey construction")
+
+
+def test_the_superseded_figure_is_kept_and_labelled():
+    """Deleting the wrong number would erase why it looked right."""
+    text = _doc_text()
+    assert "54" in text, (
+        "the corrected document dropped the original figure entirely; 54 was "
+        "a true count of one unstated slice and that is the whole lesson")
+    assert re.search(r"originally said[^.]{0,80}54|54[^.]{0,160}6f0bc05",
+                     text), (
+        "the document mentions 54 without recording that it was the old "
+        "figure or which commit wrote it, so a reader cannot tell history "
+        "from a live claim")
+
+
+# --------------------------------------------------------------------------
+# controls: these must pass on BOTH trees
+# --------------------------------------------------------------------------
+def test_control_the_census_ignores_a_mention_in_a_comment_or_string():
+    """The naive measurement counts these; the census must not."""
+    source = (
+        "x = 1  # HMCKey( in a comment is not a construction\n"
+        "s = 'HMCKey( inside a string is not a construction'\n"
+        "y = 2\n"
+    )
+    assert _calls_in_source(source) == 0, (
+        "a mention inside a comment and a string were counted as call sites")
+    assert source.count("HMCKey(") == 2, (
+        "the control's own premise is wrong: the source should contain two "
+        "substring hits, or the arm proves nothing")
+
+
+def test_control_the_census_ignores_a_longer_identifier():
+    """`notHMCKey(` contains the substring and constructs nothing."""
+    source = "notHMCKey(1)\nMyHMCKey(2)\nHMCKeyFactory(3)\n"
+    assert _calls_in_source(source) == 0, (
+        "a longer identifier containing 'HMCKey' was counted as a "
+        "construction; this is the substring trap the census exists to avoid")
+    assert source.count("HMCKey(") == 2, (
+        "the control's premise is wrong: `notHMCKey(` and `MyHMCKey(` each "
+        "carry one substring hit while `HMCKeyFactory(` carries none, so the "
+        "naive count must read 2")
+
+
+def test_control_a_qualified_call_is_counted():
+    """`hmc.HMCKey(...)` is a construction and must count."""
+    source = "import pqct.hmc as hmc\nk = hmc.HMCKey(params, rows, msgs)\n"
+    assert _calls_in_source(source) == 1, (
+        "an attribute-form construction was not counted, so any module that "
+        "qualified its import would vanish from the census")
+
+
+def test_control_the_class_definition_file_contributes_no_call_site():
+    """`pqct/hmc.py` defines the class and, measured, constructs it nowhere.
+
+    My first draft asserted the opposite -- that the defining file would
+    appear in the call-site set -- which was a fixture guess rather than a
+    measurement. It is absent: `class HMCKey:` on line 81 is the only
+    occurrence of the name in that file.
+    """
+    hits = [rel for rel in census()["files_with_sites"]
+            if rel.endswith("pqct/hmc.py")]
+    assert hits == [], (
+        "pqct/hmc.py appeared in the call-site set; it defines the class and "
+        "measured 2026-11-29 constructs none: %r" % (hits,))
+    text = io.open(os.path.join(ROOT, "pqct", "hmc.py"),
+                   encoding="utf-8", newline="").read()
+    assert "class HMCKey" in text and text.count("HMCKey(") == 0, (
+        "this arm's premise moved: pqct/hmc.py now contains an HMCKey( text, "
+        "so its absence from the set has a different cause")
+
+
+def test_control_the_ast_total_differs_from_the_naive_substring_count():
+    """If these ever coincide, the census may have degenerated into a grep."""
+    ast_total = census()["total"]
+    naive = _substring_count()
+    assert naive != ast_total, (
+        "the AST census and a raw substring count both read %d; the whole "
+        "reason for an AST is that these differ (line 81's `class HMCKey:` "
+        "alone is one), so this arm failing means the census is not parsing "
+        "what it claims to parse" % naive)
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))
