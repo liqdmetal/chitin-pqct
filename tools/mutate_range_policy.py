@@ -309,7 +309,30 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
     root = repo_root()
     target_path = root / target
     if not target_path.exists():
-        return {"status": "target_absent", "target": target, "results": []}
+        # THE ABSENT TARGET IS ANSWERED IN THE SAME SHAPE AS A RUN, because the
+        # caller reads the shape and not the status. MEASURED 2026-12-07 at blob
+        # d094a7e7 on DESKTOP-V52NF2O, driving the CLI as a CI job would:
+        #
+        #     --target pqct/no_such_module.py          KeyError: 'slice'
+        #     --target pqct/no_such_module.py --json   KeyError: 'control_passed'
+        #
+        # both rc 1 WITH NO REPORT: the three-key dict above omitted `slice`
+        # and `control_passed`, and `main()` prints the first and branches on
+        # the second, so a mis-typed target died in the report renderer after
+        # the campaign had already decided there was nothing to measure. A
+        # traceback is not a verdict, and rc 1 is the code this engine uses for
+        # "a mutant survived" -- so an invocation error arrived looking like a
+        # finding about the module.
+        #
+        # `control_passed` is False rather than absent for the reason the three
+        # sibling campaigns already encode: no control RAN, so nothing can be
+        # said to have passed it, and `main()`'s existing refusal then answers
+        # this case with a sentence and rc 2 instead of a traceback.
+        return {"status": "target_absent", "target": target, "results": [],
+                "mutants": 0, "applied": 0, "killed": 0, "survived": 0,
+                "not_applicable": 0, "not_measured": 0, "score": None,
+                "control_passed": False, "slice": [],
+                "control_note": "target absent"}
     pristine = target_path.read_text(encoding="utf-8")
     slice_files = tuple(slice_files) if slice_files else discover_slice(target)
 
@@ -403,6 +426,14 @@ def main(argv=None) -> int:
         print("  score %s (killed / applied)" %
               ("n/a" if score is None else f"{score:.3f}"))
 
+    if report["status"] == "target_absent":
+        # Named apart from a failed control because the remedies are opposite:
+        # fix the path you typed, versus fix a checkout that cannot run its own
+        # tests. Both exit 2 -- neither is a finding about a module.
+        print(f"  target {report['target']!r} does not exist, so no mutant was "
+              f"applied and nothing was measured: check the --target path",
+              file=sys.stderr)
+        return 2
     if not report["control_passed"]:
         print("  the unmutated copy failed its own slice: the instrument is broken, "
               "so no mutant outcome is meaningful", file=sys.stderr)
