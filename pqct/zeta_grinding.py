@@ -228,6 +228,61 @@ class GrindingReport:
             return "divisors_negative"
         if type(self.minimum_peak_seen) is not int:
             return "peak_not_a_count"
+        # THE NOMINAL HALF OF THE PEAK AXIS HAD NO GUARD AT ALL, and it failed in
+        # TWO OPPOSITE DIRECTIONS AT ONCE. MEASURED 2026-12-19 on
+        # DESKTOP-V52NF2O by constructing `GrindingReport` directly and reading
+        # `bound_unavailable`, `verdict` and `summary()`:
+        #
+        #   nominal_peak        bound_unavailable        verdict
+        #   64 (shipped)        None                     the success sentence
+        #   64.0 (a float)      None                     success: "peak is always
+        #                                                  exactly 64.0"
+        #   Decimal("64")       None                     the same, as a Decimal
+        #   "64" (a string)     RAISES TypeError         RAISES TypeError
+        #   None                RAISES TypeError         RAISES TypeError
+        #   True (a bool)       peak_exceeds_nominal     CONTRADICTORY REPORT
+        #   -64                 peak_exceeds_nominal     CONTRADICTORY REPORT
+        #   -1                  peak_exceeds_nominal     CONTRADICTORY REPORT
+        #   peak 10, nominal -64  peak_exceeds_nominal   CONTRADICTORY REPORT
+        #
+        # THE FIRST FAILURE IS A RAISE OUTSIDE EVERY NAMED REFUSAL. The
+        # comparison below is `minimum_peak_seen > self.nominal_peak`, so a
+        # nominal_peak that is a string or None makes `bound_unavailable` itself
+        # raise `TypeError: '>' not supported between instances of 'int' and
+        # 'str'`. The whole point of this property is that a report which cannot
+        # produce a bound NAMES its cause rather than throwing past the caller's
+        # reach, and `summary()` dies with it, so a consumer that reads a report
+        # gets a traceback instead of the cause string every other malformed
+        # field already earns.
+        #
+        # THE SECOND IS A CAUSE THAT BLAMES THE WRONG FIELD. `True` and any
+        # negative nominal fall through to `minimum_peak_seen > nominal`, so the
+        # published cause is `peak_exceeds_nominal` -- "the two fields disagree,
+        # so neither the success sentence nor an advantage bound may be
+        # published" -- which is a claim about the MEASUREMENT. The measurement
+        # is fine in all three; the PARAMETER is not. A bool is not a peak (and
+        # `type(x) is not int` is the only test that excludes it, since
+        # `isinstance(True, int)` is True), and `effective_peak` returns
+        # `max(abs(c) ...)` and can never be negative, so a negative nominal
+        # makes every minimum a contradiction and must be named before the
+        # comparison or the sign error hides inside it -- the same ordering the
+        # weight axis above already states for `nominal_weight`.
+        #
+        # A float nominal is the quiet one: it publishes the success sentence
+        # with "peak is always exactly 64.0" in it, so a non-integer is
+        # delivered as the sampler's own peak on an all-clear. A peak is an
+        # integer by construction of the sampler, exactly as a weight is.
+        #
+        # NOT refused: `nominal_peak == 0`. MEASURED through the real
+        # constructor, `simulate_grinding(3, peak=0)` returns a report with
+        # nominal_peak 0 and no exception, so 0 is constructible here even
+        # though the default is 8; naming it impossible would be the
+        # manufacture this lane keeps refusing. Below-nominal is untouched for
+        # the same reason the weight axis leaves it to `WEAKENED`.
+        if type(self.nominal_peak) is not int:
+            return "nominal_peak_not_a_count"
+        if self.nominal_peak < 0:
+            return "nominal_peak_negative"
         if self.minimum_peak_seen > self.nominal_peak:
             return "peak_exceeds_nominal"
         # THE WEIGHT AXIS HAD NO BRANCH AT ALL, and it is the same contradiction
@@ -395,6 +450,24 @@ class GrindingReport:
                 f"{self.nominal_peak}, which the sampler cannot produce -- "
                 "the two fields disagree, so neither the success sentence nor "
                 "an advantage bound may be published over them"
+            )
+        if self.bound_unavailable == "nominal_peak_not_a_count":
+            return (
+                f"NOT A COUNT: nominal_peak is "
+                f"{self.nominal_peak!r} "
+                f"({type(self.nominal_peak).__name__}), not an integer -- "
+                "the nominal peak is the magnitude the sampler places every "
+                "nonzero coefficient at, so this report states no parameter "
+                "at all and no comparison against a measured peak is possible"
+            )
+        if self.bound_unavailable == "nominal_peak_negative":
+            return (
+                f"IMPOSSIBLE PARAMETER: nominal_peak is "
+                f"{self.nominal_peak}, which no challenge can have -- "
+                "`effective_peak` is the largest coefficient MAGNITUDE, so a "
+                "negative nominal makes every measured peak a contradiction "
+                "and neither the success sentence nor an advantage bound "
+                "follows"
             )
         if self.bound_unavailable == "nominal_weight_negative":
             return (
