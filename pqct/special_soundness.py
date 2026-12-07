@@ -316,6 +316,24 @@ def _mutate_third_response(fx: Fixture, proofs) -> tuple:
     )
 
 
+#: The adversaries this suite is REQUIRED to contain, by NAME. A count is not a
+#: set: five outcomes named anything at all satisfy ``len(outcomes) == 5`` while
+#: the arm that proves Step 2 or Step 3 sits missing. Each name here is
+#: load-bearing for exactly one step of the argument.
+REQUIRED_ADVERSARIES = (
+    "honest",
+    "non-affine third response",
+    "non-bit witness b=2 (affine, hand-built)",
+    "spliced transcript from other witness",
+    "repeated challenge",
+)
+
+#: The arm that is a CONTROL and not a claim: the honest triple must be
+#: ACCEPTED. Without that, an instrument which rejects everything scores every
+#: adversary ``special_soundness_holds`` -- a broken verifier reads as soundness.
+CONTROL_ADVERSARY = "honest"
+
+
 def adversary_suite() -> tuple:
     fx = toy_fixture()
     xs = three_challenges(fx)
@@ -354,7 +372,60 @@ def adversary_suite() -> tuple:
 
 
 def special_soundness_report() -> dict:
+    """The suite's verdict, keeping the states that make it UNMEASURED apart.
+
+    ``AdversaryOutcome.special_soundness_holds`` has three ways to be true: an
+    accepting triple yielded a witness or a collision, the verifier rejected
+    the triple, or the extractor refused it. The last two are only meaningful
+    if the CONTROL arm was accepted -- otherwise "the verifier rejected it" is
+    exactly what a broken verifier says about the honest triple, and the report
+    reads ``all_hold=True, counterexamples=[]`` for a suite that measured
+    nothing.
+
+    MEASURED here 2026-12-06 on the pre-fix tree, by driving this function with
+    the instrument stubbed over three reachable breakages:
+
+    * ``verifier_accepts = lambda *a, **k: False`` -> every adversary's
+      ``special_soundness_holds`` True, ``counterexamples`` empty, and
+      ``pqct.quantum_rewinding.check_h6_interactive_knowledge_soundness``
+      still returning H6 = True, so the QROM budget consumed a soundness
+      verdict from an instrument that had accepted nothing.
+    * ``extract_from_three_transcripts`` raising ``ThreeTranscriptError`` for
+      every input -> identical report: ``refused=True`` reads as a pass.
+    * an empty ``adversary_suite()`` -> ``all_hold = True``, because ``all()``
+      of nothing is True, while ``status`` still read "MACHINE-CHECKED ...
+      against 5 adversaries".
+
+    So the report carries a three-state verdict instead of a boolean:
+
+        sound            every required adversary is present, the control was
+                         accepted, and no adversary produced a counterexample
+        counterexample   the arm ran and found a break (a real finding)
+        unmeasured       the control was refused or a required adversary is
+                         absent, so the suite did not test what it claims
+    """
     outcomes = adversary_suite()
+    by_name = {o.name: o for o in outcomes}
+    missing = [name for name in REQUIRED_ADVERSARIES if name not in by_name]
+    control = by_name.get(CONTROL_ADVERSARY)
+    control_accepted = bool(control is not None and control.all_accepted)
+    # ``refused`` is a PASS for an adversary that is SUPPOSED to be refused, so
+    # an extractor that refuses everything would score every arm green. The
+    # control must therefore have been accepted AND extracted, or the suite ran
+    # no extraction at all and has no soundness reading to publish.
+    control_extracted = bool(
+        control is not None and control.extractor_ran and control.witness_valid
+    )
+    counterexamples = [
+        o.name for o in outcomes if not o.special_soundness_holds
+    ]
+    if not outcomes or missing or not control_accepted or not control_extracted:
+        verdict = "unmeasured"
+    elif counterexamples:
+        verdict = "counterexample"
+    else:
+        verdict = "sound"
+    names = ", ".join(o.name for o in outcomes) or "none"
     return {
         "claim": (
             "3-special-soundness (relaxed) of the 1-round protocol: any three "
@@ -366,6 +437,7 @@ def special_soundness_report() -> dict:
                 "name": o.name,
                 "verifier_accepted_all": o.all_accepted,
                 "refused": o.refused,
+                "extractor_ran": o.extractor_ran,
                 "witness_valid": o.witness_valid,
                 "collision_surfaced": o.collision_surfaced,
                 "special_soundness_holds": o.special_soundness_holds,
@@ -373,17 +445,31 @@ def special_soundness_report() -> dict:
             }
             for o in outcomes
         ],
-        "all_hold": all(o.special_soundness_holds for o in outcomes),
-        "counterexamples": [o.name for o in outcomes if not o.special_soundness_holds],
+        "required_adversaries": list(REQUIRED_ADVERSARIES),
+        "missing_adversaries": missing,
+        "control": {
+            "name": CONTROL_ADVERSARY,
+            "accepted": control_accepted,
+            "extracted": control_extracted,
+            "why": (
+                "the honest triple must be ACCEPTED and EXTRACTED to a witness; "
+                "a suite whose own control the verifier refused, or whose "
+                "extractor refused it, has measured nothing about soundness"
+            ),
+        },
+        "counterexamples": counterexamples,
+        "verdict": verdict,
+        "all_hold": verdict == "sound",
         "status": (
-            "MACHINE-CHECKED on toy parameters against 5 adversaries; the "
-            "Step 1-3 argument (relaxed opening -> binding -> binaryness) is "
-            "the proof sketch, with the collision case reducing to M-SIS via "
-            "hmc_binding_reduction. NOT a formal proof: adversaries are "
-            "enumerated, honest-key model, toy ring. Suitable as the "
-            "special-soundness input to DFM'20 Cor.13 at n=1 PENDING external "
-            "review of the argument."
-        ),
+            "MACHINE-CHECKED on toy parameters against %d named adversaries "
+            "(%s); the Step 1-3 argument (relaxed opening -> binding -> "
+            "binaryness) is the proof sketch, with the collision case reducing "
+            "to M-SIS via hmc_binding_reduction. NOT a formal proof: "
+            "adversaries are enumerated, honest-key model, toy ring. Suitable "
+            "as the special-soundness input to DFM'20 Cor.13 at n=1 PENDING "
+            "external review of the argument. The verdict is not a boolean: "
+            "'unmeasured' means the suite did not test what it claims."
+        ) % (len(outcomes), names),
     }
 
 
@@ -391,6 +477,8 @@ __all__ = [
     "AdversaryOutcome",
     "Fixture",
     "SpecialSoundnessError",
+    "CONTROL_ADVERSARY",
+    "REQUIRED_ADVERSARIES",
     "adversary_suite",
     "honest_transcripts",
     "run_adversary",
