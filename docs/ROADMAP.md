@@ -144,7 +144,39 @@
 
 ## P3 — Engineering
 
-- [ ] Add independent slow reference implementation.
+- [x] Add independent slow reference implementation. `pqct/independent_oracle.py`
+  already existed and was already wired to two paths (`negacyclic_mul` vs
+  `RingElement.mul`, `matrix_commit` vs `HMCKey.commit`), but a census found
+  the two functions that actually DEFINE the toy commitment `C = A*r + g*m` had
+  no second implementation checking them: `Matrix.mul_vector` had ZERO test
+  callers anywhere, and no test compared `ring_commitment.commit` to the oracle.
+  `tests/test_ring_commitment.py` exercises both but only against itself --
+  its homomorphism arm compares one `commit()` to another `commit()`, which
+  passes just as happily when `mul` is consistently wrong.
+  `tests/test_ring_commitment_reference.py` (11 tests) now differentials
+  `mul_vector`, `commit` and the homomorphism against the oracle, over FOUR
+  rings chosen for coefficient WIDTH rather than flavour (q=17 and q=257 give one
+  byte, q=12289 two), so a width-specific defect cannot hide. Arm 3 pins that
+  coverage itself: a suite where every ring happened to share a width would still
+  pass a differential. Control: the oracle must not import `ring_commitment`, or
+  every arm compares the module to itself.
+  NEGATIVE CONTROL is a MUTATION BATTERY, not a pre-fix tree: nothing was
+  repaired, so there is no pre-change tree to fail against. Four single-defect
+  mutants of `ring_commitment` are compiled in-process from the real source (the
+  file on disk is never touched) and each must be caught -- negacyclic wrap sign,
+  row/vector transpose (only observable at k>1), generator term dropped, scalar
+  product offset by one. Measured: pristine load passes all 32 checks, and all
+  four mutants are caught at the FIRST ring that can see them.
+  Two instrument errors of my own, both caught before they became claims: a grep
+  pattern `ring_commitment` matched "ring**commit**ment" in every import line
+  and reported 60+ files, and an AST census that looked only for
+  `from pqct.ring_commitment import ...` missed that the tests import `commit`
+  from the `pqct` PACKAGE, reporting zero coverage -- a false "no tests at
+  all" that would have justified a far larger rewrite than the gap needed.
+  Residual: `hash_transcript` and the `encode()` document formats have no
+  oracle arm, but both are pinned directly by byte vectors
+  (`tests/test_wire_vectors.py`, `tests/test_v2_document_vectors.py`), so a
+  second implementation would re-derive rather than strengthen them.
 - [ ] Add optimized implementation and differential tests.
 - [x] Add serialization test vectors. **Two families, both derived from the
   stated format rather than recorded from the encoder.** The WIRE formats were
