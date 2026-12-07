@@ -27,7 +27,33 @@
 - [ ] Select and specify the separate balance-recovery encryption layer.
 - [x] Define experiment matrix generation and candidate parameter report.
 - [x] Complete internal independent-eyes review; record blockers and launch boundary.
-- [ ] Define message, nonce, and address binding.
+- [x] Define message, nonce, and address binding. `docs/BINDING_SPEC.md` names
+  all three separately because they are in three different states. (1) MESSAGE:
+  specified and enforced — one ML-DSA-65 signature per consumed note over
+  `"CHITIN-TRANSACTION-AUTH-V2" || encode_transaction(tx, config,
+  unsigned=True)`, so every proof byte, every note, the profile and the whole
+  envelope are signed; signing the encoder's own output is what stops the signed
+  set and the transmitted set drifting apart. (2) NONCE: bound into the
+  statement (a proof or signature for nonce 7 does not verify under nonce 8) but
+  uniqueness is enforced by NOTHING — measured, two distinct valid transactions
+  carrying the same nonce are both accepted, the node's replay key is
+  `(chain_id, txid)` and its double-spend guard is the spent-note set;
+  `ReplayGuard.check_and_record()` has ZERO production callers, and its key
+  `(chain_id, nonce)` has no sender scope so as written one sender could consume
+  another's names. Open DECISION, not an edit: N1 drop the field (recommended, a
+  note-based model needs no sequence number), or N2 scope it to an account that
+  does not exist yet. (3) ADDRESS: absent from every wire path — a 20-byte
+  `SHAKE256` handle with zero production callers, notes carry the full 1,952-byte
+  public key, so ownership is bound to the key itself which is strictly stronger.
+  The rule is stated: a recipient is named only by full public key, the address
+  is display/lookup only, resolution happens in the wallet, and an address is
+  never accepted as proof of ownership. Pinned by `tests/test_binding_spec.py`
+  (19 tests) with controls proving the node still rejects an exact replay and
+  still rejects a signature over a different nonce, so the gap pin is not
+  confusable with a broken harness.
+- [ ] **Decide nonce shape: N1 (remove) or N2 (scope to an account).** See
+  `docs/BINDING_SPEC.md` §2. Until decided, nothing may describe the envelope
+  nonce as replay protection.
 - [x] Define overflow and balance-range policy. `pqct.range_policy` names all three
   bounds as predicates, not adjectives. (1) per-amount `0 <= v < 2^k`, k in 1..64,
   enforced by `relations.decompose_unsigned`. (2) conservation as the EXACT integer
