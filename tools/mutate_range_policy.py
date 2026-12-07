@@ -68,15 +68,58 @@ from pathlib import Path
 #: The module under campaign, relative to the repository root.
 TARGET = "pqct/range_policy.py"
 
-#: The focused slice. Only tests that exercise the range policy: a campaign is
-#: about whether THESE assertions object, and widening the slice to the whole
-#: suite would make every mutant "killed by something" and tell us nothing.
-SLICE = (
+#: A FALLBACK slice, used only when discovery finds nothing.
+#:
+#: THIS WAS THE DEFAULT AND THAT WAS A TRAP. Scoped to the four files named after
+#: the module, the campaign reported 5 of 10 killed; the slice the roadmap cites
+#: is the set of test files that actually IMPORT the module, where the score is 9
+#: of 10. Two mutants survive the module's own test file and are killed only by
+#: `tests/test_bound3_coverage_is_reported.py`, so a hardcoded narrow default made
+#: a re-run of this instrument disagree with the number written down -- and the
+#: repo's own rule is to re-run the instrument rather than trust the sentence. A
+#: reader would have concluded the fixes had regressed.
+FALLBACK_SLICE = (
     "tests/test_range_policy.py",
     "tests/test_overflow_rejection.py",
     "tests/test_amount_ceiling.py",
     "tests/test_amount_ceiling_rule3.py",
 )
+
+#: Extra files added to any discovered slice regardless of import: the survivors'
+#: pin names the module only inside strings, so an import scan alone would miss
+#: the very file that closes the holes this campaign found.
+ALWAYS_INCLUDE = ("tests/test_mutation_survivors_range_policy.py",)
+
+
+#: Kept as an alias so callers that imported the old name still resolve.
+SLICE = FALLBACK_SLICE
+
+
+def discover_slice(target: str = TARGET) -> tuple[str, ...]:
+    """Every test file that mentions the target module, plus the survivors' pin.
+
+    DISCOVERED RATHER THAN HARDCODED, for two reasons. A hardcoded list goes stale
+    the moment someone adds the test that kills a mutant -- which is exactly the
+    file this campaign's own findings produced. And the interesting question is
+    not "which file is named after the module" but "which assertions actually
+    read this code", which only a scan answers.
+    """
+    module = Path(target).stem
+    root = repo_root()
+    found = []
+    tests = root / "tests"
+    if tests.is_dir():
+        for path in sorted(tests.glob("test_*.py")):
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if module in text:
+                found.append(path.relative_to(root).as_posix())
+    for extra in ALWAYS_INCLUDE:
+        if extra not in found and (root / extra).exists():
+            found.append(extra)
+    return tuple(found) or FALLBACK_SLICE
 
 #: Directories that must not be copied into the scratch tree.
 SKIP = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", "node_modules"}
@@ -166,23 +209,26 @@ def _apply(source: str, old: str, new: str) -> str | None:
     return source.replace(old, new, 1)
 
 
-def _run_slice(tree: Path) -> tuple[bool, str]:
+def _run_slice(tree: Path, slice_files=None) -> tuple[bool, str]:
     """Run the focused slice inside `tree`. True means the tests PASSED."""
+    files = tuple(slice_files) if slice_files else FALLBACK_SLICE
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", *SLICE, "-q", "-p", "no:cacheprovider"],
+        [sys.executable, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"],
         cwd=str(tree), capture_output=True, text=True, timeout=600,
     )
     tail = (result.stdout or "") + (result.stderr or "")
     return result.returncode == 0, tail.strip().splitlines()[-1] if tail.strip() else ""
 
 
-def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False) -> dict:
+def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
+             slice_files=None) -> dict:
     """Apply each mutant in an isolated copy and record whether any test objected."""
     root = repo_root()
     target_path = root / target
     if not target_path.exists():
         return {"status": "target_absent", "target": target, "results": []}
     pristine = target_path.read_text(encoding="utf-8")
+    slice_files = tuple(slice_files) if slice_files else discover_slice(target)
 
     scratch = Path(tempfile.mkdtemp(prefix="pqct-mut-"))
     try:
@@ -192,7 +238,7 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False) -> di
         # A CONTROL, run before any mutant: the unmutated copy must PASS. Without
         # it, a copy that could not import at all would kill every mutant and the
         # campaign would report a perfect score for a broken instrument.
-        clean_passed, clean_note = _run_slice(scratch)
+        clean_passed, clean_note = _run_slice(scratch, slice_files)
 
         results = []
         for name, old, new, claim in mutants:
@@ -203,7 +249,7 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False) -> di
                 continue
             copy_path.write_text(mutated, encoding="utf-8", newline="\n")
             try:
-                passed, note = _run_slice(scratch)
+                passed, note = _run_slice(scratch, slice_files)
             finally:
                 copy_path.write_text(pristine, encoding="utf-8", newline="\n")
             results.append(structured(name, claim,
@@ -218,7 +264,7 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False) -> di
     return {
         "status": "ok" if clean_passed else "control_failed",
         "target": target,
-        "slice": list(SLICE),
+        "slice": list(slice_files),
         "control_passed": clean_passed,
         "control_note": clean_note,
         "mutants": len(results),
@@ -250,6 +296,8 @@ def main(argv=None) -> int:
         print(json.dumps(report, indent=2))
     else:
         print(f"mutation campaign: {report['target']}")
+        print(f"  slice ({len(report['slice'])} files): "
+              + ", ".join(Path(p).name for p in report["slice"]))
         print(f"  control (unmutated copy passes): {report['control_passed']}")
         for row in report["results"]:
             print(f"  {row['outcome']:<14} {row['mutant']:<24} {row['claim']}")
