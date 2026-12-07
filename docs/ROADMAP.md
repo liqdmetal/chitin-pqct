@@ -146,7 +146,28 @@
 
 - [ ] Add independent slow reference implementation.
 - [ ] Add optimized implementation and differential tests.
-- [ ] Add serialization test vectors.
+- [x] Add serialization test vectors. **Two families, both derived from the
+  stated format rather than recorded from the encoder.** The WIRE formats were
+  already pinned by `tests/test_wire_vectors.py`. The V2 DOCUMENT formats were
+  not, and they are the ones every transcript hashes: `RingElement.encode()`,
+  `Vector.encode()`, `Matrix.encode()` and `HMCKey.encode()`. Measured
+  2026-11-28: `PQCT-RING-V2` appeared once in `pqct/` and **zero** times in
+  `tests/`; `.encode()` on ring values has **32** production call sites feeding
+  Fiat-Shamir challenges, so a silent byte change rewrites every challenge in
+  the tree while every existing test still passes. `tests/test_v2_document_vectors.py`
+  (24 tests) derives each literal independently in `_derived_*`, which never
+  calls the encoder, and states the format beside the bytes. Byte width is
+  `(q.bit_length() + 7) // 8`: measured, `q=17` is one byte per coefficient and
+  `q=257` is two, so both rings are vectorised. Battery: four encoder mutants
+  (prefix, floor-divided width, little-endian, dropped params) are each caught,
+  with an identity arm that passes. **Residual, measured not repaired:** at
+  `k=1` an element document, a one-element vector document and a 1x1 matrix
+  document are the SAME bytes -- the document carries its parameters but no type
+  tag and no element count. Not a break today because neither module exposes a
+  decoder at all (census: `ring_commitment` and `hmc` have no
+  decode/from_bytes), which is itself pinned so the day one is added it cannot
+  arrive without stating its ambiguity rule. HMC's body also carries no inner
+  element headers, pinned so a writer cannot add them unnoticed.
 - [ ] Add fuzzing for every parser and verifier boundary.
 - [ ] Measure proof size, proving time, verification time, RAM, and bandwidth.
 - [ ] Add constant-time and side-channel review for secret operations.
