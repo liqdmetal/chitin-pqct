@@ -74,8 +74,21 @@ class Obligation:
 
 
 def challenge_space_size(weight: int, coefficient_bound: int, degree: int) -> int:
-    """|C_{w,p}| for the sparse challenge set: choose w of d positions, each
-    coefficient one of 2p nonzero values (+-1..+-p).
+    """|C_{w,p}| for the PAPER's sparse challenge set: choose w of d positions,
+    each coefficient one of 2p nonzero values (+-1..+-p).
+
+    WHICH POPULATION THIS COUNTS, because one number was standing for two sets.
+    MEASURED 2026-12-13 at a41a70f: this function returned 256.04 bits for the
+    paper profile (64, 56, 8) and was published beside a sampler in
+    ``pqct/challenge.py`` that can only emit 87.85 bits' worth of challenges.
+    The two are not the same set and are not interchangeable. THIS one is the
+    PAPER's: its magnitude axis allows every coefficient in +-1..+-p. The set
+    the shipped sampler actually reaches is
+    ``sampler_challenge_space_size``, 168.19 bits smaller on that profile.
+
+    A caller measuring THIS TREE'S CODE must not take this figure as the
+    denominator of what it drew. See ``challenge_space_gap_bits`` for the two
+    axes the difference splits into, so neither hides behind the other.
 
     This is the soundness denominator: a cheating prover who guesses the
     challenge wins, so 1/|C| is the floor on soundness error per repetition.
@@ -85,6 +98,51 @@ def challenge_space_size(weight: int, coefficient_bound: int, degree: int) -> in
     if weight > degree:
         raise FrameworkError("weight cannot exceed the ring degree")
     return math.comb(degree, weight) * (2 * coefficient_bound) ** weight
+
+
+def sampler_challenge_space_size(weight: int, coefficient_bound: int,
+                                 degree: int) -> int:
+    """|C| actually REACHABLE by ``pqct.challenge.sample_sparse_challenge``.
+
+    NOT interchangeable with ``challenge_space_size``. The shipped sampler
+    emits exactly ``weight`` nonzero coefficients, ALL of magnitude
+    ``coefficient_bound``, and always places one at index ``degree - 1``. So
+    its reachable set is ``comb(degree-1, weight-1) * 2**weight``: signed choice
+    only, magnitude fixed, top slot pinned.
+
+    BRUTE-FORCED rather than asserted, on a profile small enough to enumerate:
+    (d=4, w=2, p=2) over 500 seeds produced exactly 12 distinct
+    (positions, coefficients) pairs, equal to comb(3,1)*2**2 = 12, every one
+    carrying the top slot and every magnitude equal to p.
+
+    Paper profile (64, 56, 8): 279,071,473,828,069,920,202,555,392, log2 87.85,
+    against ``challenge_space_size``'s 1.19e77 / 256.04.
+    """
+    if min(weight, coefficient_bound, degree) <= 0:
+        raise FrameworkError("weight, bound and degree must be positive")
+    if weight > degree:
+        raise FrameworkError("weight cannot exceed the ring degree")
+    return math.comb(degree - 1, weight - 1) * 2 ** weight
+
+
+def challenge_space_gap_bits(weight: int, coefficient_bound: int,
+                             degree: int) -> float:
+    """log2(published set / reachable set), and the two axes it splits into.
+
+    Reported as a gap rather than a verdict, because which of the two sets a
+    proof should be argued over is a specification question, not an arithmetic
+    one. The split is exact:
+
+        position axis   d/w        the sampler pins index d-1
+        magnitude axis  p**w       the sampler fixes |c| = p, the paper allows
+ |c| <= p
+
+    Paper profile: d/w = 64/56 = 1.143x (0.19 bits) and 8**56 (168.00 bits),
+    which sums to the measured 168.19.
+    """
+    published = challenge_space_size(weight, coefficient_bound, degree)
+    reachable = sampler_challenge_space_size(weight, coefficient_bound, degree)
+    return math.log2(published) - math.log2(reachable)
 
 
 def soundness_error_bits(weight: int, coefficient_bound: int,
