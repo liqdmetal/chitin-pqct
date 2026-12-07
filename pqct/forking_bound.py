@@ -82,23 +82,31 @@ class ForkingError(ValueError):
     """Malformed input."""
 
 
+#: The two definitions of the challenge set this repository holds. Named here
+#: so a shape can say which one it counts, and so an unknown label is refused
+#: rather than silently reading as one of them.
+CHALLENGE_POPULATIONS = ("paper", "sampler")
+
+
 @dataclass(frozen=True)
 class TreeShape:
-    """(k_1, ..., k_mu) and the challenge-set sizes per round."""
+    """(k_1, ..., k_mu), the challenge-set sizes per round, and WHICH SET.
+
+    ``population`` IS A CORRECTNESS FIELD, NOT A COMMENT. This repository
+    defines the challenge set ``C_{w,p}`` three different ways (see
+    ``pqct/fiat_shamir_framework.challenge_space_size``), and on the paper
+    profile the two candidate sets are 168.19 bits apart. MEASURED 2026-12-13
+    at ``f1ec3fb``: this class carried ONLY the integer sizes, so a report built
+    over the paper set and a report built over the set the shipped sampler can
+    actually draw were indistinguishable to every consumer -- same fields, same
+    types, and 254.458 vs 86.266 bits of soundness. A number cannot name its own
+    denominator, so the denominator travels WITH the shape and cannot be lost by
+    a caller that only holds the shape.
+    """
 
     branching: tuple          # k_i per round
     challenge_sizes: tuple    # |C_i| per round
-
-    def __post_init__(self) -> None:
-        if len(self.branching) != len(self.challenge_sizes):
-            raise ForkingError("branching and challenge_sizes must align")
-        if not self.branching:
-            raise ForkingError("at least one round required")
-        for k, c in zip(self.branching, self.challenge_sizes):
-            if k < 2:
-                raise ForkingError("each round needs k_i >= 2 to extract")
-            if c < k:
-                raise ForkingError("challenge set smaller than branching")
+    population: str = "paper"  # which definition of C those sizes count
 
     @property
     def rounds(self) -> int:
@@ -110,6 +118,21 @@ class TreeShape:
         for k in self.branching:
             out *= k
         return out
+
+    def __post_init__(self) -> None:
+        if len(self.branching) != len(self.challenge_sizes):
+            raise ForkingError("branching and challenge_sizes must align")
+        if not self.branching:
+            raise ForkingError("at least one round required")
+        for k, c in zip(self.branching, self.challenge_sizes):
+            if k < 2:
+                raise ForkingError("each round needs k_i >= 2 to extract")
+            if c < k:
+                raise ForkingError("challenge set smaller than branching")
+        if self.population not in CHALLENGE_POPULATIONS:
+            raise ForkingError(
+                "population must be one of %r, not %r"
+                % (CHALLENGE_POPULATIONS, self.population))
 
 
 def interactive_knowledge_error(shape: TreeShape) -> float:
@@ -181,6 +204,12 @@ class ForkingReport:
                 "branching": self.shape.branching,
                 "rounds": self.shape.rounds,
                 "leaves": self.shape.leaves,
+                # THE DENOMINATOR, published beside every figure derived from
+                # it. Without this a reader cannot tell the 254.458-bit report
+                # from the 86.266-bit one, because both have the same shape.
+                "challenge_population": self.shape.population,
+                "log2_challenge_sizes": [round(math.log2(c), 3)
+                                         for c in self.shape.challenge_sizes],
             },
             "log2_queries": round(math.log2(self.queries), 1),
             "interactive_soundness_bits": round(self.soundness_bits, 1),
@@ -206,17 +235,57 @@ class ForkingReport:
                 "exists and extracts on honest transcripts; success on EVERY "
                 "accepting tree is the open obligation"
             ),
+            "population_note": POPULATION_NOTES.get(self.shape.population),
         }
 
 
-def chitin_tree() -> TreeShape:
-    """The implemented protocol: zeta (k=2) then x (k=3), same challenge set."""
-    size = challenge_space_size(56, 8, 64)      # paper (d,w,p)=(64,56,8)
-    return TreeShape(branching=(2, 3), challenge_sizes=(size, size))
+#: What each population label commits the reader to. Published with the report
+#: so the label cannot read as decoration.
+POPULATION_NOTES = {
+    "paper": (
+        "C_{w,p} per the paper: choose w of d positions, each coefficient "
+        "in +-1..+-p. This is the SOUNDNESS denominator the scheme is "
+        "argued over, and it is NOT the set the shipped sampler "
+        "(pqct/challenge.sample_sparse_challenge) can draw -- that set is "
+        "168.19 bits smaller on this profile. A figure measured from THIS "
+        "TREE'S CODE must use the 'sampler' population."
+    ),
+    "sampler": (
+        "|C| actually reachable by pqct/challenge.sample_sparse_challenge: "
+        "exactly w nonzero coefficients, every magnitude exactly p, one at "
+        "index degree-1. This bounds what an implemented prover can guess, "
+        "and it is a LOWER bound on the paper's set, not a replacement for "
+        "the soundness argument."
+    ),
+}
 
 
-def forking_report(queries: int = 2 ** 64) -> ForkingReport:
-    shape = chitin_tree()
+def chitin_tree(population: str = "paper") -> TreeShape:
+    """The implemented protocol: zeta (k=2) then x (k=3), same challenge set.
+
+    ``population`` selects WHICH definition of ``C`` the sizes count, because
+    this repository holds two and they are 168.19 bits apart on the paper
+    profile. Default ``"paper"`` preserves every pre-existing figure byte for
+    byte; ``"sampler"`` answers the different and stricter question of what
+    this tree's own sampler can draw.
+    """
+    from .fiat_shamir_framework import sampler_challenge_space_size
+
+    if population == "paper":
+        size = challenge_space_size(56, 8, 64)          # paper (d,w,p)=(64,56,8)
+    elif population == "sampler":
+        size = sampler_challenge_space_size(56, 8, 64)
+    else:
+        raise ForkingError(
+            "population must be one of %r, not %r"
+            % (CHALLENGE_POPULATIONS, population))
+    return TreeShape(branching=(2, 3), challenge_sizes=(size, size),
+                     population=population)
+
+
+def forking_report(queries: int = 2 ** 64,
+                   population: str = "paper") -> ForkingReport:
+    shape = chitin_tree(population)
     soundness = -interactive_knowledge_error(shape)
     classical = -fs_knowledge_error_classical(shape, queries)
     qrom = -fs_knowledge_error_qrom_conservative(shape, queries)
