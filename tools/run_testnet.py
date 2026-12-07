@@ -78,6 +78,37 @@ def transfer(node, source, source_opening, signer, recipient, nonce):
     return sign(tx, signer, config), output_opening
 
 
+def judge_rejection(accepted: bool, reason: str, expect: str) -> tuple[bool, str]:
+    """Whether a refusal is the DEFENSE ITS LABEL NAMES, not just a refusal.
+
+    WHY THIS IS A FUNCTION AND NOT `failures += int(accepted)`
+    ------------------------------------------------------
+    The harness used to count one thing: whether a hostile payload was
+    ACCEPTED. A refusal printed under a label therefore read as that label's
+    defense working, whatever actually stopped it. MEASURED 2026-12-03 by
+    driving the real node with the real attacks: the payload labelled
+    "wrong owner" truncated by one byte is refused with
+    `truncated encoding` -- a decoder tripwire, not the ownership check -- and
+    the old counter reported it as a clean refusal with
+    `attacks that succeeded: 0`.
+
+    That is an absence that means two things (this lane's standing defect
+    class): "the named guard fired" and "something else happened to fire
+    first" are indistinguishable from the verdict, so a security harness with
+    a regressed ownership check keeps printing 0 right up until the defect
+    reaches the wire by a path nothing else blocks.
+
+    The expected substring is the guard's own wording, so the coupling is to
+    the reason a reader sees rather than to a code path.
+    """
+    if accepted:
+        return False, 'ACCEPTED'
+    if expect not in reason:
+        return False, (f'REFUSED BY ANOTHER GUARD: expected {expect!r}, '
+                       f'got {reason!r}')
+    return True, 'rejected'
+
+
 def main():
     print("CHITIN V2: in-memory, valueless, unproven research cryptography")
     config = demo_config()
@@ -91,25 +122,41 @@ def main():
     payload = tx.encode(config)
     print(f"Complete public transaction: {len(payload)} bytes, prove/sign {time.perf_counter()-started:.3f}s")
     failures = 0
+    unbound = 0
 
-    def reject(label, hostile):
-        nonlocal failures
+    def reject(label, hostile, expect):
+        """Submit a hostile payload and require ITS OWN guard to be the one.
+
+        `expect` is the refusing guard's own wording. A refusal from a
+        different layer counts as a FAILURE here, because the label is a claim
+        about which defense holds and the old counter could not tell.
+        """
+        nonlocal failures, unbound
         accepted, reason = node.submit(hostile)
-        print(f"{label}: {'UNEXPECTED ACCEPTANCE' if accepted else 'rejected'} ({reason})")
-        failures += int(accepted)
+        ok, detail = judge_rejection(accepted, reason, expect)
+        if ok:
+            print(f"{label}: rejected ({reason})")
+        else:
+            print(f"{label}: {detail}")
+            unbound += int(not accepted)
+            failures += 1
 
-    reject("wrong owner", sign(tx, bob, config).encode(config))
+    reject("wrong owner", sign(tx, bob, config).encode(config),
+           "not authorized by its owner")
     unknown = replace(tx, spent_note_ids=(b"x" * 32,))
-    reject("fabricated input", sign(unknown, alice, config).encode(config))
+    reject("fabricated input", sign(unknown, alice, config).encode(config),
+           "does not exist")
     swapped = replace(tx, created_notes=(replace(tx.created_notes[0], commitment=initial.commitment),))
-    reject("signed unrelated output commitment", sign(swapped, alice, config).encode(config))
+    reject("signed unrelated output commitment", sign(swapped, alice, config).encode(config),
+           "not the commitment proved")
     binary = tx.proof.binary_proofs[0]
     response = binary.responses_g[0]
     one = RingElement.from_coeffs((1,) + (0,) * 7, config.key.params)
     binary = replace(binary, responses_g=((response[0].add(one),) + response[1:],))
     changed = replace(tx, proof=replace(tx.proof, binary_proofs=(binary,) + tx.proof.binary_proofs[1:]))
-    reject("signed corrupted proof", sign(changed, alice, config).encode(config))
-    reject("truncated encoding", payload[:-1])
+    reject("signed corrupted proof", sign(changed, alice, config).encode(config),
+           "proof rejected")
+    reject("truncated encoding", payload[:-1], "truncated encoding")
 
     before = dict(node.registry.unspent)
     valid, reason = node.validate(payload)
@@ -119,9 +166,9 @@ def main():
     assert accepted, reason
     assert node.registry.unspent == before and not node.guard.seen
     node.seal_block()
-    reject("verbatim replay", payload)
+    reject("verbatim replay", payload, "already accepted")
     double, _ = transfer(node, initial, initial_opening, alice, bob, 2)
-    reject("double spend under fresh nonce", double.encode(config))
+    reject("double spend under fresh nonce", double.encode(config), "already spent")
 
     # Recipient spends the actual output using its private opening. No shared
     # global nonce namespace: nonce 1 is valid again for a different spend.
@@ -132,6 +179,10 @@ def main():
     for name, value in node.summary().items():
         print(f"{name}: {value}")
     print(f"attacks that succeeded: {failures}; two authorized transitions committed.")
+    if unbound:
+        print(f"{unbound} attack(s) were refused, but NOT by the guard their "
+              f"label names -- a refusal from another layer is counted above "
+              f"as a failure, because it proves nothing about that guard.")
     print("Graph privacy, recipient encryption, security proofs and reviewed parameters remain open.")
     return int(failures != 0)
 
