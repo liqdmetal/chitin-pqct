@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import Iterable, Sequence
 
 from .ring_commitment import EncodingError, RingElement, ToyParameters
-from .encoding import ring_parameters, uint
+from .encoding import (MAX_MODULUS_BITS, MAX_RING_DEGREE,
+                        MAX_RING_ROWS, ring_parameters, uint)
 
 
 class HMCError(ValueError):
@@ -133,6 +134,105 @@ class HMCKey:
             for element in row
             for index in range(self.params.n)
         )
+
+
+HMC_HEADER_MAGIC = b"PQCT-HMC-V2"
+
+#: The six numbers encode() publishes, in order, after the magic. Two of them --
+#: ``k`` and ``ring_rows`` -- describe the same object and are not derived from
+#: each other; see decode_header.
+HMC_HEADER_FIELDS = ("n", "q", "k", "ring_rows", "randomness_width",
+                     "message_width")
+
+
+def decode_header(data):
+    """Read back the header encode() writes, and REPORT a self-contradiction.
+
+    ``encode`` publishes six numbers. Two describe the same object and nothing
+    in the shipped constructors makes them agree: a generator with
+    ``ring_rows=None`` defaults the row count to ``params.n``, so the production
+    key states ``k=2`` beside ``ring_rows=8``. This decoder does not silently
+    prefer one -- it returns both and sets ``consistent`` from their equality,
+    so a peer reading these bytes sees the disagreement instead of building the
+    wrong shape from whichever field it happened to trust.
+
+    Refuses rather than guesses, in the ways the rest of the codec does: a wrong
+    magic, a truncated header, a body whose length does not match the dimensions
+    the header states, trailing bytes, or a noncanonical modulus.
+
+    Reads the header and checks the body LENGTH only. It does not rebuild the
+    matrices and makes no claim that a consistent header describes a sound key.
+    """
+    if not isinstance(data, (bytes, bytearray)):
+        raise HMCError("decode_header expects bytes")
+    data = bytes(data)
+    if not data.startswith(HMC_HEADER_MAGIC):
+        raise HMCError("not an HMC header: bad magic")
+    pos = len(HMC_HEADER_MAGIC)
+
+    def take(count):
+        nonlocal pos
+        end = pos + count
+        if count < 0 or end > len(data):
+            raise HMCError("truncated HMC header")
+        chunk = data[pos:end]
+        pos = end
+        return chunk
+
+    def read_uint(width):
+        return int.from_bytes(take(width), "big")
+
+    n = read_uint(4)
+    length = read_uint(1)
+    if length == 0:
+        raise HMCError("HMC header states a zero-length modulus")
+    if length > MAX_MODULUS_BITS // 8:
+        raise HMCError("HMC header modulus exceeds the bounded encoding")
+    raw_modulus = take(length)
+    if raw_modulus[0] == 0:
+        raise HMCError("noncanonical HMC modulus: leading zero")
+    q = int.from_bytes(raw_modulus, "big")
+    k = read_uint(4)
+    ring_rows = read_uint(4)
+    randomness_width = read_uint(4)
+    message_width = read_uint(4)
+
+    if not 1 <= n <= MAX_RING_DEGREE:
+        raise HMCError("HMC header ring degree outside the bounded encoding")
+    if not 1 <= k <= MAX_RING_ROWS:
+        raise HMCError("HMC header k outside the bounded encoding")
+    for name, value in (("ring_rows", ring_rows),
+                        ("randomness_width", randomness_width),
+                        ("message_width", message_width)):
+        if not 1 <= value <= MAX_RING_ROWS:
+            raise HMCError("HMC header %s outside the bounded encoding" % name)
+
+    coeff_width = (q.bit_length() + 7) // 8
+    elements = ring_rows * randomness_width + ring_rows * message_width
+    body = elements * n * coeff_width
+    expected = pos + body
+    if len(data) < expected:
+        raise HMCError("truncated HMC body: %d bytes where the header's "
+                       "dimensions need %d" % (len(data), expected))
+    if len(data) > expected:
+        raise HMCError("trailing data: %d unconsumed bytes after the body"
+                       % (len(data) - expected))
+
+    return {
+        "n": n,
+        "q": q,
+        "k": k,
+        "ring_rows": ring_rows,
+        "randomness_width": randomness_width,
+        "message_width": message_width,
+        "body_bytes": body,
+        "consistent": k == ring_rows,
+        "ambiguity": None if k == ring_rows else (
+            "header states k=%d but describes a %d-row matrix: k is the "
+            "ring-parameter quantity, ring_rows is the shape, and nothing in "
+            "the shipped constructors makes them equal"
+            % (k, ring_rows)),
+    }
 
 
 def verify_opening(

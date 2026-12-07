@@ -41,9 +41,13 @@ this repo's encoder.
 WHAT IS MEASURED AND *NOT* CLAIMED
 At k=1 an element document, a one-element vector document and a 1x1 matrix
 document are the same bytes (pinned below). That is not repaired here and it is
-not a break today: none of these formats has a decoder (`ring_commitment` and
-`hmc` expose no decode/from_bytes at all, census 2026-11-28), so nothing reads
-bytes back. It IS a limit a second implementation must be told about, because
+not a break today: none of these three RING documents has a decoder
+(`ring_commitment` exposes no decode/from_bytes, census 2026-11-28), so nothing
+reads them back. `pqct.hmc.decode_header` was added 2026-11-28 and does NOT
+change this: it accepts one magic, `PQCT-HMC-V2`, and never parses a ring,
+vector or matrix document -- measured in
+`TestMeasuredAmbiguity::test_the_one_decoder_refuses_the_ambiguous_documents`.
+It IS a limit a second implementation must be told about, because
 the document carries its parameters but no TYPE TAG and no element COUNT --
 neither the params header nor the `_frame` length prefix distinguishes a vector
 from a matrix of one element. Recorded as a residual rather than silently
@@ -241,19 +245,67 @@ class TestMeasuredAmbiguity(unittest.TestCase):
         matrix = Matrix(((_element(A_COEFFS, P1),),), P1).encode()
         self.assertEqual(element, vector)
         self.assertEqual(element, matrix)
-        # Stated as a fact with its scope: no decoder exists, so nothing reads
-        # these bytes back today. Verified in the next test rather than assumed.
+        # Stated as a fact with its scope: no RING decoder exists, so nothing
+        # reads these bytes back today. Verified in the next two tests rather
+        # than assumed -- one censuses the decoders, the other proves the HMC
+        # decoder refuses these documents.
         self.assertEqual(len(element), 26)
 
     def test_no_decoder_exists_for_these_documents(self):
-        """If one is added, this test must be updated with its ambiguity rule."""
+        """UPDATED 2026-11-28: `hmc` now has ONE decoder, and it does not touch
+        this ambiguity.
+
+        This test used to assert both modules expose no decode/from_bytes name.
+        `pqct.hmc.decode_header` was added (it reads the HMC KEY document back so
+        the `params.k`-beside-`ring_rows` contradiction is observable instead of
+        being a choice each reader makes silently). Its own docstring said to
+        update this test with the ambiguity rule when that happened, so here is
+        the rule, stated and then executed:
+
+        THE AMBIGUITY IS UNCHANGED. The k=1 collision above is between
+        `RingElement`, `Vector` and `Matrix` documents, all prefixed
+        `PQCT-RING-V2`. `decode_header` accepts exactly one magic,
+        `PQCT-HMC-V2`, and reads the header + body LENGTH only -- it never parses
+        a ring, vector or matrix document. So nothing in the tree can read those
+        three back, and a second implementation still cannot tell them apart from
+        the bytes alone.
+
+        The name list is an explicit ALLOW-LIST, not a blanket exemption: a
+        SECOND decoder arriving in either module still fails this test.
+        """
         import pqct.hmc as hmc
         import pqct.ring_commitment as ring_commitment
-        for module in (hmc, ring_commitment):
-            names = [n for n in dir(module)
-                     if "decode" in n.lower() or "from_bytes" in n.lower()]
-            self.assertEqual(names, [], "%s grew a decoder: %r"
-                             % (module.__name__, names))
+
+        allowed = {"decode_header"}
+        names = {n for n in dir(hmc)
+                 if "decode" in n.lower() or "from_bytes" in n.lower()}
+        self.assertEqual(names - allowed, set(),
+                         "pqct.hmc grew an unlisted decoder: %r"
+                         % sorted(names - allowed))
+
+        names = [n for n in dir(ring_commitment)
+                 if "decode" in n.lower() or "from_bytes" in n.lower()]
+        self.assertEqual(names, [], "pqct.ring_commitment grew a decoder: %r"
+                         % names)
+
+    def test_the_one_decoder_refuses_the_ambiguous_documents(self):
+        """The ambiguity rule above, executed rather than asserted in prose.
+
+        If `decode_header` ever accepted a `PQCT-RING-V2` document, the k=1
+        collision would become a real parsing hazard instead of a documented
+        limit -- and this test is what would notice.
+        """
+        from pqct.hmc import HMCError, decode_header
+        from pqct.ring_commitment import Matrix, RingElement
+
+        element = _element(A_COEFFS, P1)
+        for label, doc in (
+            ("element", element.encode()),
+            ("matrix", Matrix(((element,),), P1).encode()),
+        ):
+            with self.assertRaises(HMCError, msg=label):
+                decode_header(doc)
+
 
 
 # ------------------------------------------------------------------ controls --

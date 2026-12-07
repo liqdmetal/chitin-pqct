@@ -58,9 +58,24 @@ k = 2   ring_rows = 8   randomness_width = 3   message_width = 14
 
 The header states a 2-by-2 order and, in the same breath, an 8-row matrix. A
 reader that takes `k` as the matrix order builds a 2x2 object; the truth is
-8x3. Nothing in the header says which field is authoritative, and `HMCKey`
-provides no decoder (`docs` and `hmc.py` have `encode()` only), so the
-disagreement is never resolved by code.
+8x3. Nothing in the header says which field is authoritative.
+
+**RESOLVED 2026-11-28, and it was the reading half that was missing.**
+`pqct.hmc.decode_header` now reads this header back. It does not pick a
+field: it returns both and derives `consistent` from their equality, so the
+disagreement is a value a caller branches on instead of a choice it makes by
+accident. A peer reading our bytes gets `k=2`, `ring_rows=8`,
+`consistent=False` and an `ambiguity` sentence naming both numbers. It
+refuses a wrong magic, a truncated header or body, trailing bytes, a
+noncanonical modulus, and a field outside the bounded encoding, and it
+claims nothing about the matrices -- it checks the body LENGTH only.
+
+What is STILL open, unchanged: the bytes themselves. `encode()` continues to
+publish `params.k` beside `ring_rows`, so a reader that trusts `k` alone
+still computes the wrong shape, and the constructor check that would forbid
+the contradiction is still the 54-site wire change deferred below. The
+decoder makes the contradiction OBSERVABLE, which is a different thing from
+making it impossible.
 
 ## What is NOT claimed
 
@@ -96,6 +111,11 @@ params header. Both change serialized bytes and the fixtures across 54
 this repo is at the `research/rust-vectors` boundary where a wire change needs
 its vectors re-pinned. It is recorded here rather than applied.
 
-Pinned by `tests/test_ring_parameter_k.py`, which measures the contradiction and
-carries controls proving the harness detects disagreement rather than merely
-failing to look.
+Pinned by `tests/test_ring_parameter_k.py`, which measures the contradiction and carries controls proving the harness detects disagreement rather than merely failing to look.
+
+The decoder is pinned separately by `tests/test_hmc_header_decode.py`
+(18 tests) with a NINE-MUTATION battery rather than a pre-fix tree: the
+decoder is additive, so an arm calling it on the pre-fix tree fails by
+`AttributeError` and bounds no behaviour. Each mutation makes exactly one
+guard red and leaves all controls green. Measured: 9 of 9 caught, 0
+survivors.
