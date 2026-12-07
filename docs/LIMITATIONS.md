@@ -39,7 +39,7 @@ were never one thing. Three are NOT bound, and one of those cannot be:
 | field | state | why |
 |---|---|---|
 | account | **NOT BOUND** | no account identifier exists; `account_count` is `len(config.signs)`, a count of +1/-1 role markers naming nobody |
-| asset | **NOT BOUND** | neither word occurs in any module under `pqct/`; two assets over one ring share every commitment domain. Closing it is a wire and profile change across 67 construction sites |
+| asset | **NOT BOUND** | neither word occurs in any module under `pqct/`; two assets over one ring share every commitment domain. Closing it is a wire and profile change across 68 construction sites |
 | epoch | **NOT BOUND** | a transaction is epoch-free |
 | next state | **NOT BOUND, and cannot be** | computed by the node AFTER acceptance, so a sender cannot bind a value that does not exist until after the event it describes |
 

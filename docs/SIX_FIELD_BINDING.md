@@ -242,7 +242,7 @@ are signed but are not statement operands.
 
 | Item | Blocks | Why not done |
 |---|---|---|
-| Asset identifier in statement and commitment domain | §4 | Wire + profile change across 67 construction sites; needs its own analysis |
+| Asset identifier in statement and commitment domain | §4 | Wire + profile change across 68 construction sites; needs its own analysis |
 | Epoch, if the scheme adopts one | §5 | Depends on an unmade scheme decision (per-epoch amounts vs epoch-free notes) |
 | Account identifier, if the scheme adopts accounts | §3 | Depends on the same decision; `account_count` is not it |
 
