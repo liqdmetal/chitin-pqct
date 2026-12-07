@@ -171,6 +171,41 @@ def analyze_mixed_bounds(*, blocks, n_module: int, d: int, q: int,
     total_columns = sum(b.columns for b in block_tuple)
 
     tight = max(b.bound for b in block_tuple)
+    if relaxed_bound < tight:
+        # AN INVERTED BRACKET IS NOT A BRACKET.
+        #
+        # `interval_description` publishes "the true instance sits between
+        # <tight> (overstates security) and <relaxed> (understates)". That is a
+        # claim about an ORDER, and the order is the caller's claim too: the
+        # tight extreme must be the SMALLER bound. Nothing checked it.
+        #
+        # MEASURED 2026-12-20 on this tree, blob 2d824b69, with the paper's own
+        # block shape (4096 bit columns bound 1.0, 3840 randomness columns
+        # bound 2.0) at n_module=64, d=8, q=12289:
+        #
+        #   relaxed_bound=1.5  -> NO ERROR. interval published as "the true
+        #       instance sits between a uniform bound of 2 ... and
+        #       1.500e+00 (understates: ...)" -- a crossed interval, stated as
+        #       a between-ness, with 2 above 1.5 in its own sentence.
+        #   relaxed_bound=1.0  -> HardnessError('log2(beta) must be positive')
+        #       raised from required_root_hermite's domain check. That names
+        #       the BOUND'S MAGNITUDE and never mentions that the two extremes
+        #       have crossed, so an operator reading it raises the bound to 1.5
+        #       and lands in the silent crossed-interval case above.
+        #
+        # So the two failure shapes are "wrong answer, no complaint" and "right
+        # complaint, wrong subject" -- the class this lab keeps removing.
+        #
+        # REFUSED BY NAME RATHER THAN CLAMPED: clamping would invent a relaxed
+        # bound the caller never supplied, and this module's contract is that
+        # its two extremes are two SEPARATE CLAIMS. Equal extremes are legal (a
+        # point interval) and stay accepted; only a strict crossing is refused.
+        raise HardnessError(
+            f"relaxed_bound {relaxed_bound:g} is below the tight uniform bound "
+            f"{tight:g} (the largest per-block bound), so the two extremes "
+            f"cross and no interval is defined between them: the tight extreme "
+            f"must be the smaller one"
+        )
     if tight <= 1.0:
         # log2(beta) <= 0 is outside required_root_hermite's domain (a
         # norm-1 vector is a trivial target), so no delta is defined.
