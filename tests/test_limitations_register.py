@@ -71,6 +71,15 @@ ANCHORS = [
     # sentence mid-paragraph, so the anchor is the segment identical in both.
     ("ROADMAP.md", "distinct valid transactions carrying the same nonce are "
                     "both accepted"),
+    # Added 2026-12-06 with the two rows that closed the ONE-WAY gap §4 recorded:
+    # the register could not fail when an owning document stated a NEW limitation
+    # no row quoted, and these two ROADMAP facts were stated there and absent
+    # here (0 occurrences of "thread", "worker", "decimal", "prec", "XOF" or
+    # "loop" in the register) with the build green.
+    ("ROADMAP.md", "A sampler that is correct in the thread that imported it and "
+                    "biased in a pool worker is a live hazard, not a curiosity"),
+    ("ROADMAP.md", "the code's response to a degenerate stream is to LOOP rather "
+                    "than to raise"),
 ]
 
 #: How many DATA rows the register's tables carry. Pinned as a number because the
@@ -78,7 +87,7 @@ ANCHORS = [
 #: passes over a register whose rows were deleted, and the count is the only
 #: thing that can tell 15 rows from 12. Adding a row is meant to cost one line
 #: here -- that is the same deliberate friction the register applies to itself.
-REGISTER_DATA_ROWS = 15
+REGISTER_DATA_ROWS = 17
 
 #: The denial phrases the register itself must carry. If one of these is
 #: paraphrased away, the register has softened a limitation into a claim.
@@ -431,15 +440,26 @@ PREFIX_ANCHORS = [
     ("BINDING_SPEC.md", "zero production callers"),
 ]
 
+#: The gap the pre-fix anchor list left, as measured at a312fc5.
+PREFIX_GAP = 3
+
+#: How many register data rows have been ADDED since that measurement. The gap
+#: grows by exactly one per added row, because an anchor list cannot cover a row
+#: it was written before. Pinning the growth rather than the total keeps the
+#: control measuring the PRE-FIX defect while still going red when a row is added
+#: without this file being told, which is the same deliberate friction
+#: REGISTER_DATA_ROWS applies one screen above.
+REGISTER_ROWS_ADDED_SINCE_PREFIX = 2
+
 
 def test_control_the_pre_fix_anchor_list_leaves_three_rows_uncovered():
     """CONTROL BY VALUE. The population gap, measured on the pre-fix list.
 
     This is the defect stated as a failing vector rather than as prose. Run the
     SAME census against the ANCHORS list as it stood at a312fc5 and the register
-    as it stands today: three rows are covered by nothing, so an upstream edit
-    to any of those three owner sentences left the register stale with the build
-    green.
+    as it stands today: the three rows that existed then are covered by nothing,
+    and every row added since is uncovered too -- 5 in total, which is the
+    measured 3 plus REGISTER_ROWS_ADDED_SINCE_PREFIX.
 
     If the pre-fix list ever comes back clean here, the fix has been reverted or
     the register lost those rows -- either way this control stops measuring the
@@ -448,18 +468,22 @@ def test_control_the_pre_fix_anchor_list_leaves_three_rows_uncovered():
     text = REGISTER.read_text(encoding="utf-8")
     prefix_missing = uncovered_rows(text, anchors=PREFIX_ANCHORS)
 
-    assert len(prefix_missing) == 3, (
+    expected = PREFIX_GAP + REGISTER_ROWS_ADDED_SINCE_PREFIX
+    assert len(prefix_missing) == expected, (
         "the pre-fix anchor list now leaves %d rows uncovered, not the measured "
-        "3; the control no longer measures the tree it names:\n  %s"
-        % (len(prefix_missing),
+        "%d (= %d pre-fix + %d added since); the control no longer measures the "
+        "tree it names, or a row was added without being declared:\n  %s"
+        % (len(prefix_missing), expected, PREFIX_GAP,
+           REGISTER_ROWS_ADDED_SINCE_PREFIX,
            "\n  ".join(r[:100] for r in prefix_missing)))
 
-    # and the three are the ones the measurement named, by content.
+    # and the three PRE-FIX ones are the ones the measurement named, by content.
     joined = " ".join(prefix_missing)
     for marker in ("next state", "ReplayGuard.check_and_record", "nonce are both"):
         assert marker in joined, (
             "row %r was covered by the pre-fix list, so the measured gap is "
             "gone" % marker)
+
 
     # the shipped list must be strictly better: same register, zero uncovered.
     assert not uncovered_rows(text), (

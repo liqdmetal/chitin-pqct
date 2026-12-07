@@ -65,6 +65,8 @@ made, **nothing may describe the envelope nonce as replay protection.**
 | The Gaussian reference sampler **is not constant-time** and **is not a production discrete-Gaussian sampler**. Quoted from the owner: "It is not constant-time." | `docs/GAUSSIAN_CALIBRATION.md` |
 | The reported continuous tail bound **is not a proof of statistical distance**. | `docs/GAUSSIAN_CALIBRATION.md` |
 | Toy parameters are used throughout the transcripts: **not a security claim**. | `docs/BALANCE_TRANSCRIPT.md` |
+| The reference Gaussian sampler's correctness is **thread-local, not global**: `_uniform_unit` returns `1 - 2^-256`, which stays below 1.0 only at `decimal` precision >= 78 (`PRECISION_WHERE_UNIT_STAYS_BELOW_ONE`), and `decimal` contexts are THREAD-LOCAL — a pool worker starts at the default 28 digits, where the draw rounds to exactly 1.0 and the clamp fires (measured real +13 against mutant -13 at prec 28 and 60, silent at 78 and 80). A sampler that is correct in the thread that imported it and biased in a pool worker is a live hazard, not a curiosity. | `docs/ROADMAP.md` |
+| The rejection loop in `_uniform_bounded` **loops rather than raises** on a degenerate stream: a source whose counter does not advance makes it redraw the same candidate forever, measured twice as a 600 s timeout. So the code's response to a degenerate stream is to LOOP rather than to raise, which is a fact about the shipped sampler and not only about the mutant, and a caller has no way to bound it. | `docs/ROADMAP.md` |
 
 The secret-COMPARISON layer is the one part that is hardened here (both keypair
 classes use `hmac.compare_digest` and hash only public key material), and that
