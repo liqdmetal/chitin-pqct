@@ -12,5 +12,5 @@ are not yet instrumented, and small toy values do not establish parameter-level
 bounds.
 
 The test suite includes a deliberately small-modulus fixture that produces an
-intermediate wraparound and is rejected by the audit. Current full verification
-runs 106 tests.
+intermediate wraparound and is rejected by the audit. At commit ac6cd04
+(2026-09-08) full verification ran 106 tests; the suite has grown since.

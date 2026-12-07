@@ -17,8 +17,9 @@ findings remain useful as provenance but must not be read as current status.
   quantum-rewinding scope checks, and a computed SHVZK bound exist; these are
   executable evidence and proof sketches, not a formal reduction.
 - The sampler ships the 13-sigma tail and the budget reads that live setting.
-- Current stack gate: 649 tests passed, all 7 stack steps green at the last
-  verified run.
+- Stack gate at commit 6493ad0 (2026-09-09): 649 tests passed, all 7 stack
+  steps green. That is a dated record, not a current count -- the suite
+  has grown since, so re-run the gate rather than quoting this number.
 
 ## Current blockers — still binding
 

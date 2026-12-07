@@ -2,7 +2,8 @@
 
 ## Current verified state
 
-- 259 tests pass.
+- 259 tests passed at commit da5149f (2026-09-09); the suite has grown
+  since, so this is a dated record rather than a current count.
 - `compileall` passes for `pqct`, `tests`, and `tools`.
 - `git diff --check` passes.
 - `pip check` reports no broken requirements.

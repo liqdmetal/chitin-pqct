@@ -29,7 +29,7 @@ The implementation is still a **research reference harness**, not a secure crypt
 
 ## Verification snapshot
 
-The isolated lab currently passes the full Python suite with 45 tests and compiles successfully. The DERO repository was not modified by this work.
+At commit ac6cd04 (2026-09-08) the isolated lab passed the full Python suite with 45 tests and compiled successfully. The DERO repository was not modified by this work. The count is a dated record, not a current one.
 
 Passing tests are evidence that the implemented reference equations and selected rejection cases execute as intended. They are not evidence of cryptographic security.
 
