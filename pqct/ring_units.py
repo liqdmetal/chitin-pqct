@@ -49,6 +49,64 @@ def _modulus(params):
     return poly
 
 
+def _is_prime(value):
+    """Exact trial division. `q` here is toy-sized, so this is not a bottleneck."""
+    if value < 2:
+        return False
+    if value % 2 == 0:
+        return value == 2
+    divisor = 3
+    while divisor * divisor <= value:
+        if value % divisor == 0:
+            return False
+        divisor += 2
+    return True
+
+
+def _require_prime(params):
+    """Refuse a composite modulus BEFORE any algebra runs.
+
+    `ToyParameters.__post_init__` only pins `q % (2*n) == 1`, which 16 of the 24
+    values it accepts below 200 are NOT prime for (9, 25, 33, 49, 57, 65, 81,
+    105, 121, 129, 145, 153, 161, 169, 177, 185). Everything below -- the gcd
+    criterion for "is a unit", Bezout, and polynomial division -- is proved over
+    the prime field and is not proved there. Measured 2026-11-28: on q=9 the
+    old Fermat inverse `pow(b[-1], q-2, q)` returned 0 for a leading 3
+    (3*0 = 0 mod 9, not 1), so `_divmod` could not reduce the degree and its
+    `while len(a) >= len(b)` loop never terminated -- `is_unit` on (3,3,0,0)
+    ran past a 90 s timeout. An unbounded loop is the worst failure shape: it
+    is not an answer, it is not an exception, and the caller hangs.
+    """
+    if not _is_prime(params.q):
+        raise EncodingError(
+            "q=%d is not prime: unit-ness is decided here by gcd, which is "
+            "proved only over a prime field, and polynomial division over a "
+            "composite q can fail to reduce -- refusing instead of looping"
+            % params.q)
+
+
+def _mod_inverse(value, q):
+    """True inverse of `value` mod `q`, by extended integer gcd.
+
+    NOT `pow(value, q - 2, q)`, which is Fermat's little theorem and inverts
+    only a PRIME modulus. On a composite q it silently returns a wrong number
+    (or zero), and a division built on it either answers nonsense or fails to
+    reduce its remainder for ever. Raises when the inverse does not exist,
+    which is the honest answer and also guarantees termination.
+    """
+    value %= q
+    old_r, r = value, q
+    old_s, s = 1, 0
+    while r:
+        quotient = old_r // r
+        old_r, r = r, old_r - quotient * r
+        old_s, s = s, old_s - quotient * s
+    if old_r != 1:
+        raise EncodingError(
+            "no inverse of %d mod %d: gcd is %d" % (value, q, old_r))
+    return old_s % q
+
+
 def _sub(a, b, q):
     width = max(len(a), len(b))
     return _trim([(a[i] if i < len(a) else 0) - (b[i] if i < len(b) else 0)
@@ -72,7 +130,7 @@ def _divmod(a, b, q):
     b = _trim(b, q)
     if not b:
         raise EncodingError("polynomial division by zero")
-    lead_inverse = pow(b[-1], q - 2, q)
+    lead_inverse = _mod_inverse(b[-1], q)
     quotient = [0] * max(len(a) - len(b) + 1, 0)
     while len(a) >= len(b) and a:
         shift = len(a) - len(b)
@@ -96,7 +154,7 @@ def _extended_gcd(a, b, q):
         old_t, t = t, _sub(old_t, _mul(quotient, t, q), q)
     if not old_r:
         return [], old_s, old_t
-    lead_inverse = pow(old_r[-1], q - 2, q)
+    lead_inverse = _mod_inverse(old_r[-1], q)
     return (_trim([value * lead_inverse % q for value in old_r], q),
             _trim([value * lead_inverse % q for value in old_s], q),
             _trim([value * lead_inverse % q for value in old_t], q))
@@ -109,6 +167,7 @@ def is_unit(element: RingElement) -> bool:
     nonzero constant. Returns a bool and never raises for a well-formed
     element; the answer is exact, not a heuristic.
     """
+    _require_prime(element.params)
     gcd, _s, _t = _extended_gcd(list(element.coeffs), _modulus(element.params),
                                 element.params.q)
     return gcd == [1]
@@ -117,6 +176,7 @@ def is_unit(element: RingElement) -> bool:
 def inverse(element: RingElement) -> RingElement:
     """The multiplicative inverse of `element`, or raise if it has none."""
     params = element.params
+    _require_prime(params)
     gcd, s, _t = _extended_gcd(list(element.coeffs), _modulus(params),
                                params.q)
     if gcd != [1]:
