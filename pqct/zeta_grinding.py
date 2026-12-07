@@ -167,14 +167,45 @@ class GrindingReport:
     nominal_weight: int
 
     @property
-    def grinding_advantage_bound(self) -> float:
-        """Upper bound on per-attempt success probability, log2.
+    def bound_unavailable(self) -> str | None:
+        """Why no advantage bound is on offer, or None when a number is.
+
+        MEASURED 2026-12-10: `grinding_advantage_bound` returned `0.0` as a
+        SENTINEL for "found a favourable zeta, so no bound applies", but
+        `-math.log2(1)` is ALSO `0.0` -- so a report that asked the question
+        exactly once and found nothing published the byte-identical figure as
+        one that found a degenerate challenge. Two opposite facts, one number,
+        and `summary()` rounds it into JSON where a consumer cannot tell them
+        apart. A report holding `attempts=0` was worse than either: it raised a
+        bare `ValueError: math domain error` from `math.log2(0)`, which is the
+        denominator-never-read class -- a figure published over no attempt at
+        all -- arriving as an exception from outside the caller's reach rather
+        than as a named refusal.
+
+        The three states are kept apart because their remedies differ: raise the
+        protocol (a bound WAS defeated), never ask again in this form (no
+        denominator was read), or read the number.
+        """
+        if self.peak_ever_below_nominal or self.zero_divisors_found:
+            return "favourable_zeta_found"
+        if self.attempts <= 0:
+            return "no_attempts"
+        return None
+
+    @property
+    def grinding_advantage_bound(self) -> float | None:
+        """Upper bound on per-attempt success probability, log2, or None.
 
         If no favourable zeta appeared in N attempts, the success rate is
         at most ~1/N with high confidence, i.e. log2 <= -log2(N).
+
+        Returns None rather than a sentinel number when no bound is claimed,
+        because 0.0 is a real and maximally dangerous value here (success
+        probability 1 per attempt) and an ambiguous sentinel is how a defeated
+        protocol gets read as an undefeated one.
         """
-        if self.peak_ever_below_nominal or self.zero_divisors_found:
-            return 0.0                          # found one: no bound
+        if self.bound_unavailable:
+            return None
         return -math.log2(self.attempts)
 
     @property
@@ -191,6 +222,14 @@ class GrindingReport:
                 f"{self.nominal_peak} appeared -- the cancellation margin "
                 "can be ground down"
             )
+        if self.bound_unavailable == "no_attempts":
+            # A figure over a denominator that was never read. Stating
+            # "2^0" here would be the worst of all: it reads as a maximal
+            # advantage computed from one measured attempt.
+            return (
+                "NO ATTEMPTS: no grinding attempt was simulated, so no "
+                "advantage bound exists -- this report answers nothing"
+            )
         return (
             f"no favourable zeta in {self.attempts} attempts: peak is "
             f"always exactly {self.nominal_peak} (by construction of the "
@@ -199,6 +238,7 @@ class GrindingReport:
         )
 
     def summary(self) -> dict:
+        bound = self.grinding_advantage_bound
         return {
             "attempts": self.attempts,
             "minimum_peak_seen": self.minimum_peak_seen,
@@ -207,9 +247,13 @@ class GrindingReport:
             "zero_divisors_found": self.zero_divisors_found,
             "minimum_weight_seen": self.minimum_weight_seen,
             "nominal_weight": self.nominal_weight,
-            "log2_grinding_advantage_bound": round(
-                self.grinding_advantage_bound, 2
+            # None, not 0.0, when nothing is claimed: a consumer that reads a
+            # number here must be reading a real denominator. The cause is
+            # published beside it so the two ways of having no bound stay apart.
+            "log2_grinding_advantage_bound": (
+                None if bound is None else round(bound, 2)
             ),
+            "log2_grinding_bound_unavailable": self.bound_unavailable,
             "verdict": self.verdict,
         }
 

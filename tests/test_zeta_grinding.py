@@ -100,8 +100,14 @@ class HonestyTests(unittest.TestCase):
             peak_ever_below_nominal=False, zero_divisors_found=1,
             minimum_weight_seen=56, nominal_weight=56,
         )
-        self.assertEqual(report.grinding_advantage_bound, 0.0)
         self.assertIn("BROKEN", report.verdict)
+        # REPAIRED TO INTENT, not relaxed. The docstring above says the report
+        # must "refuse to claim any advantage bound". It previously asserted
+        # `== 0.0`, which a bound of 2^0 per attempt satisfies -- the STRONGEST
+        # claim there is, not the absence of one. `is None` is what "refuses"
+        # means; the released `bound_unavailable` names why.
+        self.assertIsNone(report.grinding_advantage_bound)
+        self.assertEqual(report.bound_unavailable, "favourable_zeta_found")
 
     def test_a_smaller_peak_is_reported_as_weakened(self):
         report = GrindingReport(
@@ -109,8 +115,11 @@ class HonestyTests(unittest.TestCase):
             peak_ever_below_nominal=True, zero_divisors_found=0,
             minimum_weight_seen=56, nominal_weight=56,
         )
-        self.assertEqual(report.grinding_advantage_bound, 0.0)
         self.assertIn("WEAKENED", report.verdict)
+        # Same repair as the zero-divisor arm above: a defeated margin is not a
+        # margin of zero bits.
+        self.assertIsNone(report.grinding_advantage_bound)
+        self.assertEqual(report.bound_unavailable, "favourable_zeta_found")
 
     def test_structural_argument_is_not_a_proof(self):
         argument = structural_argument()
