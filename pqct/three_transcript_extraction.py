@@ -34,8 +34,13 @@ challenge difference (the ring has zero divisors; inversion is unavailable):
 
 3. BINARY-NESS ON THE RELAXED VALUE. With B = y*b and b in {0,1}:
        B * (y - B) = y*b * y*(1-b) = y^2 * b*(1-b) = 0
-   so `B*(y*1 - B) == 0` in R_q is a bit-check on the EXTRACTED relaxed
-   value, again inversion-free. A relaxed opening of a non-bit fails it.
+   so `B*(y*1 - B) == 0` in R_q is a NECESSARY condition on the EXTRACTED
+   relaxed value, again inversion-free. It is NOT sufficient, and the old
+   claim that it was has been measured false: q = 1 mod 2n is forced by
+   ToyParameters, so x^n+1 splits and R_q is a product of fields with 2^n
+   idempotents, giving 2^n solutions of the identity against 2 actual bits
+   (measured: 256 vs 2 at n=8). `check_relaxed_binary` now decides by the
+   value -- B is 0 or is y -- rather than by the identity's degree.
 
 HONEST SCOPE
 ------------
@@ -171,11 +176,37 @@ def check_cross_consistency(challenges, proofs, row: int, column: int) -> bool:
 
 
 def check_relaxed_binary(witness: RelaxedWitness) -> bool:
-    """B*(y - B) == 0, i.e. y^2*b*(1-b) == 0. True iff the relaxed value
-    opens a bit (inversion-free)."""
+    """Does the relaxed value open a BIT -- decided exactly, not by identity.
+
+    A witness bit is a CONSTANT ring polynomial equal to 0 or 1, because that
+    is the shape the verifier itself enforces (`binary_protocol1_ring._check_
+    bits`: "bits must be constant ring polynomials equal to 0 or 1"). Under
+    relaxation y the honest values are therefore exactly 0 and exactly y, and
+    that equivalence -- not the identity B*(y-B) == 0 -- is the check.
+
+    The identity is only NECESSARY. MEASURED 2026-11-28 on the toy ring
+    (n=8, q=12289, which ToyParameters pins to q = 1 mod 2n so x^8+1 SPLITS
+    into eight linear factors and R_q is a product of eight FIELDS): for a unit
+    y the equation B*(y-B) = 0 has **256** solutions, and exactly **2** of
+    them are relaxed bits. The other 254 are idempotents e (e*e == e, so
+    y^2*(e-e^2) = 0) whose coefficient vectors are not bits at all -- real
+    ring elements, not bit encodings. This module's own docstring used to call
+    the identity an `iff`, which that measurement falsifies.
+
+    In an integral domain the two agree, and the honest relaxation here IS a
+    unit (measured: gcd(y, x^n+1) = 1 for all three honest pairs), so the old
+    check never accepted a dishonest one by luck of shape -- it accepted
+    nothing honest-looking that was not a bit for the honest y only. Deciding
+    by the value instead of the degree of the ring removes the dependence on
+    that coincidence, which is why `pqct.ring_units.is_unit` exists: it is the
+    exact predicate the identity would have needed.
+
+    Inversion-free, and it now REFUSES rather than guesses.
+    """
     B = witness.relaxed_bit
-    y = witness.relaxation
-    return B.mul(y.sub(B)) == RingElement.zero(B.params)
+    if B == RingElement.zero(B.params):
+        return True
+    return B == witness.relaxation
 
 
 def check_pairwise_bits_agree(witnesses) -> bool:
