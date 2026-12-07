@@ -186,6 +186,50 @@ class GrindingReport:
         protocol (a bound WAS defeated), never ask again in this form (no
         denominator was read), or read the number.
         """
+        # A REPORT CAN CONTRADICT ITSELF, AND BOTH CONTRADICTIONS PUBLISHED A
+        # VERDICT. MEASURED 2026-12-17 on DESKTOP-V52NF2O by constructing
+        # `GrindingReport` directly:
+        #
+        #   zero_divisors_found = -3   -> cause favourable_zeta_found, verdict
+        #      "BROKEN: -3 zero-divisor zeta(s) found in 1000 attempts --
+        #       grinding to a degenerate challenge is feasible"
+        #   zero_divisors_found = -1   -> the same, with -1 in the sentence
+        #   minimum_peak_seen 500 > nominal_peak 64 -> cause None, verdict
+        #      "no favourable zeta in 1000 attempts: peak is always exactly 64
+        #       (by construction of the sampler) ... so grinding buys at most
+        #       2^-10.0 per attempt"
+        #
+        # TWO OPPOSITE FAILURES, both from the same mistake: the branches test
+        # TRUTHINESS instead of the field's meaning.
+        #
+        # A NEGATIVE DIVISOR COUNT RAISES A CRYPTOGRAPHIC ALARM. `if
+        # self.zero_divisors_found:` is true of -3, so a report built by a sign
+        # error or an underflow announces that the protocol is BROKEN and that
+        # grinding to a degenerate challenge is feasible. That is the loudest
+        # sentence this module can print, and no experiment can produce a count
+        # of -3. The remedy is the CALLER's arithmetic, never another run.
+        #
+        # A PEAK ABOVE NOMINAL PRINTS AN ALL-CLEAR. `minimum_peak_seen >
+        # nominal_peak` is not a favourable zeta, so it falls through to the
+        # success branch -- which then asserts "peak is always exactly 64"
+        # while the report's own minimum field reads 500. Two fields of one
+        # report disagree and the verdict publishes one of them as fact. An
+        # advantage bound computed from a peak the sampler cannot produce is
+        # a figure assembled from contradictory inputs.
+        #
+        # Both are named rather than folded, because an impossible ALARM and an
+        # impossible ALL-CLEAR send an operator in opposite directions: the
+        # first says "stop, the protocol is defeated", the second says "ship
+        # it". A truthiness test on a count, and a comparison whose direction
+        # was never checked, produced them.
+        if type(self.zero_divisors_found) is not int:
+            return "divisor_count_not_a_count"
+        if self.zero_divisors_found < 0:
+            return "divisors_negative"
+        if type(self.minimum_peak_seen) is not int:
+            return "peak_not_a_count"
+        if self.minimum_peak_seen > self.nominal_peak:
+            return "peak_exceeds_nominal"
         if self.peak_ever_below_nominal or self.zero_divisors_found:
             return "favourable_zeta_found"
         # AN IMPOSSIBLE COUNT IS NOT AN UNASKED QUESTION.
@@ -273,6 +317,45 @@ class GrindingReport:
 
     @property
     def verdict(self) -> str:
+        # A REPORT THAT CONTRADICTS ITSELF GETS NO VERDICT AT ALL, and these
+        # checks come FIRST because the branches below read the same fields by
+        # truthiness. MEASURED 2026-12-17 on DESKTOP-V52NF2O: with
+        # `zero_divisors_found=-3` this property printed "BROKEN: -3
+        # zero-divisor zeta(s) found ... grinding to a degenerate challenge is
+        # feasible" while `bound_unavailable` had already named it
+        # `divisors_negative`. Two surfaces of one report, disagreeing.
+        if self.bound_unavailable == "divisor_count_not_a_count":
+            return (
+                f"NOT A COUNT: zero_divisors_found is "
+                f"{self.zero_divisors_found!r} "
+                f"({type(self.zero_divisors_found).__name__}), not an integer "
+                "-- a divisor census counts zeta functions, so this report "
+                "carries no census and no verdict follows from it"
+            )
+        if self.bound_unavailable == "divisors_negative":
+            return (
+                f"IMPOSSIBLE CENSUS: zero_divisors_found is "
+                f"{self.zero_divisors_found}, which no census can return -- a "
+                "negative count was assembled by a sign error or an underflow "
+                "upstream, so this report neither confirms nor denies that a "
+                "zero divisor exists, and re-running will not settle it"
+            )
+        if self.bound_unavailable == "peak_not_a_count":
+            return (
+                f"NOT A COUNT: minimum_peak_seen is "
+                f"{self.minimum_peak_seen!r} "
+                f"({type(self.minimum_peak_seen).__name__}), not an integer -- "
+                "a zeta peak is an integer by construction of the sampler, so "
+                "this report carries no measurement to compare"
+            )
+        if self.bound_unavailable == "peak_exceeds_nominal":
+            return (
+                f"CONTRADICTORY REPORT: minimum_peak_seen is "
+                f"{self.minimum_peak_seen}, above nominal_peak "
+                f"{self.nominal_peak}, which the sampler cannot produce -- "
+                "the two fields disagree, so neither the success sentence nor "
+                "an advantage bound may be published over them"
+            )
         if self.zero_divisors_found:
             return (
                 f"BROKEN: {self.zero_divisors_found} zero-divisor zeta(s) "
