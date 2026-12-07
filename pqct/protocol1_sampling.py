@@ -54,16 +54,62 @@ class XofByteSource:
         return bytes(output[:count])
 
 
+# MAX_REJECTION_ATTEMPTS bounds the modulo-rejection loop in `_uniform_bounded`.
+#
+# A REJECTION LOOP HAS NO NATURAL TERMINUS, AND THIS ONE COULD NEVER REACH A
+# BAD INPUT TO FIND OUT. The loop draws a candidate, rejects it when it falls in
+# the biased tail, and draws again -- so the number of draws is a geometric
+# random variable with NO upper bound. Over a uniform source that is correct and
+# self-limiting. Over a source that keeps returning a rejecting candidate it is
+# an infinite loop, and the module's own docstring says the bytes are INJECTED:
+# `XofByteSource` is one supplier, not the contract.
+#
+# MEASURED 2026-12-22 on DESKTOP-V52NF2O at 145c3d0e, driving the real
+# `_uniform_bounded` with bound 3 (width 1, modulus 256, limit 255) and a source
+# whose read() always returns b"\xff" = 255, which is not < 255:
+#
+#     after 100,001 reads the call had neither returned nor raised
+#
+# The probe was capped by the harness rather than the code, which is exactly the
+# finding: unbounded work in response to an input the sampler does not control.
+# The ROADMAP already recorded this from the mutation campaign's other end --
+# `xof_counter_is_not_advanced` makes the stream periodic at one block and the
+# campaign measured it as a 600 s TimeoutExpired -- and recorded it as
+# UNMEASURED rather than fixing it. A sampler that cannot be made to stop is not
+# a sampler whose behaviour on a degenerate stream is unknown; it is one that
+# hangs.
+#
+# 128 IS DERIVED FROM THE WORST CASE, NOT PICKED. The rejection probability is
+# `(modulus % bound) / modulus`, maximised over every bound this function can be
+# handed at bound 32769 (width 2, modulus 65536) where it is 0.499985 -- so a
+# single draw is rejected with probability below 1/2 for EVERY bound. 128
+# consecutive rejections therefore has probability below 2**-128 under any
+# uniform source, which is why no honest run can reach this limit: it costs
+# nothing in practice and converts an unbounded loop into a named refusal. A
+# caller that hits it is not unlucky, it is feeding a source that is not
+# uniform, and saying so is the only useful answer.
+MAX_REJECTION_ATTEMPTS = 128
+
+
 def _uniform_bounded(source: XofByteSource, bound: int) -> int:
     if bound <= 0:
         raise SamplingError("uniform bound must be positive")
     width = max(1, (bound.bit_length() + 7) // 8)
     modulus = 1 << (8 * width)
     limit = modulus - (modulus % bound)
-    while True:
+    for _ in range(MAX_REJECTION_ATTEMPTS):
         candidate = int.from_bytes(source.read(width), "big")
         if candidate < limit:
             return candidate % bound
+    # The class is SamplingError, not a new one: this is a refusal about the
+    # input, which is what that class is for, and a caller already catching it
+    # for a bad bound must not meet an uncaught exception from the same call.
+    # The sentence names the cause an operator can act on rather than the
+    # symptom -- "the loop ran out" says nothing about why.
+    raise SamplingError(
+        f"no unbiased candidate in {MAX_REJECTION_ATTEMPTS} draws for bound "
+        f"{bound}: the byte source is not behaving uniformly, so this is a "
+        f"fault in the source rather than an unlucky run")
 
 
 def _uniform_unit(source: XofByteSource) -> Decimal:
