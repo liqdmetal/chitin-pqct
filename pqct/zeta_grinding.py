@@ -188,7 +188,33 @@ class GrindingReport:
         """
         if self.peak_ever_below_nominal or self.zero_divisors_found:
             return "favourable_zeta_found"
-        if self.attempts <= 0:
+        # AN IMPOSSIBLE COUNT IS NOT AN UNASKED QUESTION.
+        #
+        # MEASURED 2026-12-13 on DESKTOP-V52NF2O by constructing
+        # `GrindingReport` directly with attempts of 0, -1 and -5: all three
+        # published `no_attempts`, and `verdict` told all three "no grinding
+        # attempt was simulated, so no advantage bound exists".
+        #
+        # That sentence is true of 0 and FALSE of a negative count. The sign is
+        # what separates them, and so are the remedies:
+        #
+        #   attempts == 0   the question was never asked. Ask it, or stop
+        #                   publishing a bound over it.
+        #   attempts  < 0   an impossible denominator. No caller can mean it:
+        #                   `simulate_grinding` refuses a non-positive count,
+        #                   so a negative here was assembled by hand or by
+        #                   upstream arithmetic that overflowed or subtracted
+        #                   the wrong way. The remedy is the CALLER's sign, not
+        #                   another run.
+        #
+        # Reporting both as "never asked" would send an operator to re-run a
+        # simulation when the real fault is a number in their own code. The
+        # third state is named rather than folded because a report whose
+        # denominator is nonsense is worse than one that answered nothing: it
+        # looks like a measurement.
+        if self.attempts < 0:
+            return "attempts_negative"
+        if self.attempts == 0:
             return "no_attempts"
         return None
 
@@ -221,6 +247,16 @@ class GrindingReport:
                 f"WEAKENED: a zeta with peak {self.minimum_peak_seen} < "
                 f"{self.nominal_peak} appeared -- the cancellation margin "
                 "can be ground down"
+            )
+        if self.bound_unavailable == "attempts_negative":
+            # A DENOMINATOR THAT CANNOT EXIST. Distinct from "never asked":
+            # this report describes a count nobody could have run, so the fault
+            # is in the arithmetic that built it rather than in the experiment.
+            return (
+                f"IMPOSSIBLE COUNT: attempts is {self.attempts}, which no "
+                "simulation can have run -- the count was assembled wrongly "
+                "(a sign error or an underflow upstream), so there is no "
+                "figure to report and re-running will not produce one"
             )
         if self.bound_unavailable == "no_attempts":
             # A figure over a denominator that was never read. Stating
