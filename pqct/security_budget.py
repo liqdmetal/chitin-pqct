@@ -282,6 +282,31 @@ class SecurityBudget:
         return tuple(c for c in self.components if not c.certified)
 
     @property
+    def minimum_basis(self) -> str:
+        """Whether the minimum was MEASURED over anything.
+
+        A budget with no certified component has no minimum to report, and
+        publishing 0.0 there is the ABSENT != ZERO defect on the security axis:
+        0.0 bits is a number a reader can compare against a target, and it is
+        byte-identical to a certified component that genuinely bounds at zero.
+
+        Measured 2026-12-06 on a budget whose only component was UNANALYSED::
+
+            summary()["minimum_over_certified"] == "0.0-0.0"
+            summary()["residual_bits"]          == "-40.0--40.0"
+            verdict: "NO CLAIM: uncertified component(s): hiding; residual is
+                      non-positive (-40.0 bits)"
+
+        while a budget with one CERTIFIED component at 0.0 bits published the
+        same "0.0-0.0". The verdict was worse than the number: "residual is
+        non-positive" states a measurement, so the one blocker that HAD been
+        established -- nothing is certified -- was never named, and the reader
+        was told the scheme sits 40 bits short instead of unassessed.
+        """
+        return ('over_certified_components' if self.certified_components
+                else 'no_certified_components')
+
+    @property
     def minimum_low(self) -> float:
         """Worst-case minimum over CERTIFIED components only."""
         certified = self.certified_components
@@ -310,8 +335,19 @@ class SecurityBudget:
 
     @property
     def binding_component(self) -> Component:
-        """Which certified component caps the minimum."""
-        return min(self.certified_components, key=lambda c: c.bits_low)
+        """Which certified component caps the minimum, or None if none exists.
+
+        `min()` on an empty sequence raises `ValueError: min() iterable argument
+        is empty` -- measured 2026-12-06 -- so a caller asking an
+        all-unanalysed budget what caps it got a Python traceback instead of an
+        answer. `summary` already guarded its own read with
+        `if self.certified_components else None`; moving the guard here gives
+        every caller the same answer, including the ones nobody has written yet.
+        """
+        certified = self.certified_components
+        if not certified:
+            return None
+        return min(certified, key=lambda c: c.bits_low)
 
     @property
     def claimable(self) -> bool:
@@ -332,7 +368,12 @@ class SecurityBudget:
         unestablished = [l.name for l in self.losses if not l.established]
         if unestablished:
             reasons.append(f"unestablished loss(es): {', '.join(unestablished)}")
-        if self.residual_low <= 0.0:
+        if not self.certified_components:
+            # Named BEFORE the residual, because the residual is derived from a
+            # minimum nobody measured: reporting "residual is non-positive"
+            # publishes a subtraction over an absent operand as a measurement.
+            reasons.append("no certified component to bound the minimum")
+        elif self.residual_low <= 0.0:
             reasons.append(
                 f"residual is non-positive ({self.residual_low:.1f} bits)"
             )
@@ -364,11 +405,16 @@ class SecurityBudget:
                 for l in self.losses
             ],
             "capped_by": self.binding_component.name if self.certified_components else None,
+            "minimum_basis": self.minimum_basis,
             "minimum_over_certified": (
                 f"{self.minimum_low:.1f}-{self.minimum_high:.1f}"
+                if self.certified_components else None
             ),
             "total_loss_bits": round(self.total_loss, 1),
-            "residual_bits": f"{self.residual_low:.1f}-{self.residual_high:.1f}",
+            "residual_bits": (
+                f"{self.residual_low:.1f}-{self.residual_high:.1f}"
+                if self.certified_components else None
+            ),
             "claimable": self.claimable,
             "verdict": self.verdict,
         }
