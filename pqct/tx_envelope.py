@@ -239,12 +239,26 @@ class ReplayGuard:
             )
         key = (envelope.chain_id, envelope.nonce)
         if key in self.seen:
-            return False, f"replay: nonce {envelope.nonce} already used"
+            return False, (
+                f"replay: nonce {envelope.nonce} already used "
+                "(recorded in this guard's own nonce store, which has no "
+                "production caller -- the node's replay key is "
+                "(chain_id, txid), not this store)"
+            )
         self.seen.add(key)
         # The accept reason states its own scope. An unscoped guard that said
         # plain "accepted" was indistinguishable from a chain-bound one to
         # every caller reading the reason, which is the shape this module's
         # docstring already commits to for its store populations.
+        #
+        # THE REFUSAL REASON STATED ITS OWN STORE FOR THE SAME REASON, and
+        # 2026-12-22 measured the asymmetry: the accept half was repaired on
+        # 2026-12-16 and the refusal half was left as the bare
+        # "replay: nonce N already used". A caller reading
+        # `(False, 'replay: nonce 7 already used')` cannot tell whether the
+        # NODE refused the transaction -- enforcement -- or a guard with zero
+        # production callers did, which is the fact LIMITATIONS 3 publishes
+        # and the reason string was hiding.
         if self.chain_scoped:
             return True, "accepted"
         return True, (

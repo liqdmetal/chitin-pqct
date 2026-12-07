@@ -120,8 +120,17 @@ DOCUMENTED_PRODUCTION_SITES = {
 #: NO call was added to production code: the production figure for this name is
 #: still zero and is asserted by its own arm above. The eleven are test-side
 #: evidence for a stated rule, which is exactly what this count exists to show.
+#:
+#: `check_and_record` moved 24 -> 29 on 2026-12-22, and this delta is recorded
+#: for the same reason. tests/test_a_refusal_reason_names_its_own_store.py adds
+#: exactly five calls, all to the guard directly: one accepted + one refused in
+#: the shared `_refusal()` helper that three arms use, one in the accept side of
+#: the scope-versus-store arm, one in the substring arm, and one in the by-value
+#: control that must see the pre-fix blob answer with the bare phrase. Again NO
+#: call was added to production code: the production figure for this name is
+#: still zero and is asserted by its own arm above.
 DOCUMENTED_TEST_CALLERS = {
-    "check_and_record": 24,
+    "check_and_record": 29,
     "authorize_spend": 13,
     "address_for": 1,
     "authorization_message": 9,
