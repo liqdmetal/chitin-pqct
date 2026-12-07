@@ -18,9 +18,14 @@ Design rules
 3. SELF-DESCRIBING PARAMS: n and q ride in the header at full width. The
    bounded, minimal integer encoding is shared with the V2 ring and HMC
    transcripts, including moduli wider than 32 bits.
-4. VERSIONED + DOMAIN-SEPARATED: the magic string carries a version and the
-   word EXPERIMENTAL, so these bytes can never be confused with a production
-   format.
+4. NOT FRAMED BY THIS MODULE: `MAGIC` below is a RESERVED TAG, not a header
+   this module writes. No encoder here emits it, and no decoder here looks for
+   it; the versioned, domain-separated frame around a transaction belongs to
+   `pqct.public_transaction` (`CHITIN-PUBLIC-TX-EXPERIMENTAL-V2`). Keeping the
+   constant here is what makes the transaction layer's tag findable from the
+   format module, and it is deliberately NOT re-exported at the package root --
+   a caller who framed bytes with the name this module defines would produce
+   something the transaction decoder refuses.
 
 What this module deliberately does NOT do: claim the encoded proof is sound.
 It is a faithful byte representation of a research construction.
@@ -34,6 +39,14 @@ from .hmc import HMCError
 from .ring_commitment import RingElement, ToyParameters
 from .encoding import bigint, ring_parameters, uint, MAX_MODULUS_BITS
 
+# A RESERVED TAG, NOT A HEADER: measured 2026-12-22 at ed3c6955, no function in
+# this module binds `MAGIC` at all (zero Name nodes inside every FunctionDef),
+# so no byte any encoder here returns starts with it. The on-wire frame is
+# `pqct.public_transaction.MAGIC` == b"CHITIN-PUBLIC-TX-EXPERIMENTAL-V2", and
+# the two are different constants: 25 bytes vs 32, sharing a 7-character
+# prefix. A caller who imported the package-level name and framed a payload
+# with it got `CodecError: unsupported transaction format` from the real
+# decoder, which is the correct refusal for the wrong reason.
 MAGIC = b"CHITIN-TX-EXPERIMENTAL-V1"
 
 

@@ -72,7 +72,16 @@ from .transaction_proof import TransactionProofError
 from .transaction_proof import TransactionVerification
 from .transaction_proof import prove_transaction
 from .transaction_proof import verify_transaction
-from .wire_codec import CodecError, MAGIC
+# NOTE: `MAGIC` is deliberately NOT re-exported here. `pqct.wire_codec.MAGIC`
+# is a RESERVED TAG that no encoder in that module emits, and the frame around a
+# transaction is `pqct.public_transaction.MAGIC` -- a DIFFERENT constant, 32
+# bytes against 25. Publishing the tag at the package root put a name in front
+# of a caller that looked like the transaction magic and was not: framing a
+# payload with it gets `CodecError: unsupported transaction format` from the
+# real decoder. Measured 2026-12-22 at d4f24bf: zero imports of the package-root
+# name anywhere under pqct/, tests/, tools/ or scripts/, and it was never in
+# `__all__`, so this removes no documented API.
+from .wire_codec import CodecError
 from .wire_codec import decode_element, decode_matrix, decode_params, decode_vector
 from .wire_codec import encode_element, encode_matrix, encode_params, encode_vector
 from .tx_envelope import EnvelopeError, ReplayGuard, TransactionEnvelope

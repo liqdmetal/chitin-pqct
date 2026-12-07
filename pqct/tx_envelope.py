@@ -62,7 +62,6 @@ import hashlib
 from dataclasses import dataclass
 
 from .wire_codec import (
-    MAGIC,
     CodecError,
     _Reader,
     _put_uint,
