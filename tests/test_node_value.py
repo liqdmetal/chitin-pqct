@@ -185,17 +185,26 @@ class NodeValueTests(unittest.TestCase):
         self.assertTrue(self.node.submit(payload)[0])
 
     def test_failed_seal_has_no_partial_notes_replay_or_block_effects(self):
+        """A seal that FAILS publishes nothing -- still reachable, still tested.
+
+        The expiry route this test used to take is now closed by design: an
+        entry that can never be included is refused at admission, and one that
+        goes stale while waiting is dropped with a recorded reason while the
+        block still seals (tests/test_node_inclusion_liveness.py). A seal can
+        still fail for a different reason -- the committed root can move under
+        a pending entry -- so the atomicity property is still reachable and
+        still has to hold.
+        """
         self.assertTrue(self._submit()[0])
-        envelope = replace(self._envelope(2), expiry_height=0)
-        _, proof = self._proof_for(envelope)
-        payload = PublicTransaction(self.config.profile_id, envelope, proof.public_proof(),
-                                    proof_only=True).encode(self.config)
-        self.assertTrue(self.node.submit(payload)[0])
+        # Move the committed root out from under the pending entry. seal_block
+        # revalidates the whole mempool against current state, so this must be
+        # refused -- and refused without publishing any of it.
+        self.node.state_root = bytes(range(32))
         before = dict(self.node.registry.unspent), set(self.node.guard.seen), self.node.state_root
         with self.assertRaises(ValueError):
             self.node.seal_block()
         self.assertEqual((self.node.registry.unspent, self.node.guard.seen, self.node.state_root), before)
-        self.assertEqual((self.node.height, len(self.node.blocks), len(self.node.mempool)), (0, 0, 2))
+        self.assertEqual((self.node.height, len(self.node.blocks), len(self.node.mempool)), (0, 0, 1))
 
     def test_pending_double_spend_rejected_without_consuming_committed_notes(self):
         self.assertTrue(self._submit(nonce=1)[0])

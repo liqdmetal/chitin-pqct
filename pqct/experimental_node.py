@@ -159,7 +159,8 @@ class ExperimentalNode:
         with self._lock:
             try:
                 registry, seen = self._pending_state()
-                self._verify(payload, registry, seen, self.height)
+                self._verify(payload, registry, seen,
+                             self._inclusion_height())
                 return True, "valid"
             except (ValueError, TypeError, OverflowError, AttributeError) as error:
                 return False, str(error)
@@ -169,7 +170,8 @@ class ExperimentalNode:
         with self._lock:
             try:
                 registry, seen = self._pending_state()
-                accepted = self._verify(payload, registry, seen, self.height)
+                accepted = self._verify(payload, registry, seen,
+                                         self._inclusion_height())
             except (ValueError, TypeError, OverflowError, AttributeError) as error:
                 self.rejections.append(str(error))
                 return False, str(error)
@@ -187,9 +189,53 @@ class ExperimentalNode:
                     del self.mempool[index:]
                     return
 
+    def _inclusion_height(self) -> int:
+        """The only height a transaction admitted now can ever be included at.
+
+        Every seal clears the mempool and moves the state root, so a payload
+        validated against the current root has exactly ONE candidate block: the
+        next one. Admission therefore has to judge expiry at that height, not at
+        the current one. Judging it at the current height accepts work this node
+        can never commit, and the unusable entry then blocked sealing forever --
+        seal_block revalidates the whole mempool, so one such entry halted every
+        later block, and the only exit was evict(txid) for a transaction the
+        operator had been told was accepted.
+        """
+        return self.height + 1
+
+    def _drop_unincluded_expiries(self) -> None:
+        """Drop pending entries that expired before the block they would join.
+
+        Liveness rule: sealing is never halted by an entry the node would no
+        longer admit. Admission refuses an already-expired envelope
+        (_inclusion_height), but an entry admitted at one height can go stale
+        while it waits -- that is ordinary mempool life, not malformed input --
+        so this path stays reachable by test and must keep working if admission
+        is ever loosened. A rule reachable only through another guard stops
+        being tested the moment the first one changes.
+
+        Dropped from the first expired entry's index onward, matching evict(): a
+        later pending transfer may spend an output of the dropped entry, so
+        keeping it would leave a reservation chain that cannot validate.
+        """
+        height = self._inclusion_height()
+        for index, pending in enumerate(self.mempool):
+            if not pending.envelope.is_expired(height):
+                continue
+            dropped = len(self.mempool) - index
+            noun = "entry" if dropped == 1 else "entries"
+            self.rejections.append(
+                f"expired before inclusion: txid={pending.txid.hex()[:16]} "
+                f"expiry={pending.envelope.expiry_height} < inclusion height "
+                f"{height} (dropped {dropped} pending {noun})"
+            )
+            del self.mempool[index:]
+            return
+
     def seal_block(self) -> Block:
         """Revalidate and atomically publish notes, replay markers and block."""
         with self._lock:
+            self._drop_unincluded_expiries()
             registry, seen = _copy_registry(self.registry), set(self.guard.seen)
             for pending in self.mempool:
                 accepted = self._verify(pending.payload, registry, seen, self.height + 1)

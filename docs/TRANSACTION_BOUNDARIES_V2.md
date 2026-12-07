@@ -76,7 +76,18 @@ from the profile. Ownership signatures are necessary in addition to these
 equality checks; a valid balanced proof alone cannot authorize arbitrary notes.
 
 Admission reserves transitions in the mempool but does not consume committed
-notes or replay markers. Pending double spends are checked against a temporary
+notes or replay markers. Admission judges expiry at the height the entry can
+actually be included at, which is the NEXT block: every seal clears the mempool
+and moves the state root, so a payload validated against the current root has
+exactly one candidate block. An envelope already expired there (`expiry <=
+height`) is refused on arrival, because accepting it produced work the node
+could never commit -- and because `seal_block` revalidates the whole mempool,
+one such entry then blocked every later block, including good ones, with
+`evict(txid)` as the only exit. Sealing additionally drops any pending entry
+that expired while waiting, from that entry's index onward (matching `evict`,
+since a later pending transfer may spend its output), records the drop with the
+txid and both heights in `rejections`, and still seals the block. Liveness rule:
+sealing is never halted by an entry the node would no longer admit. Pending double spends are checked against a temporary
 overlay. Eviction releases reservations, including later dependent entries.
 Sealing revalidates the complete block at its new height in a temporary registry
 and publishes registry, replay markers and block state together under the node
