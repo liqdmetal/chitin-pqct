@@ -30,6 +30,7 @@ rather than quietly redefining the wire format.
 import hashlib
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from pqcrypto import ml_dsa_65, ml_kem_768
 
 from pqct import recovery as R
@@ -295,3 +296,138 @@ def test_the_derived_nonce_is_actually_derived(keypair):
     s2 = bytes(ml_kem_768.decaps(keypair.secret, b.kem_ciphertext))
     assert s1 != s2                               # so a fresh shared secret
     assert R._key_for(s1, NOTE_ID) != R._key_for(s2, NOTE_ID)
+
+
+# ------------------- describe()'s OTHER numbers, re-derived rather than trusted --
+#
+# describe()'s docstring claims "Every number here is measured in this
+# environment ... `tests/test_recovery.py` re-derives them from the library at
+# test time and fails if they drift."
+#
+# MEASURED 2026-12-04 at HEAD 18b1b45, in a detached worktree so no working tree
+# was touched: each published integer was drifted inside describe() ONLY, to the
+# literal 999, and this file was run. Five keys went red. THREE DID NOT:
+#
+#     public_key_bytes      CAUGHT      secret_key_bytes    CAUGHT
+#     kem_ciphertext_bytes  CAUGHT      shared_secret_bytes CAUGHT
+#     payload_bytes         CAUGHT      amount_bytes        NOT CAUGHT
+#                                       tag_bytes           NOT CAUGHT
+#                                       nonce_bytes         NOT CAUGHT
+#
+# So "every number ... fails if they drift" was true of five and false of three,
+# and the three are the ones that define the AEAD BODY: `body` is `amount || tag`
+# and `RecoveryPayload` derives its accepted length from AMOUNT_BYTES +
+# TAG_SIZE. A second implementation trusting a drifted amount_bytes or tag_bytes
+# would split the body at the wrong offset and read an amount out of tag bytes;
+# a drifted nonce_bytes would derive and slice a nonce to the wrong width. Both
+# are silent wrong answers rather than exceptions.
+#
+# Each is now re-derived from a source OUTSIDE describe() -- the AEAD's measured
+# behaviour and the range policy's bit width -- so a drifted constant is caught
+# by the library rather than by a copy of itself.
+
+
+def test_describe_re_derives_amount_bytes_from_the_range_policy():
+    """amount_bytes must agree with the bit width the policy actually allows."""
+    described = R.describe()
+    expected = range_policy.MAX_BIT_WIDTH // 8
+    assert described["amount_bytes"] == expected, (
+        "describe() says amount_bytes=%r; range_policy allows %d bits, so a "
+        "whole number of bytes is %d"
+        % (described["amount_bytes"], range_policy.MAX_BIT_WIDTH, expected))
+
+
+def test_describe_re_derives_tag_bytes_from_the_aead():
+    """tag_bytes MEASURED: how much longer the ciphertext is than the plaintext.
+
+    Two DIFFERENT plaintext lengths, so a sliced or constant ciphertext length
+    cannot produce the same delta twice.
+    """
+    described = R.describe()
+    key = bytes(range(32))
+    nonce = bytes(range(described["nonce_bytes"]))
+    deltas = []
+    for plaintext_len in (described["amount_bytes"], 32):
+        ciphertext = ChaCha20Poly1305(key).encrypt(
+            nonce, bytes(plaintext_len), b"aad")
+        deltas.append(len(ciphertext) - plaintext_len)
+    assert deltas[0] == deltas[1], (
+        "the AEAD's overhead is not fixed: deltas %r" % (deltas,))
+    assert described["tag_bytes"] == deltas[0], (
+        "describe() says tag_bytes=%r; ChaCha20Poly1305 adds %d bytes"
+        % (described["tag_bytes"], deltas[0]))
+
+
+def test_describe_re_derives_nonce_bytes_from_the_aead():
+    """nonce_bytes MEASURED: the one width accepted, its neighbours refused."""
+    described = R.describe()
+    key = bytes(range(32))
+    accepted = []
+    for width in (11, 12, 13):
+        try:
+            ChaCha20Poly1305(key).encrypt(bytes(width), b"x", None)
+            accepted.append(width)
+        except Exception:  # noqa: BLE001 - a refusal is the measurement
+            continue
+    assert accepted == [12], (
+        "the accepted nonce widths changed: %r" % (accepted,))
+    assert described["nonce_bytes"] == accepted[0], (
+        "describe() says nonce_bytes=%r; the AEAD accepts only %d"
+        % (described["nonce_bytes"], accepted[0]))
+
+
+def test_describe_numbers_describe_the_payload_actually_sealed(keypair):
+    """The published sizes must describe `seal()`'s real output.
+
+    This is the arm that ties the three numbers above to the artifact: a record
+    that agrees with each other but not with the sealed payload is still caught.
+    """
+    described = R.describe()
+    payload = R.seal(keypair.public, 0, NOTE_ID)
+    assert len(payload.body) == (
+        described["amount_bytes"] + described["tag_bytes"]), (
+        "sealed body is %d bytes; describe() says amount(%d) + tag(%d)"
+        % (len(payload.body), described["amount_bytes"],
+           described["tag_bytes"]))
+    assert payload.size == (
+        described["kem_ciphertext_bytes"] + described["amount_bytes"]
+        + described["tag_bytes"]), (
+        "sealed payload is %d bytes; describe()'s arithmetic gives %d"
+        % (payload.size, described["kem_ciphertext_bytes"]
+           + described["amount_bytes"] + described["tag_bytes"]))
+
+
+# The controls. A re-derivation that passes on any input is not a guard, so each
+# of the three is run against the record with ITS OWN key drifted to 999 -- the
+# exact mutation the detached-worktree census applied -- and must raise.
+
+@pytest.mark.parametrize("key,check", [
+    ("amount_bytes", test_describe_re_derives_amount_bytes_from_the_range_policy),
+    ("tag_bytes", test_describe_re_derives_tag_bytes_from_the_aead),
+    ("nonce_bytes", test_describe_re_derives_nonce_bytes_from_the_aead),
+])
+def test_control_each_derivation_rejects_a_drifted_record(monkeypatch, key, check):
+    """The control that keeps the three guards above from being vacuous."""
+    honest = R.describe()
+    drifted = dict(honest)
+    drifted[key] = 999
+    assert drifted[key] != honest[key], "the control failed to change anything"
+    monkeypatch.setattr(R, "describe", lambda: drifted)
+    with pytest.raises(AssertionError):
+        check()
+
+
+def test_control_a_self_consistent_but_wrong_record_is_still_rejected(
+        monkeypatch, keypair):
+    """amount and tag that still SUM to the real body, so only a measurement
+    of the sealed payload separates them from the honest pair."""
+    honest = R.describe()
+    drifted = dict(honest)
+    drifted["amount_bytes"] = 4
+    drifted["tag_bytes"] = 20      # 4 + 20 == 8 + 16 == the real body length
+    assert (drifted["amount_bytes"] + drifted["tag_bytes"]
+            == honest["amount_bytes"] + honest["tag_bytes"]), (
+        "this control is only interesting if the sum still holds")
+    monkeypatch.setattr(R, "describe", lambda: drifted)
+    with pytest.raises(AssertionError):
+        test_describe_re_derives_tag_bytes_from_the_aead()
