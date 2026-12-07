@@ -325,6 +325,45 @@ class GrindingReport:
             return "minimum_weight_not_a_count"
         if self.minimum_weight_seen > self.nominal_weight:
             return "minimum_weight_exceeds_nominal"
+        # THE FLAG HAD NO GUARD AT ALL, AND IT IS THE FIELD THAT DECIDES
+        # WHETHER A WEAKENING IS PUBLISHED OR SILENCED.
+        #
+        # Every other field on this report has been type- and
+        # consistency-checked: the three counts, both nominals and both
+        # minima. `peak_ever_below_nominal` was read by three branches
+        # (`bound_unavailable`, `verdict`'s WEAKENED arm, `summary`) and
+        # validated by none, so it could carry any object at all.
+        #
+        # MEASURED 2026-12-20 on DESKTOP-V52NF2O by constructing
+        # `GrindingReport` directly, every numeric field a real reading:
+        #
+        #   minimum_peak_seen 32, nominal_peak 64, flag False -> the
+        #      all-clear "peak is always exactly 64 (by construction of
+        #      the sampler) ... grinding buys at most 2^-10.0"
+        #   the same with flag None       -> the same all-clear
+        #   the same with flag "false"    -> WEAKENED (a truthy string)
+        #   the same with flag 2          -> WEAKENED (a truthy int)
+        #   minimum_peak_seen 64 == nominal, flag True -> "WEAKENED: a
+        #      zeta with peak 64 < 64 appeared"
+        #
+        # The first two are the dangerous direction and they are the
+        # absent-as-zero shape this lane keeps finding: the report's own
+        # minimum_peak_seen says the margin WAS ground down, and a falsy
+        # flag published the sentence that says it never was. The last is
+        # the same disagreement read backwards -- a WEAKENED verdict over
+        # a comparison that is false.
+        #
+        # Two causes, because the remedies differ. A non-bool is a shape
+        # fault in whatever assembled the report, and no reading of it is
+        # possible. A bool that contradicts the peaks is a report whose
+        # fields disagree, so the flag cannot be trusted over the
+        # measurement and the measurement cannot be published under a
+        # flag that denies it.
+        if type(self.peak_ever_below_nominal) is not bool:
+            return "peak_flag_not_a_bool"
+        if self.peak_ever_below_nominal != (
+                self.minimum_peak_seen < self.nominal_peak):
+            return "peak_flag_contradicts_the_peaks"
         if self.peak_ever_below_nominal or self.zero_divisors_found:
             return "favourable_zeta_found"
         # AN IMPOSSIBLE COUNT IS NOT AN UNASKED QUESTION.
@@ -508,6 +547,28 @@ class GrindingReport:
                 f"BROKEN: {self.zero_divisors_found} zero-divisor zeta(s) "
                 f"found in {self.attempts} attempts -- grinding to a "
                 "degenerate challenge is feasible"
+            )
+        if self.bound_unavailable == "peak_flag_not_a_bool":
+            return (
+                f"NOT A FLAG: peak_ever_below_nominal is "
+                f"{self.peak_ever_below_nominal!r} "
+                f"({type(self.peak_ever_below_nominal).__name__}), not a "
+                "bool -- this field records whether any simulated zeta "
+                "fell below the nominal peak, and a non-bool records "
+                "neither yes nor no, so neither the all-clear nor a "
+                "WEAKENED verdict may be published over it"
+            )
+        if self.bound_unavailable == "peak_flag_contradicts_the_peaks":
+            return (
+                f"CONTRADICTORY REPORT: peak_ever_below_nominal is "
+                f"{self.peak_ever_below_nominal} while minimum_peak_seen "
+                f"is {self.minimum_peak_seen} and nominal_peak is "
+                f"{self.nominal_peak} -- the flag must be exactly "
+                "(minimum_peak_seen < nominal_peak), so the evidence and "
+                "the sentence drawn from it disagree and neither may be "
+                "published: a falsy flag here suppresses a weakening the "
+                "report itself measured, and a true flag invents one it "
+                "did not"
             )
         if self.peak_ever_below_nominal:
             return (
