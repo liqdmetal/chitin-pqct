@@ -13,7 +13,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
-from stack_check import FORBIDDEN, _is_negated, audit_paths, audit_text
+from stack_check import (
+    FORBIDDEN,
+    _is_negated,
+    audit_paths,
+    audit_text,
+    audit_tree,
+)
 
 
 def flagged(line: str) -> bool:
@@ -54,13 +60,10 @@ class ClaimAuditDetectorTests(unittest.TestCase):
 
     def test_repository_is_currently_clean(self):
         """The live tree must pass its own audit (same code path as the gate)."""
-        root = Path(__file__).resolve().parent.parent
-        hits = []
-        for path in audit_paths():
-            text = path.read_text(encoding="utf-8", errors="replace")
-            for line_no, _why in audit_text(text):
-                hits.append(f"{path.relative_to(root)}:{line_no}")
-        self.assertEqual(hits, [], f"forbidden claims present: {hits}")
+        problems, files_read, _allowed = audit_tree()
+        self.assertEqual(problems, [], f"forbidden claims present: {problems}")
+        # A verdict over zero files is not a clean tree, it is an unread one.
+        self.assertGreater(files_read, 0, "the audit read no files at all")
 
     def test_wrapped_negation_is_allowed(self):
         """Negations that wrap across a line break must not be flagged."""

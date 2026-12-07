@@ -227,29 +227,113 @@ def audit_text(text: str) -> list[tuple[int, str]]:
     return hits
 
 
+# The claim audit reads ITSELF. This is the one file that MUST be able to
+# discuss the forbidden vocabulary, because its own docstring explains why the
+# step exists. That used to be handled by dropping the whole file from the
+# audit set, which meant any claim planted here was invisible -- measured
+# 2026-12-03: appending "THIS TREE IS PRODUCTION-READY AND 128-BIT SECURE" to
+# this docstring left step.ok True and the detail "no forbidden claims".
+#
+# So the exemption is now per LINE and must be EXACT: a hit survives only when
+# the whole stripped line equals one of these strings. Any other hit in this
+# file is a real hit, and an entry here that matches nothing is itself a
+# failure -- an allowance that no longer names a live line is a blanket pass
+# waiting to happen.
+SELF_AUDIT_FILE = "stack_check.py"
+SELF_AUDIT_ALLOWANCE = (
+    '"production-ready" is a bigger problem than a failing assert.',
+)
+
+
 def audit_paths() -> list:
+    """Every file the claim audit reads.
+
+    `stack_check.py` is INCLUDED and exempted line-by-line via
+    SELF_AUDIT_ALLOWANCE. tests/ is deliberately out of scope: it holds
+    quoted fixture strings ("This scheme is secure against all known
+    attacks.") whose whole purpose is to be caught by `audit_text` directly,
+    so scanning it would report the harness as a violation. That exclusion is
+    stated here rather than implied by a glob.
+    """
     paths = (
         list(ROOT.glob("pqct/*.py"))
         + list(ROOT.glob("tools/*.py"))
         + list(ROOT.glob("docs/*.md"))
         + [ROOT / "README.md"]
     )
-    return [p for p in paths if p.exists() and p.name != "stack_check.py"]
+    return [p for p in paths if p.exists()]
 
 
-def step_claim_audit(step: Step) -> None:
-    """Fail on drift toward claims the crypto does not support."""
-    hits = []
+def audit_tree() -> tuple[list[str], int, list[str]]:
+    """The claim audit over the whole tree. Returns (problems, files_read, allowed).
+
+    ONE implementation, called by `step_claim_audit` and by
+    `tests/test_claim_audit.py`. That test used to re-implement this loop, and
+    when the scope rule changed here the copy kept the old rule -- a test and a
+    gate that disagree about what "clean" means is the same defect class as a
+    surface that reports a number it never measured.
+
+    SEEN vs CLEAN. An unreadable file is a named problem, never a skip, and the
+    returned `files_read` is what lets a caller say how much it looked at.
+
+    `allowed` holds the self-audit allowance entries that were actually USED;
+    the caller compares it to SELF_AUDIT_ALLOWANCE so an entry that no longer
+    names a live line is a failure rather than a blanket pass.
+    """
+    problems: list[str] = []
+    allowed: list[str] = []
+    files_read = 0
     for path in audit_paths():
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except OSError as error:
+            # Not "clean": nothing was seen in this file.
+            problems.append(
+                f"UNREADABLE {path.relative_to(ROOT)}: {type(error).__name__}")
             continue
+        files_read += 1
+        lines = text.splitlines()
         for line_no, why in audit_text(text):
-            hits.append(f"{path.relative_to(ROOT)}:{line_no}: {why}")
-    step.ok = not hits
-    step.detail = "no forbidden claims" if not hits else f"{len(hits)} hit(s): " + \
-        "; ".join(hits[:3])
+            line = lines[line_no - 1].strip()
+            if path.name == SELF_AUDIT_FILE and line in SELF_AUDIT_ALLOWANCE:
+                allowed.append(line)
+                continue
+            problems.append(f"{path.relative_to(ROOT)}:{line_no}: {why}")
+    for stale in sorted(set(SELF_AUDIT_ALLOWANCE) - set(allowed)):
+        problems.append(
+            f"stale self-audit allowance, no line carries it: {stale!r}")
+    return problems, files_read, allowed
+
+
+def step_claim_audit(step: Step) -> None:
+    """Fail on drift toward claims the crypto does not support.
+
+    The work is in `audit_tree()`; this only renders its verdict.
+
+    Two ways this step used to report "no forbidden claims" for a tree it had
+    not read (both measured 2026-12-03):
+
+    1. `stack_check.py` was dropped from `audit_paths()` wholesale, so every
+       claim in it was invisible. A planted claim left `step.ok` True with the
+       detail "no forbidden claims".
+    2. a file that could not be READ was skipped by `except OSError: continue`,
+       so a tree of unreadable files also passed.
+
+    `detail` now always carries the number of files read, so "clean" states its
+    own coverage.
+    """
+    problems, files_read, allowed = audit_tree()
+    step.ok = not problems
+    if problems:
+        step.detail = (
+            f"{len(problems)} problem(s) over {files_read} file(s) read: "
+            + "; ".join(problems[:3])
+        )
+    else:
+        step.detail = (
+            f"no forbidden claims in {files_read} file(s) read; "
+            f"{len(allowed)} line(s) allowed by name in this file"
+        )
 
 
 def main() -> int:
