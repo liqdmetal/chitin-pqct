@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .cycle_masking import CycleMask, derive_cycle_mask, relation_response_is_exactly_zero
+from .range_policy import MAX_BIT_WIDTH, MIN_BIT_WIDTH
 from .relations import decompose_unsigned
 
 
@@ -47,6 +48,23 @@ def build_balance_columns(
     """
     if bit_width <= 0:
         raise BalanceCompositionError("bit width must be positive")
+    # The width ceiling lives in ONE place. `range_policy` states k in 1..64 as
+    # the policy's own authority and refuses anything else; this function used
+    # to accept any positive width, so the same question ("is k = 65 legal?")
+    # got two answers depending on which layer was asked. Two implementations
+    # reading this module cannot both be right about that, and a decomposition
+    # the policy calls impossible is not one to compute: k = 100,000 costs
+    # 244 ms and 2.5 MB of columns per call, which is an unbounded amount of
+    # work reachable from a public exported argument.
+    #
+    # Every production caller already pins the width against the profile key
+    # before getting here (balance_transcript.py:116, protocol5.py:433,
+    # transaction_proof.py:242), so this refuses nothing real -- it stops the
+    # API from promising a width the policy does not define.
+    if not MIN_BIT_WIDTH <= bit_width <= MAX_BIT_WIDTH:
+        raise BalanceCompositionError(
+            f"bit width must be within {MIN_BIT_WIDTH}..{MAX_BIT_WIDTH}"
+        )
     if not amounts:
         raise BalanceCompositionError("amount set cannot be empty")
     for amount in amounts:
