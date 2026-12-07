@@ -98,7 +98,7 @@ def main() -> None:
             ),
         }
 
-    print(json.dumps({
+    payload = {
         "warning": (
             "tests ACCEPTED honest g/z_g/z_b,i samples against Gao's OWN "
             "claimed D_{1,T1}/D_{2,T2} law (paper text lines 2030-2031, "
@@ -112,9 +112,51 @@ def main() -> None:
         "g": run("g (claimed D_{1,T1})", result.honest_g_samples, t_profile),
         "z_g": run("z_g (claimed D_{2,T2})", result.honest_zg_samples, opening_profile),
         "z_b,i": run("z_b,i (claimed D_{2,T2})", result.honest_zb_samples, opening_profile),
-    }, indent=2))
+    }
+    print(json.dumps(payload, indent=2))
+    return exit_status(payload)
+
+
+def exit_status(payload: dict) -> int:
+    """Encode this run's verdict in the EXIT STATUS, not only in stdout.
+
+    A chi-square verdict that only ever leaves this process as text is a verdict
+    no CI reads. MEASURED here 2026-12-03, before this existed, by driving
+    ``main()`` with the sampler stubbed over the three reachable outcomes
+    (no accepted samples / all samples off-support / too few usable bins):
+    every one printed a JSON ``error`` object for all three marginals and the
+    process still exited **0**, byte-identical in status to a clean pass. A
+    goodness-of-fit run that COULD NOT BE COMPUTED was, to a test runner or a
+    ``&&`` chain, indistinguishable from one that fit perfectly -- this tree's
+    standing defect class, on its own statistical instrument.
+
+    The three states are now three codes, so ``&&`` and CI can tell them apart:
+
+        0  every marginal ran AND none rejected the claimed law
+        1  at least one marginal REJECTED the claimed law (a real finding)
+        2  at least one marginal could NOT be measured (no verdict at all)
+
+    2 outranks 1 on purpose: an unmeasured marginal means the run does not
+    support the 'all marginals fit' claim even if the others passed, and
+    reporting a REJECT when part of the evidence is missing would overstate
+    what was shown.
+    """
+    states = []
+    for key in ("g", "z_g", "z_b,i"):
+        node = payload.get(key) or {}
+        if "error" in node:
+            states.append("unmeasured")
+        elif node.get("p_value") is not None and node["p_value"] < 0.01:
+            states.append("rejected")
+        else:
+            states.append("fits")
+    if "unmeasured" in states:
+        return 2
+    if "rejected" in states:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
 

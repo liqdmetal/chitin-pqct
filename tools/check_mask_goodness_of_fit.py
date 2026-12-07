@@ -57,8 +57,19 @@ def main() -> None:
         for value, weight in zip(t_profile.support, weights)
     }
 
-    result = chi_square_goodness_of_fit(observed, expected, min_expected=5.0)
-    print(json.dumps({
+    try:
+        result = chi_square_goodness_of_fit(observed, expected, min_expected=5.0)
+    except Exception as error:  # noqa: BLE001 -- report, don't hide
+        payload = {
+            "sigma": str(t_profile.sigma),
+            "tail": t_profile.tail,
+            "t1": str(t1),
+            "samples": len(coefficients),
+            "error": str(error),
+        }
+        print(json.dumps(payload, indent=2))
+        return 2
+    payload = {
         "warning": (
             "tests the FINITE reference sampler against its OWN claimed "
             "PMF; does not establish agreement with Gao's exact infinite "
@@ -77,8 +88,10 @@ def main() -> None:
             "FAILS to reject fit (p>=0.01)" if result.p_value >= 0.01
             else "REJECTS fit (p<0.01) -- sampler does not match its own claimed law"
         ),
-    }, indent=2))
+    }
+    print(json.dumps(payload, indent=2))
+    return 0 if result.p_value >= 0.01 else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
