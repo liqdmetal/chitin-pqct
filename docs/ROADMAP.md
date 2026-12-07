@@ -60,7 +60,18 @@
   identity `sum_j 2^j c_j == 0`, never mod q. (3) modulus coverage `2^k <= q`,
   which is REPORTED and deliberately NOT a rejection — the paper profile itself
   declares 64-bit amounts against a 49-bit q, so a coverage guard would outlaw
-  the source profile. The bounds that matter: at toy q=12289 the pair
+  the source profile. WHERE it is reported, because the word needs a surface:
+  `parameter_validation.validate_protocol1_parameters` carries
+  `modulus_covers_amounts`, `amount_is_single_ring_element` and
+  `collision_witness` on its result, and its note names 2^k, the modulus bit
+  length and the colliding pair. MEASURED 2026-12-03 at `8954e16`, that sentence
+  was true of nothing: **0** production sites in `pqct/` or `tools/` asked the
+  predicate, and a covering and a not-covering profile validated identically --
+  the paper profile, itself the not-covering case, reported just
+  `precondition OK`. The predicate was always exact (a 12,672-profile sweep
+  found no violation in any arm); the gap was REACH, not arithmetic. Pinned by
+  `tests/test_bound3_coverage_is_reported.py` (12 tests, 2 controls that pass on
+  both trees). The bounds that matter: at toy q=12289 the pair
   (credit 4094, debit 4094+q) fits every range gate and is the SAME element of
   Z_q, so a mod-q conservation check would mint it while the exact check rejects
   it at -q. Residual: the wire format does not yet STATE `k` per profile beyond
@@ -79,11 +90,11 @@
   rule 3 -- "`params.k` is never the amount width" -- is ENFORCED rather than
   only stated by `tests/test_amount_ceiling_rule3.py`: an AST census over
   `pqct/` and `tools/` resolves each amount-bound call's width argument through
-  local aliases and fails on any site deriving it from `params.k`. Measured 19
-  amount-bound call sites -- **18 in `pqct/`, 1 in `tools/`**, across five
+  local aliases and fails on any site deriving it from `params.k`. Measured 21
+  amount-bound call sites -- **20 in `pqct/`, 1 in `tools/`**, across five
   callees (`decompose_unsigned` 8, `amount_fits` 5, `amount_upper_bound` 3,
-  `modulus_covers_amounts` 2, `collision_witness` 1) -- **0** reading
-  `params.k`. The 19 is now a FIGURE rather than a recital: rule 3's census can
+  `modulus_covers_amounts` 3, `collision_witness` 2) -- **0** reading
+  `params.k`. The 21 is now a FIGURE rather than a recital: rule 3's census can
   answer "is the rule broken" and "did I parse any file", and cannot answer
   "how many sites did I judge", so the population was unmeasured and the
   guarantee shrank silently whenever a package stopped being reached or a

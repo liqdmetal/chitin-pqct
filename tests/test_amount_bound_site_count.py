@@ -2,7 +2,7 @@
 
 `docs/ROADMAP.md` states, as the evidence for rule 3 of `docs/AMOUNT_CEILING.md`:
 
-    Measured 19 amount-bound call sites, **0** reading `params.k`.
+    Measured 21 amount-bound call sites, **0** reading `params.k`.
 
 The ZERO is enforced. `tests/test_amount_ceiling_rule3.py` walks `pqct/` and
 `tools/`, resolves each amount-bound call's width argument through local aliases,
@@ -11,11 +11,17 @@ and fails on any site deriving it from `params.k`. That census returns
 rule broken" and "did I read anything", and it cannot answer "how many sites did
 I judge". The 19 was measured once, by hand, in prose, with no instrument able to
 disagree with it later.
-
 MEASURED 2026-11-29 by running the same walk and counting EVERY amount-bound call
 rather than only the violating ones: **19** sites -- `pqct/` 18, `tools/` 1 --
 across 5 callees (`decompose_unsigned` 8, `amount_fits` 5, `amount_upper_bound`
-3, `modulus_covers_amounts` 2, `collision_witness` 1). So the document's number
+3, `modulus_covers_amounts` 2, `collision_witness` 1). RE-MEASURED 2026-12-03 at
+`8954e16`: **21** sites -- `pqct/` 20, `tools/` 1 -- with
+`modulus_covers_amounts` 3 and `collision_witness` 2, the two extra being
+`pqct/parameter_validation.py`'s new coverage report. The count MOVED because a
+commit legitimately added sites, and it is pinned as a number precisely so that
+motion is a deliberate restatement rather than an unnoticed drift: the guards
+going red is the instrument working, not a problem with the change. So the
+document's number
 is TRUE, and that is exactly the state this repo has decided to stop accepting:
 `f7b2530` fixed a true "54 HMCKey sites" that was a count nobody could re-check,
 and `e94004b` fixed a true site count left stale in five other documents. A true
@@ -33,7 +39,7 @@ pins the second.
 
 THE COUNT IS PINNED AS A NUMBER *AND AS A PER-CALLEE BREAKDOWN*, because a bare
 total hides the failure that matters most: a new amount-bound callee arriving
-while an existing one's sites disappear leaves 19 reading as 19. The breakdown
+while an existing one's sites disappear leaves 21 reading as 21. The breakdown
 makes a substitution visible, and the failure message names every site so a
 legitimate addition is diagnosed in one step rather than by re-deriving the walk.
 
@@ -43,7 +49,7 @@ counter over synthetic sources and prove it counts a site it is shown, counts
 zero for a source with no amount-bound call, and separates a violation from a
 merely-counted site (a site reading `params.k` is counted here AND flagged by
 rule 3's census -- the two instruments must agree about what a site is). Without
-those, a counter that returned 19 for any input would pass this file.
+those, a counter that returned 21 for any input would pass this file.
 """
 
 import ast
@@ -60,15 +66,15 @@ import test_amount_ceiling_rule3 as rule3  # noqa: E402
 
 #: The figure `docs/ROADMAP.md` states, and the breakdown that makes a
 #: substitution visible where a bare total would hide it.
-DOCUMENTED_TOTAL = 19
+DOCUMENTED_TOTAL = 21
 DOCUMENTED_BY_CALLEE = {
     "decompose_unsigned": 8,
     "amount_fits": 5,
     "amount_upper_bound": 3,
-    "modulus_covers_amounts": 2,
-    "collision_witness": 1,
+    "modulus_covers_amounts": 3,
+    "collision_witness": 2,
 }
-DOCUMENTED_BY_PACKAGE = {"pqct": 18, "tools": 1}
+DOCUMENTED_BY_PACKAGE = {"pqct": 20, "tools": 1}
 
 
 def _amount_bound_sites(text, filename="<memory>"):
@@ -151,7 +157,7 @@ class AmountBoundSiteCount(unittest.TestCase):
     # ------------------------------------------------------------- controls --
 
     def test_control_the_counter_counts_a_site_it_is_shown(self):
-        """CONTROL: a counter returning 19 for any input would pass above."""
+        """CONTROL: a counter returning 21 for any input would pass above."""
         source = "y = decompose_unsigned(7, width)\n"
         sites = _amount_bound_sites(source)
         self.assertEqual(1, len(sites))
