@@ -176,11 +176,47 @@ class ReplayGuard:
     Merging them back into one attribute would make 'the node has recorded
     this transaction' and 'the nonce namespace has consumed 7' the same
     unlabelled fact, which is exactly what a reader cannot tell apart.
+
+    `chain_id=b""` MEANS UNSCOPED, AND THAT IS A FAIL-OPEN DEFAULT. MEASURED
+    2026-12-16 at `9fedc07`: the chain check was `if self.chain_id and ...`,
+    so a guard built with no `chain_id` accepted envelopes from EVERY chain --
+    three envelopes on chains A, B and C, all nonce 7, were all accepted by
+    one guard -- while the sentence above promised it "rejects duplicate
+    (chain_id, nonce) pairs" with no hint that chain scoping is optional. The
+    two states were indistinguishable: the value is `b""` either way, there
+    was no attribute saying which state the guard was in, and the accept
+    reason was the bare string `"accepted"` in both. An empty `chain_id`
+    cannot be a real scope -- `TransactionEnvelope.__post_init__` refuses it
+    ("chain_id must not be empty (no domain separation)") -- so `b""` is
+    unambiguously the unscoped sentinel, and the defect is that nothing said
+    so rather than that the value is ambiguous.
+
+    The store keys are NOT affected: `key = (envelope.chain_id, nonce)` still
+    carries the envelope's own chain, so an unscoped guard never conflates two
+    chains in one namespace. What it skips is the wrong-chain REFUSAL.
+
+    Nothing in the shipped node reaches this default: `ExperimentalNode`
+    validates `1 <= len(chain_id) <= 64` before constructing its guard, so the
+    wildcard is a test-side convenience. It is stated here, published on the
+    object as `chain_scoped`, and named in the accept reason so a caller who
+    forgot the argument cannot read a clean verdict as a chain-bound one.
     """
 
     seen: set = None
     seen_txids: set = None
     chain_id: bytes = b""
+
+    @property
+    def chain_scoped(self) -> bool:
+        """Whether this guard refuses envelopes from another chain.
+
+        `False` means the guard accepts any chain, which is the fail-open
+        default. It exists so a caller can ASK, rather than inferring the
+        mode from `chain_id == b""` -- the same value a real chain id could
+        never take, but an inference a reader should not have to make.
+        """
+        return bool(self.chain_id)
+
 
     def __post_init__(self) -> None:
         if self.seen is None:
@@ -191,7 +227,7 @@ class ReplayGuard:
     def check_and_record(
         self, envelope: TransactionEnvelope, current_height: int
     ) -> tuple[bool, str]:
-        if self.chain_id and envelope.chain_id != self.chain_id:
+        if self.chain_scoped and envelope.chain_id != self.chain_id:
             return False, (
                 f"wrong chain: envelope {envelope.chain_id!r} != node "
                 f"{self.chain_id!r}"
@@ -205,7 +241,16 @@ class ReplayGuard:
         if key in self.seen:
             return False, f"replay: nonce {envelope.nonce} already used"
         self.seen.add(key)
-        return True, "accepted"
+        # The accept reason states its own scope. An unscoped guard that said
+        # plain "accepted" was indistinguishable from a chain-bound one to
+        # every caller reading the reason, which is the shape this module's
+        # docstring already commits to for its store populations.
+        if self.chain_scoped:
+            return True, "accepted"
+        return True, (
+            "accepted (guard is unscoped: chain_id was not supplied, so no "
+            "envelope was checked against a chain)"
+        )
 
 
 __all__ = [

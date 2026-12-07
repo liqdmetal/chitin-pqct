@@ -109,8 +109,19 @@ DOCUMENTED_PRODUCTION_SITES = {
 #: the guard's own nonce semantics are unchanged by the store split). No call was
 #: added to production code; the production figure for this name is still zero
 #: and is asserted separately.
+#:
+#: `check_and_record` moved 13 -> 24 on 2026-12-16, and this delta is recorded
+#: for the same reason. tests/test_replay_guard_scope_is_stated.py adds exactly
+#: eleven calls, all to the guard directly, because the scope fix had to measure
+#: what the unscoped mode does and does not give up -- three in the unscoped
+#: accept-reason arm, one in the scoped arm, two in the replay-refusal arm, two
+#: in the namespace-separation arm, one in the wrong-chain arm, and two in the
+#: by-value control that must see the pre-fix guard accept three chains. Again
+#: NO call was added to production code: the production figure for this name is
+#: still zero and is asserted by its own arm above. The eleven are test-side
+#: evidence for a stated rule, which is exactly what this count exists to show.
 DOCUMENTED_TEST_CALLERS = {
-    "check_and_record": 13,
+    "check_and_record": 24,
     "authorize_spend": 13,
     "address_for": 1,
     "authorization_message": 9,
