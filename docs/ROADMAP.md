@@ -74,7 +74,17 @@
   default parameters emits a header stating `k=2` beside `ring_rows=8`, and no
   bound catches the mix-up because `MAX_RING_ROWS` and `MAX_BIT_WIDTH` are both
   64. Fixing it changes serialized bytes and 54 construction sites, so it is
-  recorded, not applied. The amount ceiling remains OPEN and unowned.
+  recorded, not applied. The amount ceiling is now FIXED at 31 for the demo
+  profile by `docs/AMOUNT_CEILING.md` (commit 49f733b), and that document's
+  rule 3 -- "`params.k` is never the amount width" -- is ENFORCED rather than
+  only stated by `tests/test_amount_ceiling_rule3.py`: an AST census over
+  `pqct/` and `tools/` resolves each amount-bound call's width argument through
+  local aliases and fails on any site deriving it from `params.k`. Measured 19
+  amount-bound call sites, **0** reading `params.k`. The residual that remains
+  is the header itself: `params.k` is still 1 on the wire, so a third-party
+  implementation reading the ring-parameter header alone still computes a
+  ceiling of 2. Clearing that needs the 54-site wire change `RING_PARAMETER_K.md`
+  deferred, not another rule.
 
 ## P2 — Proof system
 
