@@ -121,12 +121,46 @@ def sample_sparse_challenge(
         # twelve values byte for byte (tests/test_challenge_weight_n_is_drawn.py).
         positions = tuple(range(params.n))
     else:
-        lower = tuple(sorted(_bounded_uniform(seed, b"positions", weight - 1, params.n - 1)))
-        counter = 1
-        while len(set(lower)) != weight - 1:
-            lower = tuple(sorted(_bounded_uniform(seed, b"positions" + counter.to_bytes(4, "big"), weight - 1, params.n - 1)))
-            counter += 1
-        positions = (*lower, params.n - 1)
+        # PARTIAL FISHER-YATES, NOT A REJECTION LOOP.
+        #
+        # MEASURED 2026-12-10 at blob 08ea314d on DESKTOP-V52NF2O. The branch
+        # below this one was fixed for exactly this shape at `weight == n`,
+        # and the SAME shape was left standing one branch down: draw `weight-1`
+        # values from `n-1` candidates, reject any batch containing a repeat,
+        # retry. P(one batch is all-distinct) is `m!/((m-k)! m^k)`, so the
+        # expected number of batches is exponential in the weight:
+        #
+        #     n=16 w=15   2.2e4 attempts   0.06 s   (measured)
+        #     n=32 w=31   6.7e10 attempts   2.6 days
+        #     n=64 w=56   1.9e16 attempts   1.7e6 hours
+        #     n=128 w=64  1.5e8 attempts    8.0 min
+        #
+        # and `n=64, w=56` is not a contrived pair: it is Gao's Section-8
+        # profile, which `fiat_shamir_framework.paper_framework()` states as
+        # (weight=56, degree=64). A sampler whose answer to a hard draw is to
+        # LOOP rather than to raise reports nothing at all, which is the same
+        # finding this module already records for a degenerate XOF stream in
+        # protocol1_sampling and for `weight == n` above.
+        #
+        # The replacement draws the SAME DISTRIBUTION, not merely a valid one:
+        # the rejected loop produced a uniformly random (weight-1)-subset of
+        # [0, n-2] (rejecting non-distinct batches leaves uniform over distinct
+        # tuples, and sorting maps that to uniform over subsets), and a partial
+        # Fisher-Yates taking `weight-1` draws from a shrinking pool is uniform
+        # over subsets too. What changes is which values a given seed yields,
+        # because the byte stream is consumed differently -- so this is a
+        # reproducibility change and it is stated rather than glossed. No
+        # committed vector pins a weight < n position set: the only exact
+        # position pins are at weight == n (tests/
+        # test_challenge_weight_n_is_drawn.py), and the emitters do not sample
+        # challenges at all.
+        pool = list(range(params.n - 1))
+        chosen: list[int] = []
+        for index in range(weight - 1):
+            draw = _bounded_uniform(
+                seed, b"positions" + index.to_bytes(4, "big"), 1, len(pool))
+            chosen.append(pool.pop(draw[0]))
+        positions = (*sorted(chosen), params.n - 1)
     signs = _bounded_uniform(seed, b"signs", weight, 2)
     coefficients = tuple(coefficient_bound * (1 if sign else -1) for sign in signs)
     values = [0] * params.n
