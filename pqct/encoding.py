@@ -89,4 +89,37 @@ def ring_parameters(n: int, q: int, k: int) -> bytes:
             f"ring rows k={k} is outside 1..{MAX_RING_ROWS}")
     if q <= 1:
         raise ValueError(f"ring modulus q={q} must exceed 1")
+    # THE THIRD BOUND NAMED NOTHING, while n and k name both their
+    # parameter and their limit -- and this docstring says so above.
+    #
+    # MEASURED 2026-12-22 against the live module: the q ceiling was
+    # enforced only by `bigint` one call down, so an over-ceiling
+    # modulus surfaced as bigint's sentence about an INTEGER rather
+    # than this module's sentence about a ring PARAMETER:
+    #
+    #     ring_parameters(8, 4097, 2)      -> ring degree n=4097 is
+    #                                         outside 1..4096
+    #     ring_parameters(8, 12289, 65)   -> ring rows k=65 is
+    #                                         outside 1..64
+    #     ring_parameters(8, q_520_bits, 2) -> integer outside bounded
+    #                                          encoding
+    #
+    # The third line names no field and no limit, so an operator
+    # hand-building a profile is told that SOME integer is out of
+    # bounds. It is REACHABLE, not a boundary refusal: the shipped
+    # `ToyParameters(n=8, q=<520-bit>, k=2)` CONSTRUCTS without
+    # complaint (ring_commitment.py does not bound q against
+    # MAX_MODULUS_BITS), and only `encode_params` refuses -- which
+    # re-raises this ValueError, so the codec's own refusal carries
+    # the unnamed message to the operator.
+    #
+    # The bound is bigint's, not a new one: `bigint` accepts
+    # `0 <= value < 1 << MAX_MODULUS_BITS`, so this refuses exactly
+    # the same set and only the WORDING changes. The phrase "bounded
+    # encoding" is kept because the wire codec's redundancy pin
+    # matches on it.
+    if q >= 1 << MAX_MODULUS_BITS:
+        raise ValueError(
+            f"ring modulus q is {q.bit_length()} bits, outside the "
+            f"{MAX_MODULUS_BITS}-bit bounded encoding")
     return uint(n, 4) + bigint(q) + uint(k, 4)
