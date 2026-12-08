@@ -34,6 +34,47 @@ class SparseChallenge:
             raise ChallengeError("challenge position outside ring")
         if any(coefficient == 0 for coefficient in self.coefficients):
             raise ChallengeError("challenge coefficients must be nonzero")
+        # C_{w,p} IS TWO INEQUALITIES AND THIS VALIDATOR ENFORCED NEITHER.
+        #
+        # The module docstring states the set: "exactly `w` nonzero
+        # coefficients, each equal to +/-p, with degree exactly n-1". The
+        # validator checked NONZERO, UNIQUE, SORTED and IN-RANGE -- four
+        # membership properties -- and stopped there, so an object that is not
+        # a member of C_{w,p} was accepted by the constructor that exists to
+        # refuse one. MEASURED 2026-12-22 at blob 92fef62f on
+        # DESKTOP-V52NF2O, n=8, q=12289, through the public constructor:
+        #
+        #   positions=(0,3), coefficients=(5,5)   ACCEPTED, degree 3
+        #     -> the paper set requires deg(x) = n-1 = 7; the top coefficient
+        #        is zero here, so this is not a C_{w,p} element at all.
+        #   positions=(0,3), coefficients=(2,5)   ACCEPTED, |c| in {2,5}
+        #     -> "each equal to +/-p" means ONE magnitude; a mixed pair is the
+        #        magnitude axis the sampler deliberately pins (see
+        #        fiat_shamir_framework.challenge_space_gap_bits, where fixing
+        #        |c| = p is the 168.00-bit half of the published gap).
+        #   positions=(), coefficients=()          ACCEPTED, weight 0
+        #     -> no challenge at all, and hamming_weight reported 0.
+        #
+        # The SAMPLER never violates any of the three: swept over n in
+        # {4,8,16}, every weight 1..n and bound 1..3, 0 violations. So this
+        # gap is reachable only through the constructor, which is public and
+        # exported from pqct/__init__.py -- and pqct.ring_challenge consumes
+        # the object via as_ring_element(), so a non-member would flow into a
+        # challenge the verifier is asked to honour.
+        #
+        # The magnitude rule is asserted as ONE SHARED MAGNITUDE rather than
+        # "== p" because the class does not carry `p`: coefficients uniform in
+        # magnitude is exactly the C_{w,p} claim that is expressible without
+        # the sampler parameter, and it is the property the paper set needs.
+        if not self.positions:
+            raise ChallengeError(
+                "challenge must carry at least one nonzero coefficient")
+        if max(self.positions) != self.element.params.n - 1:
+            raise ChallengeError(
+                "challenge degree must be exactly n-1 (top coefficient nonzero)")
+        if len({abs(coefficient) for coefficient in self.coefficients}) != 1:
+            raise ChallengeError(
+                "challenge coefficients must all share one magnitude")
         expected = [0] * self.element.params.n
         for position, coefficient in zip(self.positions, self.coefficients):
             expected[position] = coefficient
