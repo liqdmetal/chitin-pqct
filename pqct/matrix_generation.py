@@ -11,6 +11,7 @@ from hashlib import shake_256
 from typing import Sequence
 
 from .hmc import HMCError, HMCKey
+from .encoding import MAX_RING_ROWS
 from .ring_commitment import RingElement, ToyParameters
 
 
@@ -48,6 +49,48 @@ def generate_hmc_key(
     rows = ring_rows if ring_rows is not None else params.n
     if rows <= 0:
         raise HMCError("ring row count must be positive")
+    # THE GENERATOR COULD EMIT A KEY ITS OWN DECODER REFUSES.
+    #
+    # `HMCKey.encode()` length-prefixes these three numbers as 4-byte uints, so
+    # any value up to 2**32-1 encodes; `decode_header` bounds all three to
+    # 1..MAX_RING_ROWS. `ring_rows` also DEFAULTS to `params.n`, and nothing
+    # bounds `params.n`, so the default path could cross the ceiling without
+    # the caller doing anything.
+    #
+    # MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob 8a683033, driving the real
+    # generator and the real decoder:
+    #
+    #   ToyParameters(n=64,  q=257, k=2)  default rows=64   encode=40994 B
+    #                                     -> decode_header OK (rows=64)
+    #   ToyParameters(n=128, q=257, k=2)  default rows=128  encode=163874 B
+    #                                     -> HMCError "HMC header ring_rows
+    #                                        outside the bounded encoding"
+    #   ring_rows=65                      encode=813 B
+    #                                     -> same refusal
+    #   randomness_width=65               encode OK
+    #                                     -> "... randomness_width outside ..."
+    #
+    # Both profiles are LEGAL `ToyParameters` (n=128 is a power of two and
+    # 257 = 1 mod 256), so this was reachable with no malformed input at all:
+    # the tree published a key it could not read back. That is the same shape
+    # as every other defect in this repository -- an encoder whose output the
+    # only reader rejects is a wire format two implementations cannot agree on,
+    # and the agreement is the whole point of a wire format.
+    #
+    # Refused HERE rather than repaired in `decode_header`, because the decoder
+    # is right: a 128-row matrix is outside the format's stated bounds and a
+    # reader that accepted it would be ignoring its own header contract. The
+    # generator is what must not build it. Nothing legal is lost: every shape
+    # at or under the ceiling round-trips, which the pin asserts.
+    for label, value in (("ring_rows", rows),
+                         ("randomness_width", randomness_width),
+                         ("message_width", message_width)):
+        if value > MAX_RING_ROWS:
+            raise HMCError(
+                "%s=%d exceeds the wire ceiling %d: HMCKey.encode() would "
+                "emit a header decode_header() refuses, so the key could be "
+                "written but never read back"
+                % (label, value, MAX_RING_ROWS))
     def matrix(width: int, matrix_label: bytes) -> tuple[tuple[RingElement, ...], ...]:
         domain = (
             b"PQCT-HMC-MATRIX-V1|" + matrix_label
