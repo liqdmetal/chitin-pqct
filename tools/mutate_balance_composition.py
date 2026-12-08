@@ -62,6 +62,7 @@ from tools.mutate_range_policy import (  # noqa: E402
     _copy_tree,
     _run_slice,
     campaign as _campaign,
+    campaign_exit,
     discover_slice as _discover_slice,
     repo_root,
 )
@@ -251,20 +252,16 @@ def main(argv=None) -> int:
         print()
         print(f"  mutants {report['mutants']}  applied {report['applied']}  "
               f"killed {report['killed']}  survived {report['survived']}  "
-              f"n/a {report['not_applicable']}")
+              f"n/a {report['not_applicable']}  "
+              f"not measured {report['not_measured']}")
         score = report["score"]
         print("  score %s (killed / applied)" %
               ("n/a" if score is None else f"{score:.3f}"))
 
-    if not report["control_passed"]:
-        print("  the unmutated copy failed its own slice: the instrument is "
-              "broken, so no mutant outcome is meaningful", file=sys.stderr)
-        return 2
-    if report["not_applicable"]:
-        print("  a mutant could not be applied (stale anchor): the campaign is "
-              "incomplete, not clean", file=sys.stderr)
-        return 2
-    return 0
+    # Every cause of no-measurement is decided in ONE place, because it was
+    # decided thirteen times and twelve of them got it wrong: this CLI reported
+    # a campaign whose mutant slices never ran as a clean one.
+    return campaign_exit(report)
 
 
 if __name__ == "__main__":

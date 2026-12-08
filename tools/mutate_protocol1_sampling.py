@@ -60,6 +60,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.mutate_range_policy import (  # noqa: E402
     ALWAYS_INCLUDE,
     campaign as _campaign,
+    campaign_exit,
     discover_slice as _discover_slice,
 )
 
@@ -372,14 +373,25 @@ def main(argv=None) -> int:
         na = sum(1 for r in results if r.get("outcome") == "NOT APPLICABLE")
         for r in results:
             print(f"  {r.get('outcome', '?'):<15} {r.get('mutant', '?')}")
-        print(f"\n  mutants applied {len(results)}  killed {killed}  "
-              f"survived {survived}  n/a {na}")
+        # `len(results)` counted a NOT MEASURED slice as applied, the same
+        # inflation the engine refuses in its own tally: a mutant whose slice
+        # never ran was not applied in any sense that scores.
+        print(f"\n  mutants {report.get('mutants', len(results))}  "
+              f"applied {killed + survived}  killed {killed}  "
+              f"survived {survived}  n/a {na}  "
+              f"not measured {report.get('not_measured', 0)}")
         applied = killed + survived
         if applied:
             print(f"  score {killed / applied:.3f}")
-        if report.get("control"):
-            print(f"  control: {report['control']}")
-    return 0
+        # `report.get("control")` is always None: the engine writes
+        # `control_passed` and `control_note`, never `control`, so this tool
+        # printed no control state at all on every real campaign.
+        print(f"  control: {'GREEN' if report.get('control_passed') else 'FAILED'}"
+              f"  {report.get('control_note', '')}")
+    # rc 0 was unconditional here, so a campaign that measured nothing and a
+    # campaign that measured everything left the same exit code. One shared
+    # decision now answers every cause.
+    return campaign_exit(report)
 
 
 if __name__ == "__main__":

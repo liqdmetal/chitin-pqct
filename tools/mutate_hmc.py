@@ -45,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.mutate_range_policy import (  # noqa: E402
     ALWAYS_INCLUDE,
     campaign as _campaign,
+    campaign_exit,
     discover_slice as _discover_slice,
 )
 
@@ -277,7 +278,7 @@ def main(argv=None) -> int:
         print("score             %s" % score)
     for row in report.get("results") or ():
         print("  %-14s %s" % (row["outcome"], row["mutant"]))
-    return 0 if report["status"] == "ok" else 1
+    return campaign_exit(report)
 
 
 if __name__ == "__main__":

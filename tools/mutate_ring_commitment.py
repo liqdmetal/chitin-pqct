@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.mutate_range_policy import (  # noqa: E402
     ALWAYS_INCLUDE,
     campaign as _campaign,
+    campaign_exit,
     discover_slice as _discover_slice,
 )
 
@@ -263,12 +264,17 @@ def main(argv=None) -> int:
         print()
         print(f"  mutants {report['mutants']}  applied {report['applied']}  "
               f"killed {report['killed']}  survived {report['survived']}  "
-              f"n/a {report['not_applicable']}")
+              f"n/a {report['not_applicable']}  "
+              f"not measured {report['not_measured']}")
         score = report["score"]
         print("  score %s (killed / applied)" %
               ("n/a" if score is None else f"{score:.3f}"))
 
-    return 0 if report["status"] == "ok" else 1
+    # `return 0 if report["status"] == "ok" else 1` answered a campaign whose
+    # mutant slices never ran with rc 1 -- which in this engine already means "a
+    # mutant survived", a finding about the module. Deciding it in one place
+    # keeps an unmeasured run (rc 2) apart from a real finding (rc 1).
+    return campaign_exit(report)
 
 
 if __name__ == "__main__":

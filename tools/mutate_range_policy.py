@@ -453,6 +453,69 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
     }
 
 
+def campaign_exit(report: dict) -> int:
+    """The exit code a campaign report earns, and the sentence explaining it.
+
+    ONE place decides this, because it was decided thirteen times and twelve of
+    them got it wrong.
+
+    MEASURED 2026-12-07 on DESKTOP-V52NF2O, forcing `_slice_verdict` to answer
+    NOT_MEASURED -- a collection error, so no assertion was ever evaluated --
+    and driving each CLI's own `main([])`:
+
+        tool                          rc   tally
+        mutate_relations               0   mutants 9  applied 0  killed 0  survived 0
+        mutate_wire_codec              0   mutants 11 applied 0  killed 0  survived 0
+        mutate_transaction_proof       0   mutants 12 applied 0  killed 0  survived 0
+        mutate_balance_transcript      0   mutants 12 applied 0  killed 0  survived 0
+        mutate_balance_composition     0   mutants 12 applied 0  killed 0  survived 0
+        mutate_range_policy            2   refused, "not measured 9"
+        mutate_tx_envelope             2   refused, but for a stale anchor, not this
+
+    A SECOND shape -- `return 0 if report["status"] == "ok" else 1` in
+    `mutate_hmc`, `mutate_parameters` and `mutate_ring_commitment`, plus an
+    unconditional `return 0` in `mutate_protocol1_sampling` -- answers this
+    with rc 1, which in this engine already means "a mutant survived": a
+    finding about the module, not a failure of the instrument.
+
+    So `not_measured` was counted by every campaign and read by exactly one CLI.
+    A campaign that examined nothing was indistinguishable, at the exit code and
+    at the count line, from a campaign that killed nothing because nothing
+    survived. That is this repository's standing defect class: a tool reporting
+    0 total has measured nothing, and 0 is not data.
+
+    rc 2 for every way a campaign fails to measure -- absent target, blind
+    slice, failed control, stale anchor, a slice that never ran. rc 1 stays free
+    for a real finding. rc 0 only when the campaign is complete.
+    """
+    status = report.get("status")
+    if status == "target_absent":
+        print("  target %r does not exist, so no mutant was applied and "
+              "nothing was measured: check the --target path"
+              % report.get("target"), file=sys.stderr)
+        return 2
+    if status == "slice_blind":
+        print("  no file in this target's slice mentions %r, so no test can "
+              "object to a mutation and every outcome would be a fabricated "
+              "survivor" % report.get("target"), file=sys.stderr)
+        return 2
+    if not report.get("control_passed"):
+        print("  the unmutated copy failed its own slice: the instrument is "
+              "broken, so no mutant outcome is meaningful", file=sys.stderr)
+        return 2
+    if report.get("not_measured"):
+        print("  %d mutant slice(s) NOT MEASURED (collection error, import "
+              "raise or timeout): no assertion ever ran, so that outcome is "
+              "not a kill. The campaign is incomplete, not clean."
+              % report["not_measured"], file=sys.stderr)
+        return 2
+    if report.get("not_applicable"):
+        print("  a mutant could not be applied (stale anchor): the campaign is "
+              "incomplete, not clean", file=sys.stderr)
+        return 2
+    return 0
+
+
 def structured(name, claim, outcome, note) -> dict:
     return {"mutant": name, "outcome": outcome, "claim": claim, "note": note}
 

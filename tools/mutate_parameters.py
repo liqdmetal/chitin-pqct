@@ -71,6 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.mutate_range_policy import (  # noqa: E402
     ALWAYS_INCLUDE,
     campaign as _campaign,
+    campaign_exit,
     discover_slice as _discover_slice,
     structured,
 )
@@ -223,7 +224,11 @@ def main(argv=None) -> int:
     print("score             %s" % ("VOID (control failed)" if score is None and not report.get("control_passed") else score))
     for row in report.get("results") or ():
         print("  %-12s %s" % (row["outcome"], row["mutant"]))
-    return 0 if report["status"] == "ok" else 1
+    # `return 0 if report["status"] == "ok" else 1` answered a campaign whose
+    # mutant slices never ran with rc 1 -- which in this engine already means "a
+    # mutant survived", a finding about the module. Deciding it in one place
+    # keeps an unmeasured run (rc 2) apart from a real one (rc 1).
+    return campaign_exit(report)
 
 
 if __name__ == "__main__":
