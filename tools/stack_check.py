@@ -284,6 +284,17 @@ def _allowance_span(lines: list):
     return None
 
 
+#: Every glob the claim audit must read something under. A pattern that
+#: yields NO file is a whole scope that went unread, and it is invisible in
+#: a file count alone: measured 2026-12-22, dropping docs/*.md from the set
+#: still rendered "no forbidden claims in 106 file(s) read" and PASSED.
+AUDIT_SCOPES = ("pqct/*.py", "tools/*.py", "docs/*.md")
+
+#: Named files the audit must read that no glob above reaches. A missing
+#: one is named UNREADABLE by audit_tree, not filtered away.
+AUDIT_FILES = ("README.md",)
+
+
 def audit_paths() -> list:
     """Every file the claim audit reads.
 
@@ -293,14 +304,19 @@ def audit_paths() -> list:
     attacks.") whose whole purpose is to be caught by `audit_text` directly,
     so scanning it would report the harness as a violation. That exclusion is
     stated here rather than implied by a glob.
+
+    EVERY candidate is RETURNED, whether or not it resolves. This used to end
+    with `if p.exists()`, which turned "a file in the audit set is not there"
+    into "a file outside the audit set" -- the one thing a caller cannot tell
+    apart from good news. A missing path now reaches `audit_tree`, which names
+    it UNREADABLE; the filter was the whole difference between a silent drop
+    and a stated one (measured 2026-12-22 at blob 7fce8f07).
     """
-    paths = (
-        list(ROOT.glob("pqct/*.py"))
-        + list(ROOT.glob("tools/*.py"))
-        + list(ROOT.glob("docs/*.md"))
-        + [ROOT / "README.md"]
-    )
-    return [p for p in paths if p.exists()]
+    paths = []
+    for pattern in AUDIT_SCOPES:
+        paths.extend(sorted(ROOT.glob(pattern)))
+    paths.extend(ROOT / name for name in AUDIT_FILES)
+    return paths
 
 
 def audit_tree() -> tuple[list[str], int, list[str]]:
@@ -313,7 +329,10 @@ def audit_tree() -> tuple[list[str], int, list[str]]:
     surface that reports a number it never measured.
 
     SEEN vs CLEAN. An unreadable file is a named problem, never a skip, and the
-    returned `files_read` is what lets a caller say how much it looked at.
+    returned `files_read` is what lets a caller say how much it looked at. The
+    count alone is not coverage: a zero is named as a problem, and so is any
+    scope in AUDIT_SCOPES that matched no file, because reading 106 files says
+    nothing about the scope that silently left the set.
 
     `allowed` holds the self-audit allowance entries that were actually USED;
     the caller compares it to SELF_AUDIT_ALLOWANCE so an entry that no longer
@@ -322,6 +341,19 @@ def audit_tree() -> tuple[list[str], int, list[str]]:
     problems: list[str] = []
     allowed: list[str] = []
     files_read = 0
+    # A verdict over an empty set is not a clean tree, it is an unread one.
+    # A scope that matched nothing is that same defect one level down, and a
+    # file count cannot see it -- reading 106 files answers nothing about the
+    # scope that silently left the set. Both are named HERE, so the gate and
+    # the tests cannot disagree about what clean means. Measured 2026-12-22
+    # at blob 7fce8f07: with audit_paths() returning [], the gate set ok=True
+    # and rendered "no forbidden claims in 0 file(s) read".
+    for pattern in AUDIT_SCOPES:
+        if not any(True for _ in ROOT.glob(pattern)):
+            problems.append(
+                "SCOPE " + pattern + " matched no file: everything under it "
+                "went unread, so no claim there was examined"
+            )
     for path in audit_paths():
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -344,6 +376,14 @@ def audit_tree() -> tuple[list[str], int, list[str]]:
                 allowed.append(line)
                 continue
             problems.append(f"{path.relative_to(ROOT)}:{line_no}: {why}")
+    if files_read == 0:
+        # INSERTED, not appended: `step_claim_audit` renders only the first
+        # three problems, and this is the one that changes what the whole
+        # verdict means, so it must not be crowded out by the scope lines.
+        problems.insert(0, (
+            "NOTHING READ: the claim audit opened no file at all, so "
+            '"no forbidden claims" would be a verdict over an empty set'
+        ))
     for stale in sorted(set(SELF_AUDIT_ALLOWANCE) - set(allowed)):
         problems.append(
             f"stale self-audit allowance, no line carries it: {stale!r}")
