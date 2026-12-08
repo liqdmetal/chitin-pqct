@@ -84,6 +84,46 @@ def ring_parameters(n: int, q: int, k: int) -> bytes:
     if not 1 <= n <= MAX_RING_DEGREE:
         raise ValueError(
             f"ring degree n={n} is outside 1..{MAX_RING_DEGREE}")
+    # THE WRITER EMITTED A DEGREE ITS OWN READER REFUSES.
+    #
+    # MEASURED 2026-12-22 at blob cfe3bba8 against the live module: this
+    # function bounded n only by 1..MAX_RING_DEGREE, while the reader that
+    # consumes these bytes -- `wire_codec.decode_params`, which rebuilds a
+    # `ToyParameters` -- enforces `n & (n - 1) == 0`. So a header could be
+    # WRITTEN for a degree no implementation can READ BACK:
+    #
+    #     ring_parameters(8, 12289, 2)  -> 14 bytes, decode_params OK
+    #     ring_parameters(5, 12289, 2)  -> 14 bytes, decode_params
+    #                                      CodecError: n must be a positive
+    #                                      power of two
+    #     ring_parameters(6, 12289, 2)  -> the same refusal
+    #     ring_parameters(3, 12289, 2)  -> the same refusal
+    #     ring_parameters(100, 12289, 2)-> the same refusal
+    #
+    # Seven non-powers (3, 5, 6, 7, 9, 12, 100) all wrote bytes the reader
+    # then refused. This is the class the file already records one layer up
+    # at 28fdfd3, "the seed generator could build a key its own decoder
+    # refuses", and the repair is in the same place: the WRITER.
+    #
+    # REACHABILITY IS STATED, NOT IMPLIED. Every production call site passes
+    # `params.n` from a `ToyParameters`, whose `__post_init__` already
+    # refuses a non-power-of-two, so NO current caller can reach this. The
+    # defect is a disagreement between two halves of one format, and the
+    # reason it is fixed here rather than pinned as a boundary is the
+    # contract this module's own header claims: a bounded CANONICAL encoding
+    # is one where the writer's accepted set is the reader's accepted set.
+    # Two independent implementations that disagree produce silent
+    # unreadable data at the seam; the seam is closed on the writing side
+    # because a reader must never guess.
+    #
+    # The bound is `ToyParameters.__post_init__`'s, not a new one: n=1 IS a
+    # power of two and still encodes (1 & 0 == 0), so nothing legal moves.
+    if n & (n - 1):
+        raise ValueError(
+            f"ring degree n={n} must be a power of two; the ring is "
+            f"Z_q[x]/(x^n+1), whose negacyclic wrap is defined only for a "
+            f"power-of-two degree, and this module's own decode_params "
+            f"refuses the header this would otherwise write")
     if not 1 <= k <= MAX_RING_ROWS:
         raise ValueError(
             f"ring rows k={k} is outside 1..{MAX_RING_ROWS}")
@@ -122,4 +162,46 @@ def ring_parameters(n: int, q: int, k: int) -> bytes:
         raise ValueError(
             f"ring modulus q is {q.bit_length()} bits, outside the "
             f"{MAX_MODULUS_BITS}-bit bounded encoding")
+    # THE SECOND AXIS OF THE SAME DEFECT, and my own pin found it by asserting
+    # the property instead of the fix.
+    #
+    # MEASURED 2026-12-22 against the live module: the power-of-two guard above
+    # closed ONE disagreement between this writer and its reader. There was a
+    # second, on q. `wire_codec.decode_params` rebuilds a `ToyParameters`, whose
+    # `__post_init__` refuses BOTH `n & (n - 1)` AND `q % (2 * n) != 1`, so a
+    # header could still be written for a modulus no implementation can read:
+    #
+    #     ring_parameters(8, 12289, 2)  -> 14 bytes, decode_params OK
+    #     ring_parameters(8, 12290, 2)  -> 14 bytes, decode_params
+    #                                      CodecError: q must satisfy
+    #                                      q = 1 mod 2n
+    #     ring_parameters(4, 19, 2)     -> the same refusal (19 mod 8 = 3)
+    #     ring_parameters(4096, 12289, 2) -> the same refusal
+    #                                      (12289 mod 8192 = 4097)
+    #
+    # The last line is why this is not decoration: 12289 is the tree's own
+    # default modulus, and it is illegal the moment the degree is raised to
+    # 4096 -- which `MAX_RING_DEGREE` permits. A caller scaling the ring up
+    # while keeping the familiar modulus would write bytes that cannot be read
+    # back, with every guard in this module silent.
+    #
+    # WHY THIS IS A RING REQUIREMENT AND NOT A TOY RESTRICTION: the negacyclic
+    # NTT over Z_q[x]/(x^n+1) needs a primitive 2n-th root of unity in Z_q, and
+    # one exists only when 2n divides q-1. `ToyParameters` is not inventing a
+    # rule here; it is the same rule the arithmetic needs.
+    #
+    # q = 2 IS SUBSUMED, not forgotten: 2 mod 2n is 2 for n >= 2 and 0 for n=1,
+    # never 1, so the old `q > 1` bound plus this one refuses exactly what
+    # `ToyParameters`' `q > 2` refuses. No separate guard is needed and none is
+    # added.
+    #
+    # With both axes closed, this function's accepted set IS the reader's:
+    # 1 <= n <= MAX_RING_DEGREE, n a power of two, 1 <= k <= MAX_RING_ROWS,
+    # q > 1, q = 1 mod 2n, q < 1 << MAX_MODULUS_BITS.
+    if q % (2 * n) != 1:
+        raise ValueError(
+            f"ring modulus q={q} must satisfy q = 1 mod 2n (2n={2 * n}, "
+            f"q mod 2n = {q % (2 * n)}); the negacyclic NTT needs a primitive "
+            f"2n-th root of unity in Z_q, and this module's own decode_params "
+            f"refuses the header this would otherwise write")
     return uint(n, 4) + bigint(q) + uint(k, 4)
