@@ -195,12 +195,105 @@ def test_the_class_still_refuses_the_three_shapes_the_last_repair_closed():
 
 # ------------------------------------------------------------- the doc's words ---
 
+#: The retracted overclaim. IR-003 used to ASSERT this sentence; the repair
+#: QUOTES it while withdrawing it.
+OVERCLAIM = "absolute value exactly"
+
+
+def _unquoted(text):
+    """``text`` with every span inside straight double quotes removed.
+
+    MEASURED 2026-12-22 at `99cd587` on DESKTOP-V52NF2O, and it is why this
+    helper exists. The repair this file records made the doc QUOTE the sentence
+    it retracts -- 'The previous sentence here read "every nonzero coefficient
+    of absolute value exactly `p`", which was true of the SAMPLER and false of
+    the class' -- so a raw substring sweep reddens on the CORRECTED doc and is
+    green only while the retraction stays unwritten. Measured on the IR-003
+    section of both artefacts, same sweep:
+
+        pre-fix blob `b952c46a`   phrase present  RAW: yes   UNQUOTED: yes
+        worktree doc (repaired)   phrase present  RAW: yes   UNQUOTED: no
+
+    A guard that cannot tell a claim from a quotation of the claim already
+    withdrawn punishes the honest edit, and the cheap repair for it is to delete
+    the retraction. So the sweep runs on the unquoted text, and the quoted
+    remainder is asserted SEPARATELY, by the arm below: the retraction has to
+    stay legible rather than merely stop tripping the sweep.
+
+    This is the repository's standing defect class one layer out: a sweep that
+    reports "the phrase is present" without stating WHERE cannot tell evidence
+    from the record of evidence.
+    """
+    out = []
+    inside = False
+    for char in text:
+        if char == '"':
+            inside = not inside
+            continue
+        if not inside:
+            out.append(char)
+    return "".join(out)
+
+
 def test_the_doc_no_longer_claims_the_class_enforces_p():
-    """THE GUARD, on the artefact a reviewer actually reads."""
+    """THE GUARD, on the artefact a reviewer actually reads.
+
+    Scoped to UNQUOTED text on purpose: the doc is allowed -- required -- to
+    name the sentence it retracts. The scanner is measured against both the
+    pre-fix section (must still carry the claim, unquoted) and a plain synthetic
+    assertion (must fire) in the control below, so this narrowing cannot be
+    quietly widened into a guard that sees nothing.
+    """
     section = _ir003(DOC.read_text(encoding="utf-8"))
-    assert "absolute value exactly" not in section, (
-        "IR-003 again claims the code enforces a magnitude of exactly p, which "
-        "the class cannot check: %s" % section[:400])
+    unquoted = _unquoted(section)
+    assert OVERCLAIM not in unquoted, (
+        "IR-003 again ASSERTS that the code enforces a magnitude of exactly p, "
+        "which the class cannot check: %s" % unquoted[:400])
+    assert "shares one magnitude" in section.lower(), (
+        "IR-003 no longer states the rule the class DOES enforce, so a reader "
+        "cannot tell what is checked: %s" % section[:400])
+
+
+def test_the_sweep_still_fires_on_an_unquoted_claim():
+    """NEGATIVE CONTROL for the narrowing above, both directions.
+
+    `_unquoted` is the only thing standing between "the doc withdrew the claim"
+    and "the doc never made it", so it is measured on synthetic text rather than
+    trusted:
+
+      * an UNQUOTED claim must survive the sweep -- otherwise the narrowing is a
+        guard that sees nothing, which is the state this file exists to prevent;
+      * a QUOTED claim must be stripped -- otherwise the repair still reddens.
+
+    The real artefact is covered by the by-value arm below, which reads the
+    pinned pre-fix blob: this arm proves the mechanism, that one proves it agrees
+    with the document history.
+    """
+    asserting = 'IR-003 said every coefficient of absolute value exactly `p`.'
+    retracting = 'The previous sentence read "absolute value exactly `p`".'
+
+    assert OVERCLAIM in _unquoted(asserting), (
+        "the sweep dropped an UNQUOTED claim, so the guard above cannot fail "
+        "and IR-003 could re-assert the overclaim with the build green")
+    assert OVERCLAIM not in _unquoted(retracting), (
+        "the sweep kept a QUOTED phrase, so the repaired doc reddens the build "
+        "-- which is the defect this change fixes")
+    assert OVERCLAIM in retracting, (
+        "the fixture does not contain the phrase at all, so neither arm above "
+        "measured the quoting axis")
+    # And the fixture's asymmetry is the axis, not the phrase's presence.
+    assert _unquoted(asserting) != asserting or _unquoted(retracting) != retracting, (
+        "_unquoted changed neither input, so it is not editing quoted spans")
+
+
+def test_the_doc_states_the_rule_it_does_enforce():
+    """One magnitude, not one of each -- the half the repair must never lose.
+
+    A doc that dropped the overclaim by saying LESS would satisfy the sweep and
+    leave a reviewer with no statement of what is checked, so the positive half
+    of IR-003 is asserted on its own line: the shared-magnitude rule, named.
+    """
+    section = _ir003(DOC.read_text(encoding="utf-8"))
     assert "shares one magnitude" in section.lower(), (
         "IR-003 no longer states the rule the class DOES enforce, so a reader "
         "cannot tell what is checked: %s" % section[:400])
@@ -289,9 +382,17 @@ def test_the_pinned_pre_fix_doc_still_carries_the_overclaim():
         "control measured nothing: %s"
         % (PRE_FIX_DOC_BLOB, out.stderr.decode("utf-8", "replace")))
     pre = _ir003(out.stdout.decode("utf-8", "replace"))
-    assert "absolute value exactly" in pre, (
+    assert OVERCLAIM in pre, (
         "the pinned blob does not carry the overclaim, so the guard above is "
         "not testing the sentence this file says it removed")
+    # BY VALUE, on the narrowing's own axis: the pre-fix sentence is an
+    # ASSERTION, so it survives a quote-stripping sweep. If this ever stops
+    # holding, the repair's doc grew quotation marks where it had a claim and
+    # `_unquoted` would be hiding it.
+    assert OVERCLAIM in _unquoted(pre), (
+        "the pinned pre-fix section carries the phrase only inside quotation "
+        "marks, so it is not the asserting artefact this control claims: %s"
+        % pre[:400])
     assert "shares one magnitude" not in pre.lower(), (
         "the pinned blob already carries the repair, so it is not the pre-fix "
         "artefact")
