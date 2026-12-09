@@ -375,10 +375,29 @@ run a campaign internally and assert its own `survived == 27`, so a sampler
 mutation moves a count inside an assertion about the INSTRUMENT; and
 `tests/test_balance_transcript_domain_survivors.py`, which is green in the
 control and red under the mutant — its reason is NOT attributed here,
-because attribution was not run for it. A kill the campaign cannot tell apart
-from a
-nested-instrument arm is the SAME defect as the `assertNotEqual` route above,
-which is why 1.000 still must not be quoted as coverage: this re-measurement
+because attribution was not run for it. CORRECTED 2026-12-09: attribution WAS
+run at `bb5ea94`, and the answer is the same class one file over, not a sampler
+assertion. Driving the tool's own 36-file slice in two isolated copies at
+`bb5ea94`, control GREEN and clean (`396 passed, 115 subtests, 102.31 s`, zero
+red files), the mutant reddens exactly TWO files and the campaign note's "3
+failed" is three TESTS inside them. The first is
+`tests/test_a_void_campaign_publishes_no_score.py`, whose two
+nested-instrument arms fail `assert 2 == 0` and `assert (0 == 0 and 26 == 27)`
+— counts inside an assertion about the INSTRUMENT, exactly as recorded. The
+second reddens on `test_the_shared_domain_mutant_collides_nowhere`, and the
+failure is `pqct.protocol1_sampling.SamplingError: no unbiased candidate in 128
+draws for bound 3` propagating through `pqct/balance_transcript.py:148` while
+the fixture BUILDS a transcript — an ERROR raised during fixture construction,
+not a domain assertion objecting. So neither file is a sampler test, and the
+kill is produced by two instrument trip-wires. WORSE FOR THE KILL, AND MEASURED
+RATHER THAN INFERRED: that same file, in that same mutant tree, run ALONE
+passes 8 of 8 in 0.67 s. Its red is therefore ORDER-DEPENDENT — it needs
+something earlier in the slice to leave the process in a state where the
+pinned-counter stream exhausts its 128 draws — so the kill cannot be attributed
+to a stable property of the file at all. A kill the campaign cannot tell apart
+from a nested-instrument arm, or one that only fires in slice order, is the
+SAME defect as the `assertNotEqual` route above, which is why 1.000 still must
+not be quoted as coverage: this re-measurement
 moves the NUMBER and leaves the REASON intact.
 - [ ] Obtain independent cryptographic review.
 
