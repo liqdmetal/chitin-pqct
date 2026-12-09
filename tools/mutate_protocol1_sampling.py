@@ -380,9 +380,30 @@ def main(argv=None) -> int:
               f"applied {killed + survived}  killed {killed}  "
               f"survived {survived}  n/a {na}  "
               f"not measured {report.get('not_measured', 0)}")
+        # THE SCORE IS THE ENGINE'S ANSWER, NOT A LOCAL RECOMPUTATION.
+        #
+        # This block used to compute `killed / survived` from the result rows
+        # it had just printed, ignoring `report["score"]` entirely -- and this
+        # is the ONLY wrapper of the eleven that does so; the other ten read
+        # the engine's key. So the engine's own refusal could not reach here:
+        # MEASURED 2026-12-08, with the engine taught that a failed control
+        # publishes no score, this wrapper still printed `score 1.000` on a
+        # forced control failure, because it never asked.
+        #
+        # That is the defect the item's own record names three times -- a void
+        # campaign printing a perfect score (20/20, 11/11, 1.000) with its
+        # control failed -- and a wrapper that recomputes the figure is how it
+        # survives a fix one layer down. The reader is now the report, so the
+        # three nothing-was-measured states (failed control, blind slice,
+        # absent target) all render "n/a" on the line a human reads first.
         applied = killed + survived
-        if applied:
-            print(f"  score {killed / applied:.3f}")
+        score = report.get("score")
+        print("  score %s (killed / applied)"
+              % ("n/a" if score is None else f"{score:.3f}"))
+        if score is None and applied:
+            print("  no score is published above: the unmutated control did "
+                  "not pass, so no mutant outcome is meaningful whatever the "
+                  "rows say")
         # `report.get("control")` is always None: the engine writes
         # `control_passed` and `control_note`, never `control`, so this tool
         # printed no control state at all on every real campaign.

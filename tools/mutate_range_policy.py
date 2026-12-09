@@ -448,7 +448,28 @@ def campaign(target: str = TARGET, mutants=MUTANTS, verbose: bool = False,
         # The score is over APPLIED mutants only. A mutant that could not be
         # applied is not evidence of coverage, and folding it in would inflate
         # the figure in exactly the direction that hides a stale campaign.
-        "score": (killed / applied) if applied else None,
+        #
+        # A FAILED CONTROL IS A THIRD NOTHING-WAS-MEASURED STATE, and it
+        # published a score until this line changed. MEASURED 2026-12-08 on
+        # DESKTOP-V52NF2O, forcing the engine's own `_slice_verdict` to answer
+        # FAILED for the control and then driving each wrapper's real `main()`:
+        #
+        #     mutants "die"   ->  killed 27 survived  0   score 1.000
+        #     mutants "live"  ->  killed  0 survived 27   score 0.000
+        #
+        # with rc 2 and the stderr sentence on the side in both cases. The
+        # stdout that a human or a CI job reads first said a perfect campaign
+        # and a maximally bad campaign, and neither number described anything:
+        # the unmutated copy could not pass its own slice, so no outcome was
+        # meaningful. A VOID 1.000 IS THE DANGEROUS DIRECTION -- it is the
+        # exact shape this item's own record names three times, where a
+        # campaign reported 20/20, 11/11 and 1.000 with its control failed.
+        #
+        # `None` is the answer the engine already gives for its other two
+        # nothing-was-measured states (`slice_blind`, `target_absent`), and all
+        # eleven wrappers render it as "n/a" rather than as a number, so the
+        # three causes now read alike on the line that matters.
+        "score": (killed / applied) if applied and clean_passed else None,
         "results": results,
     }
 
