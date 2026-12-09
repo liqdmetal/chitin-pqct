@@ -1,8 +1,10 @@
 # Reference Implementation Audit — Gao / RingCT_Implementation
 
 **Repository:** https://github.com/GoldSaintEagle/RingCT_Implementation
-**Local checkout:** the vendored `RingCT_Implementation` tree (see `vendor/`).
-**Purpose:** understand the paper-to-code boundary. This checkout is vendor research material, not trusted cryptographic code and not part of the PQ-CT package API.
+**Upstream:** https://github.com/GoldSaintEagle/RingCT_Implementation (read there, not vendored
+here: the repository carries no licence, so it is not redistributed in this tree -- see
+THIRD_PARTY.md).
+**Purpose:** understand the paper-to-code boundary. The checkout was read upstream for comparison and is not redistributed in this tree; it is not trusted cryptographic code and not part of the PQ-CT package API.
 
 ## Verification performed
 

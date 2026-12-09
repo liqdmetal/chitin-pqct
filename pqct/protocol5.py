@@ -140,7 +140,8 @@ class Protocol5Parameters:
 
     f_bound = 6*phi_3*T_3*sqrt(d)  and  z_bound = 2*phi_2*T_2*sqrt(m*d)
     were transcribed from Protocol 2 step 17 at 500 dpi
-    (vendor/gao-step17-crop.png) and match the values this class computes.
+    (Gao et al., IACR ePrint 2021/1674, step 17) and match the values this class
+    computes.
     They are the paper's STATED verifier checks -- not independently
     re-derived here, and matching them is not a security certification
     (that needs the verified lattice estimate). T3 uses compute_t3 with
