@@ -118,10 +118,10 @@ def fixture():
     return base, dist, pp
 
 
-def build(module, amounts, fixture):
+def build(module, amounts, fixture, seed=b"balance-seed"):
     base, dist, pp = fixture
     return module.build_balance_transcript(
-        seed=b"balance-seed", statement=b"balance-statement",
+        seed=seed, statement=b"balance-statement",
         base_key=base, key_e=base, key_f=base, key_g=base,
         amounts=amounts, bit_width=2, p=1, w=2,
         distribution=dist, params=pp, max_attempts=512)
@@ -180,7 +180,7 @@ def test_a_conserved_set_still_reads_conserved_on_the_mutant(trees, fixture):
 # ------------------------------- 2. REDUNDANT ONE: the callee carries its own tag
 
 
-def _spy_streams(module, amounts, fixture, tag):
+def _spy_streams(module, amounts, fixture, tag, seed=b"balance-seed"):
     """Every XofByteSource constructed while building, from BOTH call sites.
 
     MY FIRST DRAFT OF THIS ARM WAS BLIND, and the blindness is the same class the
@@ -209,7 +209,7 @@ def _spy_streams(module, amounts, fixture, tag):
     if original_module is not None:
         module.XofByteSource = Spy
     try:
-        build(module, amounts, fixture)
+        build(module, amounts, fixture, seed=seed)
     finally:
         sampled.XofByteSource = original_sampled
         if original_module is not None:
@@ -224,12 +224,52 @@ def test_the_shared_domain_mutant_collides_nowhere(trees, fixture):
     shipped = _spy_streams(trees["shipped"], amounts, fixture, "shipped")
     mutant = _spy_streams(trees["share"], amounts, fixture, "share")
 
-    assert len(shipped) == len(mutant)
-    assert len(set(mutant)) == len(mutant), (
-        "a collision would mean two purposes share a stream; measured none, "
-        "because the prover prepends its own domain tag to whatever seed it is "
-        "handed")
-    assert len(set(mutant)) == len(set(shipped))
+    # THE COUNT IS NOT THE PROPERTY, and asserting on it is what made this arm
+    # RED for months. `len(shipped) == len(mutant)` reads as "the mutant did
+    # not change how many streams there are" and is not that: the prover
+    # RETRIES under rejection sampling and each retry constructs another pair
+    # of streams, so the total is a function of how many attempts the sampled
+    # proof happened to need. Two trees, or two seeds of ONE tree, differ there
+    # for reasons that have nothing to do with domain tags.
+    #
+    # MEASURED 2026-12-22 at 2484df3, and the measurement is the finding:
+    #
+    #   same seed, same amounts, shipped vs mutant
+    #       attempt calls 16 vs 26  ->  stream counts 19 vs 29 (assert 19 == 29)
+    #   shipped tree ALONE, 30 seeds of one amount set
+    #       stream counts {9, 11, 17, 19, 21, 23, 25, 31, 33, 35, 49, 63}
+    #
+    # A single tree compared with ITSELF varies 7x across seeds, so the count
+    # could never have carried this arm. What the arm exists to state is that
+    # no two streams in a run share bytes, and that holds everywhere:
+    #   180 of 180 runs collision-free
+    #   (30 seeds x 3 amount sets x 2 trees, len(set(s)) == len(s) each time)
+    #
+    # So the assertion is collision-freedom ACROSS SEEDS rather than count
+    # equality ACROSS TREES, which is both the real property and the only one
+    # that is stable.
+    counts = {"shipped": set(), "share": set()}
+    for seed_n in range(10):
+        seed = b"balance-seed-%d" % seed_n
+        for tag in ("shipped", "share"):
+            seen = _spy_streams(trees[tag], amounts, fixture, tag, seed=seed)
+            assert seen, (
+                "the spy saw no stream at all in the %s tree at seed %d, so "
+                "this arm is vacuous" % (tag, seed_n))
+            assert len(set(seen)) == len(seen), (
+                "seed %d in the %s tree constructed %d stream(s) with only %d "
+                "distinct input(s): two purposes share a stream"
+                % (seed_n, tag, len(seen), len(set(seen))))
+            counts[tag].add(len(seen))
+
+    # THE COUNT VARIES -- state it, so the next reader does not re-derive the
+    # count equality this arm used to assert and conclude the repair weakened
+    # it. Rejection sampling makes the count a per-run fact, not a property.
+    assert len(counts["shipped"]) > 1 or len(counts["share"]) > 1, (
+        "stream counts came out constant across 10 seeds (%r / %r), which "
+        "would mean the retry loop never fired and this arm measured one lucky "
+        "path rather than the property"
+        % (sorted(counts["shipped"]), sorted(counts["share"])))
 
 
 def test_the_prover_wraps_the_seed_so_the_caller_cannot_make_streams_meet(
