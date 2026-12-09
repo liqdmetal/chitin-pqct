@@ -1,0 +1,308 @@
+"""THE DENIAL LIST NAMED FOUR MODULES AND THE TREE HAS FIFTY-EIGHT.
+
+THE DEFECT, MEASURED 2026-12-22 at `ff5efdc`
+---------------------------------------------
+`docs/ROADMAP.md`'s P4 mutation item carries a denial list. It opened:
+
+    The modules with no campaign at all remain numerous and are named here so
+    the denial stays checkable: `challenge`, `encoding`, `gaussian` and
+    `matrix_generation` have no campaign at all.
+
+Both halves of that sentence are about a POPULATION, and only one of them is a
+claim an instrument can check:
+
+  * "have no campaign at all" is checkable per NAME, and
+    `test_every_module_called_uncampaigned_still_is` does check it -- four names,
+    four disk checks, both directions. It passed the whole time.
+  * "remain numerous and are named here" is a claim about how many there ARE,
+    and nothing read it. Measured off the tree:
+
+        git ls-files -- pqct/*.py           71
+        git ls-files -- tools/mutate_*.py   13
+        modules with no campaign            58
+
+    So the item names FOUR of the FIFTY-EIGHT modules it denies a campaign, and
+    the word standing in for the other fifty-four is "numerous". A reader asking
+    "is module X measured?" gets an answer from this item for 17 of 71 modules
+    and no answer for the rest -- and the sentence says the opposite, that the
+    denial is CHECKABLE.
+
+WHY THE EXISTING ARMS COULD NOT SEE IT
+--------------------------------------
+The stale-denial arm is written over `denied_campaigns(line)`, which returns
+what the document STATES. A document that states four names truthfully satisfies
+it completely, because the arm's question is "is every stated denial still true"
+and never "is every un-campaigned module stated". That is the population-versus-
+sample shape this repository keeps finding: the instrument checked its own
+subject and reported the count of what it had already been handed.
+
+This is NOT the same defect the same item already records twice (`6ee9aa6`,
+`79a756b`). Those were a stale DENIAL and a stale ORDINAL -- both wrong about a
+name the document had written down. This one is a claim the document made by
+OMISSION, which no name-based arm can reach.
+
+WHAT IS PINNED
+--------------
+1. The three numbers in the population sentence equal what the tree measures
+   NOW, computed from `git ls-files`, never recited from the sentence. A
+   campaign landing without the sentence moving reddens this arm.
+2. The arithmetic: un-campaigned == modules - campaigns, and the four named
+   modules are a STRICT SUBSET of that population. If a named module ever gains
+   a campaign, arm 2 reddens before the stale-denial arm has to.
+3. The named four still have no campaign file -- the kept arm, so the fix cannot
+   have made the denial list stop being true.
+4. CONTROL BY VALUE: the pre-fix blob `2d134a80` is materialised and the same
+   extractor is run over it. It must state NO population at all, and its
+   denial clause must not answer "how many modules are un-campaigned". A control
+   that merely asserted a missing string would pass if the string changed for an
+   unrelated reason; this one asserts the MEASUREMENT is absent, which is the
+   property the defect is about.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+ROADMAP = os.path.join(ROOT, "docs", "ROADMAP.md")
+
+#: The document exactly before the population sentence was added. A LITERAL
+#: blob, never `HEAD:` -- once this lands, HEAD IS the fix.
+PRE_FIX_BLOB = "2d134a800a72f4a5601bb31fb246a3eeeb8cbb8f"
+
+MODULE_GLOB = "pqct"
+CAMPAIGN_GLOB = "tools/mutate_*.py"
+
+
+# ------------------------------------------------------------ the measurement
+
+def _git_ls_files(pattern):
+    """Repo-relative files matching a git pathspec.
+
+    `git ls-files` rather than a filesystem glob: the population a reader gets is
+    the set git is willing to hand over, and an untracked scratch module is not
+    part of a document's claim about the tree.
+    """
+    out = subprocess.run(
+        ["git", "-C", ROOT, "ls-files", "--", pattern],
+        capture_output=True, check=True,
+    ).stdout.decode("utf-8")
+    return [l for l in out.split("\n") if l.strip()]
+
+
+def module_population():
+    """Every `pqct/<module>.py`, as bare module names."""
+    names = []
+    for rel in _git_ls_files("pqct/*.py"):
+        base = rel.rsplit("/", 1)[-1]
+        if base == "__init__.py":
+            continue
+        names.append(base[:-3])
+    return sorted(names)
+
+
+def campaigns_on_disk():
+    """Every `tools/mutate_<module>.py`, as bare module names."""
+    return sorted(
+        rel.rsplit("/", 1)[-1][len("mutate_"):-len(".py")]
+        for rel in _git_ls_files(CAMPAIGN_GLOB)
+    )
+
+
+def uncampaigned():
+    return sorted(set(module_population()) - set(campaigns_on_disk()))
+
+
+# --------------------------------------------------------------- the document
+
+def read(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def pre_fix_doc():
+    out = subprocess.run(
+        ["git", "-C", ROOT, "cat-file", "blob", PRE_FIX_BLOB],
+        capture_output=True, check=True,
+    ).stdout.decode("utf-8")
+    assert "THESE FOUR ARE NOT THE POPULATION" not in out, (
+        "the pinned blob already carries the population sentence, so the control "
+        "is measuring the fixed document and proves nothing")
+    return out
+
+
+def item_line(doc):
+    """The roadmap line carrying the P4 mutation item."""
+    for line in doc.split("\n"):
+        if line.startswith("- [") and "Run adversarial mutation campaigns." in line:
+            return line
+    raise AssertionError(
+        "the roadmap no longer carries the mutation item, so this pin is "
+        "measuring nothing")
+
+
+#: The population sentence, as this pin reads it back. Each figure must be
+#: present as a number and must equal the measurement -- a sentence stating a
+#: different number is the drift this arm exists to catch.
+POPULATION_RE = re.compile(
+    r"`pqct/` holds \*\*(?P<modules>\d+)\*\* modules and `tools/` holds "
+    r"\*\*(?P<campaigns>\d+)\*\* `mutate_\*\.py` files, so "
+    r"\*\*(?P<uncampaigned>\d+)\*\* modules have no campaign")
+
+
+def stated_population(line):
+    """The three figures the item states, or None when it states none."""
+    m = POPULATION_RE.search(line)
+    if not m:
+        return None
+    return {k: int(v) for k, v in m.groupdict().items()}
+
+
+#: The four names the denial list keeps. A snapshot, not a derived count, so a
+#: parser that under-reads cannot satisfy it by agreeing with itself.
+NAMED = ["challenge", "encoding", "gaussian", "matrix_generation"]
+
+
+def denied_names(line):
+    """Modules the item calls un-campaigned, as bare names."""
+    m = re.search(
+        r"((?:`[A-Za-z0-9_]+`(?:\s*(?:,\s*and|,|and)\s+|\s*,\s*|\s+)){1,8})"
+        r"(?:--|—)?\s*ha(?:ve|s) no campaign at all", line)
+    if not m:
+        return []
+    return sorted(re.findall(r"`([A-Za-z0-9_]+)`", m.group(1)))
+
+
+# ---------------------------------------------------------------- the guards
+
+def test_the_stated_population_is_the_measured_one():
+    """THE GUARD. Every figure the item states, recomputed from the tree.
+
+    This is the arm the defect needed: the four names were true and the sentence
+    was still false, because the sentence made a claim about a COUNT and nothing
+    read it.
+    """
+    stated = stated_population(item_line(read(ROADMAP)))
+    assert stated is not None, (
+        "the mutation item no longer states how many modules it denies a "
+        "campaign, so a reader is back to reading a word like 'numerous' as if "
+        "it were a figure")
+    measured = {
+        "modules": len(module_population()),
+        "campaigns": len(campaigns_on_disk()),
+        "uncampaigned": len(uncampaigned()),
+    }
+    assert stated == measured, (
+        "the item states %r and the tree measures %r. A campaign landing, a "
+        "module being added, or a module being removed each move the population, "
+        "and the sentence is the only thing that tells a reader how big it is: "
+        "%r" % (stated, measured, (stated, measured)))
+
+
+def test_the_arithmetic_holds_and_the_named_are_a_subset():
+    """The population is a set the names sit INSIDE, not the set itself.
+
+    If the item ever names a module that is NOT un-campaigned, or claims a
+    population smaller than its own denial list, this reddens before the
+    stale-denial arm is asked to notice.
+    """
+    pop = uncampaigned()
+    stated = stated_population(item_line(read(ROADMAP)))
+    assert stated is not None, "no stated population to check the arithmetic of"
+
+    assert stated["modules"] - stated["campaigns"] == stated["uncampaigned"], (
+        "the item's own three figures do not agree with each other: %d - %d "
+        "!= %d" % (stated["modules"], stated["campaigns"],
+                   stated["uncampaigned"]))
+    assert stated["uncampaigned"] == len(pop), (
+        "the item says %d modules have no campaign; the tree measures %d"
+        % (stated["uncampaigned"], len(pop)))
+
+    named = denied_names(item_line(read(ROADMAP)))
+    assert named == NAMED, (
+        "the denial list is %r, not the four names this pin snapshots. The list "
+        "is allowed to change; the snapshot is what makes an under-reading "
+        "parser unable to pass by agreeing with itself" % (named,))
+    extra = [n for n in named if n not in pop]
+    assert extra == [], (
+        "the item calls %r un-campaigned and the tree disagrees -- that is the "
+        "stale-denial defect, and it belongs to the arm written for it, not to "
+        "this one" % (extra,))
+    assert len(named) < len(pop), (
+        "the denial list has grown to name the whole population, so this pin's "
+        "premise -- that the list is a SAMPLE of it -- no longer holds and the "
+        "population sentence is now redundant")
+
+
+def test_the_named_four_still_have_no_campaign():
+    """The kept arm. The fix must not have made the denial list stop being true."""
+    on_disk = set(campaigns_on_disk())
+    got = [n for n in NAMED if n in on_disk]
+    assert got == [], (
+        "a campaign now exists for %r, which the item still denies. The "
+        "population sentence does not excuse a stale name" % (got,))
+
+
+def test_the_population_is_not_silently_the_four_names():
+    """Anti-vacuity for the sentence itself.
+
+    A population sentence that reported 4 would satisfy the regex and be the
+    defect restated in digits. The stated population must be strictly larger
+    than the denial list, measured rather than asserted against a constant.
+    """
+    stated = stated_population(item_line(read(ROADMAP)))
+    assert stated is not None, "no stated population"
+    assert stated["uncampaigned"] > len(NAMED), (
+        "the item states %d un-campaigned modules while naming %d -- a "
+        "population equal to its own sample is the original sentence wearing "
+        "digits" % (stated["uncampaigned"], len(NAMED)))
+
+
+# ------------------------------------------------------------------ controls
+
+def test_control_the_pre_fix_item_states_no_population():
+    """CONTROL BY VALUE. The pre-fix blob cannot answer the question this pins.
+
+    It must fail for the reason the defect gives -- the measurement is ABSENT --
+    and not because a string moved.
+    """
+    line = item_line(pre_fix_doc())
+    assert stated_population(line) is None, (
+        "the pre-fix document states a population, so the control is measuring "
+        "a document that already had the fix and proves nothing")
+
+    # And the absence is load-bearing: the pre-fix sentence still reads as if
+    # its four names WERE the population.
+    assert "remain numerous" in line, (
+        "the pre-fix item no longer carries the word this defect turns on, so "
+        "the control is not measuring the defect")
+    named = denied_names(line)
+    assert named == NAMED, (
+        "the pre-fix item named %r, so the control is not measuring the same "
+        "denial list" % (named,))
+    assert len(uncampaigned()) > len(named), (
+        "on TODAY's tree the pre-fix document would be wrong about %d modules "
+        "it names and %d it does not: %r"
+        % (len(named), len(uncampaigned()) - len(named), uncampaigned()))
+
+
+def test_control_the_two_documents_would_disagree_by_value():
+    """The control and the guard read the SAME question off different bytes.
+
+    Stated as its own arm so a future edit that makes `stated_population` return
+    a truthy value for both documents cannot pass silently.
+    """
+    current = stated_population(item_line(read(ROADMAP)))
+    pre = stated_population(item_line(pre_fix_doc()))
+    assert current is not None and pre is None, (
+        "the extractor does not separate the two documents: current=%r pre=%r"
+        % (current, pre))
+    assert current["uncampaigned"] != len(NAMED), (
+        "the stated population collapsed onto the denial list, which is the "
+        "defect expressed in digits")
