@@ -33,13 +33,46 @@ The experiment generates `G_r` and `G_m` from a domain-separated SHAKE256 seed w
 
 **Disposition:** matrix generation is closed for the experiment harness; security generation remains an external-review item.
 
-### IR-003 — Sparse challenge set shape is enforced, but Fiat–Shamir is not paper-complete
+### IR-003 — Sparse challenge set shape is enforced, but the family PARAMETERS are not
 
-`pqct.challenge` enforces degree `n-1`, exactly `w` nonzero coefficients, and every coefficient SHARES ONE MAGNITUDE. The deterministic sampler is still not the final Fiat–Shamir transform: transcript canonicalization, challenge rejection/mapping, ring-valued integration into every proof equation, and security analysis remain open.
+What `pqct.challenge` enforces, stated as the three rules it can check from the
+object alone: the top slot is occupied (degree `n-1`); the metadata and the ring
+element are the same object (`positions`/`coefficients` rebuilt must equal
+`element`); and every coefficient shares ONE magnitude (write it `|c| = P`, a
+single positive `P`). Positions are additionally unique, sorted, in range, and
+at least one, and no coefficient may be zero.
 
-WHAT IT DOES NOT ENFORCE, and cannot as written: the two numbers that index the family C_{w,p}. SparseChallenge carries element, positions and coefficients, and has NO field naming w or p, so nothing binds a constructed instance to a weight or to a magnitude. MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob b81f16bf, n=8, q=12289, through the public constructor: positions=(0,7), coefficients=(2,2) is ACCEPTED, and it is not a member of C_{w,5} for any w -- the sampler called with coefficient_bound=5 never emits it. The previous sentence here said the code enforces magnitude exactly p, which was true of the SAMPLER and false of the CLASS, and it declared the matter closed. The sampler is where both parameters live and it does honour them: swept over n in {4,8,16}, every weight 1..n and bound 1..3 (84 constructions), the top slot is always occupied and every magnitude is always the bound passed. So this is a MEMBERSHIP defect, not a sampler defect and not a live path -- the one production construction site in the tree is sample_sparse_challenge itself. It is the same disagreement this file already records for the challenge-SPACE question: three surfaces here define C_{w,p} three ways and only one of them is a set the shipped sampler can draw.
+WHAT IT DOES NOT ENFORCE, and cannot as written: the two numbers that index the
+family `C_{w,p}`. `SparseChallenge` carries `element`, `positions` and
+`coefficients` and has NO field naming `w` or `p`, so nothing binds a constructed
+instance to a weight or to a magnitude. `|c| = P` for any `P` is accepted, and
+so is any weight `>= 1`. MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob
+`b81f16bf`, n=8, q=12289, through the public constructor: `positions=(0,7)`,
+`coefficients=(2,2)` is ACCEPTED, and it is not a member of `C_{w,5}` for any
+`w` -- the sampler called with `coefficient_bound=5` never emits it. The
+previous sentence here read "every nonzero coefficient of absolute value exactly
+`p`", which was true of the SAMPLER and false of the class, and it said the
+matter was closed.
 
-**Disposition:** the SHAPE rules the class can express are closed for vector experiments, and pinned by tests/test_ir_003_states_what_the_code_enforces.py. The magnitude and weight pins are SAMPLER properties, not membership properties, and this file no longer says otherwise. Carrying p and w on SparseChallenge so the constructor can refuse |c| != p is the named open piece; it is not done here because it changes a public dataclass constructor for every caller. Paper-level Fiat–Shamir reproduction remains open.
+THE SAMPLER IS WHERE BOTH PARAMETERS LIVE, and it does honour them: MEASURED
+over n in {4, 8, 16}, every weight 1..n and bound 1..3 (84 constructions), the
+top slot is always occupied and every magnitude is always the bound that was
+passed. So this is not a sampler defect and not a live path: the one production
+construction site in the tree is `sample_sparse_challenge` itself. It is a
+MEMBERSHIP defect, and it is the same one this file already records for the
+challenge-SPACE question in `tests/test_challenge_space_names_its_population.py`:
+three surfaces in this tree define `C_{w,p}` three ways, and only one of them is
+a set the shipped sampler can draw.
+
+**Disposition:** the SHAPE rules the class can express are closed for vector
+experiments, and pinned by `tests/test_ir_003_states_what_the_code_enforces.py`.
+The magnitude and weight pins are SAMPLER properties, not membership properties,
+and this file no longer says otherwise. Carrying `p` (and `w`) on `SparseChallenge`
+so the constructor can enforce `|c| == p` is the named open piece, and it is a
+real repair rather than a formality because `sampler_challenge_space_size` and
+the published 168-bit gap both rest on `|c| = p`. It is not done here because it
+changes a public dataclass's constructor for every caller. Paper-level
+Fiat–Shamir reproduction remains open.
 
 ### IR-004 — Exact `D₁/D₂/D₃/S_B` samplers remain open
 
