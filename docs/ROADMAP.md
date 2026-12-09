@@ -423,7 +423,10 @@ moves the NUMBER and leaves the REASON intact.
   response to a degenerate stream is to LOOP rather than to raise"), and
   `docs/LIMITATIONS.md` carried NEITHER -- 0 occurrences of "thread",
   "worker", "decimal", "prec", "XOF" or "loop" -- with the build green.
-  Both are rows now (17 total), so those two facts are closed; the one-way
+  Both are rows now (19 total, that pair plus the two §4 rows that state the
+  test-surface axis: four modules with no mutation campaign at all, and the
+  rule that a mutation score is a measure of how much is UNDEFENDED rather
+  than a coverage claim), so those two facts are closed; the one-way
   property is NOT closed, and
   `tests/test_roadmap_p5_publish_item_matches_the_register.py` pins it in both
   directions rather than reporting it done. The tick cannot survive the

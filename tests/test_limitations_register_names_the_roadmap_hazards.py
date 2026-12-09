@@ -88,8 +88,8 @@ PRE_FIX_ABSENT_TOKENS = ["thread", "worker", "decimal", "prec", "XOF", "loop"]
 
 #: Data rows the register carries now, and the number it carried before. Both are
 #: pinned because a set-walking census passes over a register whose rows were
-#: deleted, and the count is the only thing that can tell 17 from 15.
-REGISTER_DATA_ROWS = 17
+#: deleted, and the count is the only thing that can tell 19 from 15.
+REGISTER_DATA_ROWS = 19
 PRE_FIX_REGISTER_DATA_ROWS = 15
 
 

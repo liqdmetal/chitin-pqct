@@ -80,6 +80,16 @@ ANCHORS = [
                     "biased in a pool worker is a live hazard, not a curiosity"),
     ("ROADMAP.md", "the code's response to a degenerate stream is to LOOP rather "
                     "than to raise"),
+    # Added 2026-12-09 with the two rows that closed the TEST-SURFACE gap §4
+    # still carried: the register named seven module-level hazards but said
+    # NOTHING about the axis that measures them. MEASURED before these rows
+    # existed: 0 occurrences of "test surface", "coverage", "not covered" or
+    # "undefended" in the register, while ROADMAP carries 61 "campaign" and 22
+    # "mutation" mentions and four explicit no-campaign denials.
+    ("ROADMAP.md", "`challenge`, `encoding`, `gaussian` and `matrix_generation` "
+                    "have no campaign at all"),
+    ("ROADMAP.md", "a campaign whose control fails reports a perfect score in "
+                    "exactly the direction that hides a stale instrument"),
 ]
 
 #: How many DATA rows the register's tables carry. Pinned as a number because the
@@ -87,7 +97,7 @@ ANCHORS = [
 #: passes over a register whose rows were deleted, and the count is the only
 #: thing that can tell 15 rows from 12. Adding a row is meant to cost one line
 #: here -- that is the same deliberate friction the register applies to itself.
-REGISTER_DATA_ROWS = 17
+REGISTER_DATA_ROWS = 19
 
 #: The denial phrases the register itself must carry. If one of these is
 #: paraphrased away, the register has softened a limitation into a claim.
@@ -449,7 +459,7 @@ PREFIX_GAP = 3
 #: control measuring the PRE-FIX defect while still going red when a row is added
 #: without this file being told, which is the same deliberate friction
 #: REGISTER_DATA_ROWS applies one screen above.
-REGISTER_ROWS_ADDED_SINCE_PREFIX = 2
+REGISTER_ROWS_ADDED_SINCE_PREFIX = 4
 
 
 def test_control_the_pre_fix_anchor_list_leaves_three_rows_uncovered():
