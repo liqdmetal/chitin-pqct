@@ -358,7 +358,28 @@ its own anchor exactly once. THE ONE MUTANT THAT IS NOT A KILL AND NOT A
 SURVIVOR is `xof_counter_is_not_advanced`, which ERRORED in both runs: it
 pins the XOF counter, the rejection loop then redraws the same candidate
 forever, and the slice dies on its 600 s budget. It is recorded as UNMEASURED
-in both runs, exactly as the earlier 600 s TimeoutExpired was.
+in both runs, exactly as the earlier 600 s TimeoutExpired was. CORRECTED
+2026-12-09: THE HANG DOES NOT REPRODUCE, AND THE NUMBER IS NOT 26. Re-run
+through the tool's own entry point at `e87ed8c`, unmutated control GREEN
+(396 passed, 115 subtests in 102.79 s) over the 36-file discovered slice —
+which has grown from the 23-file slice the 1.000 above was measured on: 27
+mutants applied, 27 KILLED, 0 survived, 0 not applicable, SCORE 1.000. So
+`xof_counter_is_not_advanced` no longer dies on the budget. It cannot loop:
+`_uniform_bounded` is bounded at `MAX_REJECTION_ATTEMPTS` = 128, and driven
+against a source that is always rejected it RAISES `SamplingError` after
+exactly 128 reads — measured on the shipped module AND on the
+pinned-counter mutant, both. The twenty-seventh kill is NOT coverage. Two
+files go red under the mutant and neither is a sampler assertion:
+`tests/test_a_void_campaign_publishes_no_score.py`, whose two CONTROL arms
+run a campaign internally and assert its own `survived == 27`, so a sampler
+mutation moves a count inside an assertion about the INSTRUMENT; and
+`tests/test_balance_transcript_domain_survivors.py`, which is green in the
+control and red under the mutant — its reason is NOT attributed here,
+because attribution was not run for it. A kill the campaign cannot tell apart
+from a
+nested-instrument arm is the SAME defect as the `assertNotEqual` route above,
+which is why 1.000 still must not be quoted as coverage: this re-measurement
+moves the NUMBER and leaves the REASON intact.
 - [ ] Obtain independent cryptographic review.
 
 ## P5 — Migration decision
