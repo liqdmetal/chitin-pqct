@@ -15,11 +15,17 @@ claim an instrument can check:
     `test_every_module_called_uncampaigned_still_is` does check it -- four names,
     four disk checks, both directions. It passed the whole time.
   * "remain numerous and are named here" is a claim about how many there ARE,
-    and nothing read it. Measured off the tree:
+    and nothing read it. Measured off the tree. The exclusion is part of the
+    measurement and not a detail of it: `pqct/__init__.py` is not a module with
+    or without a campaign, so the population drops it and the raw listing is one
+    larger. BOTH numbers are stated, because the one-file difference is exactly
+    this file's own defect -- a figure that agrees with one unstated slice and
+    disagrees with the command printed beside it:
 
-        git ls-files -- pqct/*.py           71
-        git ls-files -- tools/mutate_*.py   13
-        modules with no campaign            58
+        git ls-files -- pqct/*.py                     72
+        (that listing, excluding pqct/__init__.py)    71
+        git ls-files -- tools/mutate_*.py             13
+        modules with no campaign                      58   = 71 - 13
 
     So the item names FOUR of the FIFTY-EIGHT modules it denies a campaign, and
     the word standing in for the other fifty-four is "numerous". A reader asking
@@ -75,6 +81,12 @@ ROADMAP = os.path.join(ROOT, "docs", "ROADMAP.md")
 #: The document exactly before the population sentence was added. A LITERAL
 #: blob, never `HEAD:` -- once this lands, HEAD IS the fix.
 PRE_FIX_BLOB = "2d134a800a72f4a5601bb31fb246a3eeeb8cbb8f"
+
+#: THIS file before the reproduction-block fix, as a literal blob sha like
+#: PRE_FIX_BLOB rather than `HEAD:` -- once this lands, HEAD IS the fix. The
+#: control reads it through `git cat-file`, so the past state is re-derivable
+#: from the repository instead of from a snapshot pasted into a test.
+PRE_FIX_SELF = "755307a7e5b2951162cde9da3ba52cbb88b37dc8"
 
 MODULE_GLOB = "pqct"
 CAMPAIGN_GLOB = "tools/mutate_*.py"
@@ -306,3 +318,113 @@ def test_control_the_two_documents_would_disagree_by_value():
     assert current["uncampaigned"] != len(NAMED), (
         "the stated population collapsed onto the denial list, which is the "
         "defect expressed in digits")
+
+# ------------------------------------------------- the reproduction block
+
+#: The docstring's own reproduction block, as this pin reads it back. The fixed
+#: form states the RAW listing count AND the exclusion that closes the gap, so
+#: the command a reader retypes and the figure beside it cannot disagree.
+BLOCK_RE = re.compile(
+    r"git ls-files -- pqct/\*\.py\s+(?P<raw>\d+)\s*\n\s*"
+    r"\(that listing, excluding pqct/__init__\.py\)\s+(?P<mods>\d+)\s*\n\s*"
+    r"git ls-files -- tools/mutate_\*\.py\s+(?P<camps>\d+)\s*\n\s*"
+    r"modules with no campaign\s+(?P<uncamp>\d+)")
+
+
+def reproduction_block(doc):
+    """The four figures the docstring's reproduction block states, or None."""
+    m = BLOCK_RE.search(doc)
+    if not m:
+        return None
+    return {k: int(v) for k, v in m.groupdict().items()}
+
+
+def test_the_reproduction_block_reproduces_its_own_figures():
+    """THE DEFECT THIS FIXES: the block printed a command that disagrees.
+
+    MEASURED 2026-12-10 at 891c8e7. The docstring introduced its figures with
+    "Measured off the tree:" and then printed:
+
+        git ls-files -- pqct/*.py           71
+
+    Run verbatim, that command returns 72. The figure 71 is correct for the
+    population the CENSUS builds -- `module_population()` drops `__init__.py` --
+    but the block never said so, so a reader re-deriving the number got 72, and
+    72 - 13 is 59 un-campaigned, not the 58 stated. Every figure in the sentence
+    was right and the sentence could not be checked.
+
+    This is this module's own defect one layer down: its prose warns that a
+    number agreeing with one unstated slice is not a measurement a second
+    implementation can act on, and then states two such numbers. The pin asserts
+    the RAW count the command returns AND the exclusion that explains it, so
+    neither half can drift alone.
+    """
+    stated = reproduction_block(read(os.path.abspath(__file__)))
+    assert stated is not None, (
+        "the reproduction block is gone or no longer states both the raw "
+        "listing count and the exclusion, so a reader is back to a command "
+        "whose output does not match the figure beside it")
+    measured = {
+        "raw": len(_git_ls_files(MODULE_GLOB + "/*.py")),
+        "mods": len(module_population()),
+        "camps": len(campaigns_on_disk()),
+        "uncamp": len(uncampaigned()),
+    }
+    assert stated == measured, (
+        "the reproduction block states %r and the tree measures %r -- the block "
+        "prints the command, so its numbers must be that command's output"
+        % (stated, measured))
+    assert stated["raw"] - stated["mods"] == 1, (
+        "the raw listing and the module population differ by %d, so the stated "
+        "exclusion is not the whole difference"
+        % (stated["raw"] - stated["mods"],))
+
+
+def test_control_the_pre_fix_block_cannot_reproduce_its_figure():
+    """CONTROL BY VALUE, over the pre-fix blob rather than a frozen literal.
+
+    The blob is the file at HEAD before this fix, materialised through
+    `git cat-file` exactly as `pre_fix_doc` does for the roadmap, so the control
+    is re-derivable from the repository instead of relying on a snapshot pasted
+    into a test. It must fail for the defect's own reason: the block's figure is
+    the RAW listing count minus nothing, i.e. it disagrees with the command it
+    prints.
+    """
+    blob = subprocess.run(
+        ["git", "-C", ROOT, "rev-parse", PRE_FIX_SELF],
+        capture_output=True, check=True,
+    ).stdout.decode().strip()
+    assert len(blob) == 40, "PRE_FIX_SELF is not a blob sha: %r" % (blob,)
+    old = subprocess.run(
+        ["git", "-C", ROOT, "cat-file", "blob", PRE_FIX_SELF],
+        capture_output=True, check=True,
+    ).stdout.decode("utf-8")
+    assert "excluding pqct/__init__.py" not in old, (
+        "the pinned pre-fix blob already carries the exclusion, so the control "
+        "is measuring the fixed document and proves nothing")
+
+    m = re.search(
+        r"git ls-files -- pqct/\*\.py\s+(?P<mods>\d+)\s*\n\s*"
+        r"git ls-files -- tools/mutate_\*\.py\s+(?P<camps>\d+)\s*\n\s*"
+        r"modules with no campaign\s+(?P<uncamp>\d+)", old)
+    assert m is not None, (
+        "the pre-fix block is not parseable, so this control is not measuring "
+        "the defect")
+    pre = {k: int(v) for k, v in m.groupdict().items()}
+
+    raw_today = len(_git_ls_files(MODULE_GLOB + "/*.py"))
+    assert pre["mods"] != raw_today, (
+        "the pre-fix figure %d equals the raw listing count %d, so the pre-fix "
+        "block WAS reproducible and there was no defect to fix"
+        % (pre["mods"], raw_today))
+    # AND THE FIGURES THEMSELVES WERE CORRECT, which is what makes this a
+    # reproduction defect rather than an arithmetic one. The population really
+    # was 71 and 71 - 13 really was 58; only the command printed beside them
+    # disagreed. An earlier draft of this control asserted the ARITHMETIC was
+    # wrong, and it failed on its own premise -- exactly the shape the module's
+    # own prose warns about, a control that measures the wrong thing.
+    assert pre["mods"] - pre["camps"] == len(uncampaigned()), (
+        "the pre-fix ARITHMETIC no longer reconciles against today's tree "
+        "(%d - %d vs %d), so this control is measuring a different defect "
+        "than the unreproducible-command one it names"
+        % (pre["mods"], pre["camps"], len(uncampaigned())))
