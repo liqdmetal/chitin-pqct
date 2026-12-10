@@ -385,14 +385,51 @@ def _doc_files(root=ROOT):
                   if n.endswith(".md"))
 
 
-def _citations_in_text(text):
-    """(line number, number, line) for every live site-count citation."""
-    found = []
+def _flatten(text):
+    """(flat text, char -> source line) for whitespace-run-insensitive reads.
+
+    A citation is a SENTENCE and Markdown hard-wraps sentences, so scanning
+    line by line measures the WRAPPING rather than the corpus. Measured
+    2026-12-10 at b8f5638: docs/SIX_FIELD_BINDING.md §4 wraps
+    ``already has 64 construction`` / ``sites for one profile field``, and the
+    per-line scanner reported ONE citation for a document that states TWO --
+    so the corpus check agreed with a document that was wrong.
+    """
+    flat_chars = []
+    char_line = []
     for lineno, line in enumerate(text.splitlines(), 1):
-        if HISTORY.search(line):
+        stripped = line.strip()
+        if not stripped:
             continue
-        for match in CITED.finditer(line):
-            found.append((lineno, int(match.group("n")), line.strip()))
+        if flat_chars:
+            flat_chars.append(" ")
+            char_line.append(lineno)
+        for ch in stripped:
+            flat_chars.append(ch)
+            char_line.append(lineno)
+    return "".join(flat_chars), char_line
+
+
+def _citations_in_text(text):
+    """(first line, number, sentence) for every live site-count citation.
+
+    The sentence a citation sits in is read across line breaks; the recorded
+    line number is where that sentence STARTS in the source. HISTORY is applied
+    to the whole span a match covers, so a sentence recording the superseded
+    figure stays history even when it is wrapped.
+    """
+    if not text:
+        return []
+    lines = text.splitlines()
+    flat, char_line = _flatten(text)
+    found = []
+    for match in CITED.finditer(flat):
+        start = char_line[match.start()]
+        end = char_line[match.end() - 1]
+        span = " ".join(l.strip() for l in lines[start - 1:end] if l.strip())
+        if HISTORY.search(span):
+            continue
+        found.append((start, int(match.group("n")), span))
     return found
 
 
@@ -480,6 +517,97 @@ def test_control_history_is_not_a_live_claim():
         "a sentence recording the old figure was counted as a live claim, so "
         "the corpus could never both keep its history and pass")
     assert "54" in text, "the control's premise is wrong"
+
+
+# --------------------------------------------------------------------------
+# the WRAPPING arm: a citation is a sentence and Markdown wraps sentences
+# --------------------------------------------------------------------------
+# MEASURED 2026-12-10 at b8f5638. docs/SIX_FIELD_BINDING.md §4 reads
+#
+#     `docs/RING_PARAMETER_K.md` records that this tree already has 64 construction
+#     sites for one profile field.
+#
+# The number and the phrase that makes it a site-count citation are on DIFFERENT
+# LINES. The scanner iterated `text.splitlines()`, so it saw `... has 64
+# construction` with no `sites` after it and reported NOTHING for that sentence.
+# Measured: the whole document yielded ONE citation (the §9 table row, 68) for a
+# corpus that states TWO, and the corpus guard therefore PASSED a document whose
+# §4 told the reader the wire change is four sites smaller than it is.
+#
+# That is this file's own defect class one level down from its stated one: the
+# guard exists because a figure drifted from a pinned census, and here the
+# SCANNER could not reach a citation that drifted. A guard that reads only the
+# lines someone happened to wrap correctly is a sample wearing the population's
+# name.
+
+PRE_FIX_REV = "c85229496138aea7f3d2fbdd8d2e40c136af123f"
+
+#: The sentence exactly as the document wraps it. Verbatim from §4 at b8f5638.
+WRAPPED = (
+    "`docs/RING_PARAMETER_K.md` records that this tree already has 64 construction\n"
+    "sites for one profile field. Editing that surface unreviewed, as a research\n"
+)
+
+
+def _pre_fix_scanner():
+    """The pre-fix `_citations_in_text`, executed by value from its own blob."""
+    import subprocess
+    import textwrap
+    raw = subprocess.run(
+        ["git", "cat-file", "blob", PRE_FIX_REV],
+        cwd=ROOT, capture_output=True, check=True,
+    ).stdout.decode("utf-8")
+    tree = ast.parse(raw)
+    wanted = {"_citations_in_text"}
+    body = [n for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name in wanted]
+    assert body, "the pre-fix blob has no _citations_in_text definition"
+    ns = {"CITED": CITED, "HISTORY": HISTORY}
+    exec(compile(ast.Module(body=body, type_ignores=[]), "<pre-fix>", "exec"), ns)
+    return ns["_citations_in_text"]
+
+
+def test_a_citation_wrapped_across_lines_is_still_a_citation():
+    """THE GUARD. The sentence the scanner used to step over."""
+    found = _citations_in_text(WRAPPED)
+    assert [n for _l, n, _s in found] == [64], (
+        "the scanner read %r from a citation wrapped as the document actually "
+        "wraps it. A sentence split across lines is still a sentence, and this "
+        "arm exists because the corpus check passed §4 while §4 said 64"
+        % (found,))
+
+
+def test_the_wrapped_citation_reports_where_the_sentence_starts():
+    """The line number must point at the sentence, not at the number."""
+    found = _citations_in_text(WRAPPED)
+    assert found and found[0][0] == 1, (
+        "the citation reported line %r; the sentence starts on line 1 and a "
+        "reader following the number needs the start of what was measured"
+        % (found[:1],))
+
+
+def test_control_the_pre_fix_scanner_steps_over_the_wrapped_sentence():
+    """BY VALUE on blob c8522949: the old scanner must MISS what the new sees.
+
+    Without this, the arm above could be passing because the fixture is easy
+    rather than because the flatten fixed anything. The pre-fix code is read
+    out of its own blob and required to return NOTHING here.
+    """
+    old = _pre_fix_scanner()
+    assert old(WRAPPED) == [], (
+        "the pre-fix scanner found the wrapped citation (%r), so the defect "
+        "this arm pins never existed and the fixture proves nothing"
+        % (old(WRAPPED),))
+
+
+def test_control_the_pre_fix_scanner_still_reads_a_single_line_citation():
+    """The hole is WRAPPING, not line scanning generally -- prove that too.
+
+    A control that only shows the old code failing would be satisfied by a
+    scanner that reads nothing at all. This one shows it read the easy shape.
+    """
+    old = _pre_fix_scanner()
+    assert [n for _l, n, _s in old("and 12 `HMCKey(` construction sites\n")] == [12]
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

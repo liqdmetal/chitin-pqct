@@ -139,7 +139,7 @@ rule.
 This is a real gap for P2 and it is recorded as open, not argued away. It is not
 fixed here because a correct fix is a wire and profile change — an asset
 identifier must enter both the statement and the commitment domain — and
-`docs/RING_PARAMETER_K.md` records that this tree already has 64 construction
+`docs/RING_PARAMETER_K.md` records that this tree already has 68 construction
 sites for one profile field. Editing that surface unreviewed, as a research
 side-effect of a documentation run, is how a serialized-bytes change lands
 without the analysis it needs.
