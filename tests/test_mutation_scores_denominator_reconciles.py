@@ -77,9 +77,19 @@ SCORE_ROW = re.compile(
     re.IGNORECASE,
 )
 
-# A floor, not the current count: it only breaks if the FORMAT changes under the
-# parser, which is the thing worth failing on. Six score rows stand at 736fd95.
-MINIMUM_SCORE_ROWS = 6
+# THE COUNT IS PINNED AT THE MEASURED POPULATION, not one below it.
+#
+# This read 6 while the document held 7, and the arm below states in its own
+# failure message that "a per-row arm over fewer rows than the document holds
+# is a sample presented as the population". A floor of 6 could not state
+# that: MEASURED 2026-12-11, deleting ANY one of the seven score rows from a
+# copy of the roadmap leaves 6 and the pin stays GREEN, so it admitted
+# exactly the defect its own message named. A floor is the right shape only
+# while the population is unknown; here it is counted, so it is counted.
+#
+# Raising this is part of landing a campaign: a score row that arrives without
+# this number moving reddens the build, which is the point.
+MINIMUM_SCORE_ROWS = 7
 
 
 def parse_rows(text: str) -> list[dict]:
@@ -106,14 +116,65 @@ class AMutationScoresDenominatorIsNotItsCampaignSize(unittest.TestCase):
         cls.rows = parse_rows(cls.text)
 
     def test_the_parser_finds_a_population_of_score_rows(self):
-        """A parser that matches nothing would pass every arm below vacuously."""
-        self.assertGreaterEqual(
+        """The per-row arms below are only a census if they see every row."""
+        # EQUALITY, NOT A FLOOR, and the difference is the defect.
+        #
+        # This arm carried assertGreaterEqual against a floor of 6 while the
+        # document held 7, under a message promising that "a per-row arm over
+        # fewer rows than the document holds is a sample presented as the
+        # population". A floor cannot promise that. MEASURED 2026-12-11:
+        # deleting ANY ONE of the seven score rows from a copy of the roadmap
+        # left six, and the arm stayed GREEN -- admitting precisely the sample-
+        # for-population substitution its own failure message named. The
+        # population here is COUNTABLE, so it is counted, the same way
+        # ANCHORS_JUDGED is: a document that gains or loses a score row must
+        # move this number, and that movement is the whole guard.
+        self.assertEqual(
             len(self.rows), MINIMUM_SCORE_ROWS,
-            "the score-row parser found %d rows and at least %d exist; a "
-            "per-row arm over fewer rows than the document holds is a sample "
-            "presented as the population"
+            "the score-row parser found %d rows and the document holds %d; a "
+            "per-row arm over a different number of rows than the document "
+            "holds is a sample presented as the population. Raise "
+            "MINIMUM_SCORE_ROWS here when a campaign lands a row, and lower it "
+            "when one is withdrawn, in the same change as the document edit."
             % (len(self.rows), MINIMUM_SCORE_ROWS),
         )
+
+    def test_control_a_vanished_row_is_not_hidden_by_a_floor(self):
+        """BY VALUE: the pre-fix floor admitted every single-row deletion.
+
+        This is the arm that makes the equality assertion above mean
+        something. Under the old `assertGreaterEqual(len(rows), 6)` every one
+        of these seven deletions left six rows and the census stayed green,
+        which is the sample-for-population substitution its own failure
+        message forbade. Each deletion is replayed here, so the guard cannot
+        be quietly relaxed back to a floor without this arm reddening.
+        """
+        spans = [mm.span() for mm in SCORE_ROW.finditer(self.text)]
+        self.assertEqual(
+            len(spans), MINIMUM_SCORE_ROWS,
+            "the control indexes the score rows by a different count than the "
+            "pin asserts, so it is not replaying the pinned population",
+        )
+        for index, (start, end) in enumerate(spans, 1):
+            edited = self.text[:start] + self.text[end:]
+            surviving = len(parse_rows(edited))
+            self.assertEqual(
+                surviving, MINIMUM_SCORE_ROWS - 1,
+                "deleting score row %d left %d row(s), not %d; the control "
+                "is not removing exactly one"
+                % (index, surviving, MINIMUM_SCORE_ROWS - 1),
+            )
+            # The old floor passes here. The pinned count must not.
+            self.assertGreaterEqual(
+                surviving, 6,
+                "the old floor would have rejected this deletion, so it does "
+                "not describe the defect this arm exists to catch",
+            )
+            self.assertNotEqual(
+                surviving, MINIMUM_SCORE_ROWS,
+                "row %d was deleted and the census still reads the full "
+                "population" % index,
+            )
 
     def test_every_row_reconciles_the_whole_campaign(self):
         """mutants == killed + survived + HUNG + not-applicable, in every row."""
