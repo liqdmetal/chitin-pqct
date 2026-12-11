@@ -1008,6 +1008,34 @@ class _DocCoverageControls(unittest.TestCase):
             % rel)
 
 
+def _fstring_shape():
+    """Which way THIS interpreter tokenizes an f-string: 'split' or 'whole'.
+
+    MEASURED on this box. CPython 3.12 emits FSTRING_START / FSTRING_MIDDLE /
+    FSTRING_END and no STRING for ``f"..."``, so a walk matching STRING alone
+    reads ZERO of its prose -- the defect this file pins. CPython 3.11 emits ONE
+    ``STRING`` token for the whole f-string, so the pre-fix walk already read it
+    and the defect cannot arise there at all.
+
+    Returned as a WORD rather than a boolean so every arm below has to say which
+    world it is asserting in, and a third shape raises instead of being silently
+    treated as one of the two.
+    """
+    import io
+    names = [tokenize.tok_name[t.type]
+             for t in tokenize.tokenize(
+                 io.BytesIO(b'y = f"x{z}"\n').readline)]
+    if 'FSTRING_MIDDLE' in names and 'STRING' not in names:
+        return 'split'
+    if 'STRING' in names and 'FSTRING_MIDDLE' not in names:
+        return 'whole'
+    raise AssertionError(
+        'this interpreter tokenized an f-string as neither the 3.12 shape '
+        '(FSTRING_MIDDLE, no STRING) nor the 3.11 shape (STRING, no '
+        'FSTRING_MIDDLE), so every arm below is reading the wrong tokens: %r'
+        % (names,))
+
+
 class _FStringScope(unittest.TestCase):
     """The census must read f-strings, because on 3.12 they are not STRING.
 
@@ -1018,7 +1046,13 @@ class _FStringScope(unittest.TestCase):
     """
 
     def test_the_interpreter_really_splits_an_f_string(self):
-        """Premise. If this changed, the widening below reads the wrong token."""
+        """Premise, asserted BY VALUE in whichever world the interpreter is in.
+
+        This arm used to assert the 3.12 shape unconditionally, so on the 3.11
+        floor the repo claims in ``requires-python`` it failed on a premise that
+        is correctly False there. A premise that only holds on one supported
+        interpreter is not a premise, it is an assumption about the runner.
+        """
         import io
 
         def names(src):
@@ -1027,18 +1061,36 @@ class _FStringScope(unittest.TestCase):
 
         f_names = names(b'y = f"the nonce gives replay protection"\n')
         s_names = names(b'y = "the nonce gives replay protection"\n')
-        self.assertIn('FSTRING_MIDDLE', f_names,
-                      'this interpreter tokenized an f-string without a ' +
-                      'FSTRING_MIDDLE, so the rule below targets nothing: %r'
-                      % (f_names,))
-        self.assertNotIn('STRING', f_names,
-                         'an f-string now tokenizes WITH a STRING, so the old '
-                         'walk would have read it and the defect never ' +
-                         'existed: %r' % (f_names,))
+        shape = _fstring_shape()
+
+        if shape == 'split':
+            self.assertIn('FSTRING_MIDDLE', f_names,
+                          'a split interpreter tokenized an f-string without a '
+                          'FSTRING_MIDDLE, so the widening targets nothing: %r'
+                          % (f_names,))
+            self.assertNotIn('STRING', f_names,
+                             'an f-string now tokenizes WITH a STRING, so the '
+                             'old walk would have read it and the defect never '
+                             'existed: %r' % (f_names,))
+        else:
+            self.assertIn('STRING', f_names,
+                          'a whole-string interpreter tokenized an f-string '
+                          'without a STRING, so the pre-fix walk read nothing '
+                          'and the defect WOULD exist here: %r' % (f_names,))
+            self.assertNotIn('FSTRING_MIDDLE', f_names,
+                             'a whole-string interpreter emitted an '
+                             'FSTRING_MIDDLE, contradicting its own shape: %r'
+                             % (f_names,))
+
         self.assertIn('STRING', s_names,
-                      'a plain string no longer tokenizes as STRING, so the ' +
+                      'a plain string no longer tokenizes as STRING, so the '
                       'widening reads a token that no longer exists: %r'
                       % (s_names,))
+        self.assertEqual(
+            shape == 'split', hasattr(tokenize, 'FSTRING_MIDDLE'),
+            'the shape this file measured disagrees with the interpreter\'s '
+            'own token constants: shape=%r hasattr=%r'
+            % (shape, hasattr(tokenize, 'FSTRING_MIDDLE')))
 
     def test_a_plain_string_still_reads(self):
         """The other direction: the widening must not have replaced the old walk."""
@@ -1106,7 +1158,15 @@ class _FStringScope(unittest.TestCase):
                          'an identifier inside a format expression was read as ' 'prose: %r' % (flagged,))
 
     def test_the_policed_scope_really_holds_f_string_prose(self):
-        """A widening over a tree with no f-strings would prove nothing."""
+        """A zero here is the INTERPRETER or the TREE -- this arm says which.
+
+        This repo's standing defect is a 0 rendered as data. Under 100
+        FSTRING_MIDDLE segments on a split interpreter means the policed tree
+        holds almost no f-strings, so the widening covers nothing and is a green
+        tick over air. On a whole-string interpreter the 0 is the token not
+        existing, which ``hasattr`` proves by value, and the widening is inert
+        rather than useless -- a different fact with a different remedy.
+        """
         segments = 0
         for path in _census_paths():
             try:
@@ -1116,19 +1176,37 @@ class _FStringScope(unittest.TestCase):
                 continue
             segments += sum(1 for t in toks
                             if tokenize.tok_name[t.type] == 'FSTRING_MIDDLE')
-        self.assertGreaterEqual(
-            segments, 100,
-            'the policed scope holds only %d FSTRING_MIDDLE segments, so this ' 'widening adds coverage of nothing and should be removed rather than ' 'kept as a green tick.' % segments)
+
+        if _fstring_shape() == 'split':
+            self.assertGreaterEqual(
+                segments, 100,
+                'the policed scope holds only %d FSTRING_MIDDLE segments, so '
+                'this widening adds coverage of nothing and should be removed '
+                'rather than kept as a green tick.' % segments)
+        else:
+            self.assertFalse(
+                hasattr(tokenize, 'FSTRING_MIDDLE'),
+                'a whole-string interpreter HAS FSTRING_MIDDLE, so the zero '
+                'counted here is a real absence and not an inert branch')
+            self.assertEqual(
+                segments, 0,
+                'a whole-string interpreter counted %d FSTRING_MIDDLE tokens, '
+                'so its shape is not what _fstring_shape() reported'
+                % segments)
 
     # ------------------------------------------------------------------
     # NEGATIVE CONTROL -- the pre-fix walk, by value
     # ------------------------------------------------------------------
 
     def test_control_the_pre_fix_walk_reads_zero_f_string_prose(self):
-        """The pre-fix rule is reproduced EXACTLY, and it must miss the phrase.
+        """The pre-fix rule, reproduced EXACTLY, and what it does HERE.
 
-        Reproduced rather than pinned to a blob because the defect is one
-        predicate: a blob pin would still pass if the file changed around it.
+        On a split interpreter it must MISS the phrase -- that IS the defect.
+        On a whole-string interpreter it must READ it, because the f-string
+        arrives as one STRING; that is asserted positively, so the floor does
+        not get a skip in place of a control. The extra equality on the whole
+        branch is the load-bearing one: the widening must change NOTHING there,
+        which is what makes "inert on 3.11" a measurement rather than a claim.
         """
         def pre_fix_prose_lines(path):
             with open(path, 'rb') as fh:
@@ -1151,15 +1229,28 @@ class _FStringScope(unittest.TestCase):
             old = pre_fix_prose_lines(path)
             new = _prose_lines(path)
 
-        self.assertEqual(
-            [t for _n, t in old if 'replay protection' in t], [],
-            'the pre-fix walk now reads the f-string, so the defect is gone and ' 'this control measures nothing')
-        self.assertEqual(len(old), 0,
-                         'the pre-fix walk found %d lines in a file whose only ' 'prose is one f-string' % len(old))
-        self.assertTrue(
-            [t for _n, t in new if 'replay protection' in t],
-            'the fixed walk ALSO misses it, so the widening did nothing')
+        old_hits = [t for _n, t in old if 'replay protection' in t]
 
-
+        if _fstring_shape() == 'split':
+            self.assertEqual(
+                old_hits, [],
+                'the pre-fix walk now reads the f-string, so the defect is '
+                'gone and this control measures nothing')
+            self.assertEqual(
+                len(old), 0,
+                'the pre-fix walk found %d lines in a file whose only prose is '
+                'one f-string' % len(old))
+            self.assertTrue(
+                [t for _n, t in new if 'replay protection' in t],
+                'the fixed walk ALSO misses it, so the widening did nothing')
+        else:
+            self.assertTrue(
+                old_hits,
+                'a whole-string interpreter should let the PRE-FIX walk read '
+                'the f-string, and it did not: %r' % (old_hits,))
+            self.assertEqual(
+                old, new,
+                'on a whole-string interpreter the widened walk must equal the '
+                'pre-fix walk exactly; it does not: %r != %r' % (old, new))
 if __name__ == '__main__':
     unittest.main()
