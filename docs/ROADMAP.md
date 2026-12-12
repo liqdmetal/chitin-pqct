@@ -412,7 +412,7 @@ moves the NUMBER and leaves the REASON intact.
   `5f38042d416c9546e8b036d430bcd1ebed8c246f`, 5,522 B, 89 lines), it
   consolidates nine owning documents, and `tests/test_limitations_register.py`
   pins every one of its 15 data rows to a verbatim sentence in the document
-  that owns it (35 arms). WHAT THE TICK DOES NOT CLAIM, and it is most of this
+  that owns it. WHAT THE TICK DOES NOT CLAIM, and it is most of this
   item: that pin is ONE-WAY. It fails when an owner sentence a row already
   quotes is rewritten upstream; it cannot fail when an owning document states a
   NEW limitation that no row quotes, because `ANCHORS` is by construction a
