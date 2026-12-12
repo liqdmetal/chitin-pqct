@@ -14,8 +14,13 @@ site fails a test instead of quietly widening the claim.
 
 ## 1. Three states, and nothing in between
 
-Every secret-touching operation in this tree is in exactly one of these. There is
-no fourth state and no "probably fine".
+Every operation in this tree that consumes a secret, or a value derived from one,
+is in exactly one of these. There is no fourth state and no "probably fine".
+THE POPULATION, NOT A SAMPLE: this sentence used to stand over a §2 that
+enumerated only the third-party families, and read as if those were everything.
+They are 8 of 35 measured call sites. §2 now carries the arithmetic in three
+family tables and states the total, so "every" can be checked against a number
+rather than against the word.
 
 | state | meaning | how it is known |
 |---|---|---|
@@ -69,11 +74,61 @@ applies. The two families are separate claims because they are separate
 dependencies: a `pqcrypto` review says nothing about `cryptography`, and an
 upstream constant-time assessment of one must not be read as covering the other.
 
-Eight, and no more. `ml_kem_768.decaps`, `ml_dsa_65.sign` and the two AEAD calls
-are the four that touch a long-term secret or a key derived from one, so they are
-the four a timing leak would hurt most. Both sets are pinned, so a ninth
-arriving — the natural shape of a future fix — fails the build until someone
-decides which state it is in.
+Eight are third-party. The count above is the third-party subtotal and NOT the
+whole surface, which is the distinction §1 now makes. `ml_kem_768.decaps`,
+`ml_dsa_65.sign` and the two AEAD calls are the four that touch a long-term
+secret or a key derived from one, so they are the four a timing leak would hurt
+most. Both sets are pinned, so a ninth arriving — the natural shape of a future
+fix — fails the build until someone decides which state it is in.
+
+**(c) The standard-library hashing and RNG surface.** TWENTY-FIVE call sites across
+seventeen modules, and this family was absent from this document until it was
+measured: by AST over `pqct/*.py` with import aliases resolved, `hashlib` 24,
+`hmac` 2, `secrets` 1 — 27 sites, of which the 2 `hmac.compare_digest` calls are
+§3's LOCAL-HARDENED comparison layer and are counted there rather than here. The
+25 are:
+
+| family | calls | sites |
+|---|---|---|
+| `hashlib.shake_256` | 16 | `authorization.py:127,180,200`, `challenge.py:105`, `experimental_node.py:49,53`, `gaussian.py:200`, `matrix_generation.py:27`, `protocol1_sampling.py:62`, `recovery.py:219`, `ring_challenge.py:61,74`, `tx_envelope.py:130,153`, `zeta_grinding.py:91,97` |
+| `hashlib.sha256` | 6 | `binary_hmc.py:121`, `binary_protocol1.py:110`, `hmc_transcript.py:68`, `reduced_transcript.py:144`, `ring_commitment.py:220`, `shvzk_empirical_stats.py:54` |
+| `hashlib.sha3_256` | 2 | `public_transaction.py:109,121` |
+| `secrets.randbelow` | 1 | `reduced_transcript.py:34` |
+
+A CENSUS IS ONLY AS GOOD AS ITS BINDING FORMS, and the first draft of this table
+was itself a sample: it scanned `hashlib.shake_256(...)` attribute calls only, so
+every `from hashlib import sha256` binding was invisible and 11 sites in 10
+modules were missing from a paragraph whose purpose is to be the population. The
+scanner that produced this table resolves imports, and a control in the pin file
+fails if it stops doing so.
+
+ONE OF THEM IS FED A SECRET, and that is why the family cannot be left out.
+`recovery.py:219` is the SHAKE256 inside `_derive`, and `_derive` is reached as
+`_key_for(shared_secret, note_id)` and `_nonce_for(shared_secret, note_id)` from
+`seal()` and `open_payload()`, where `shared_secret` is the `ml_kem_768.encaps` /
+`decaps` output. So the KDF that turns the KEM secret into the AEAD key and nonce
+hashes a secret with a standard-library primitive, and under the previous text it
+fell outside all three states.
+
+ITS STATE IS DELEGATED-UNMEASURED, for the same reason and by the same evidence
+as (a): `hashlib.shake_256` resolves to `_hashlib.HASHXOF` — OpenSSL's native
+implementation, not Python — so a Python-level harness here would time the
+wrapper, exactly the wrong subject. The claim is therefore identical in shape to
+the pqcrypto one and is stated the same way: whether OpenSSL's SHAKE256/SHA3 is
+constant-time is **not verified by this repository**.
+
+The other 24 are NOT given a constant-time claim, and that is a statement about
+them rather than a gap: they hash or sample data that is public or an input whose
+length is already public (note ids, statements, txids, grinding seeds, a
+commitment challenge), and one is a CSPRNG draw. §5 records that explicitly so a
+reader cannot mistake their absence from §3 for an oversight.
+
+Thirty-three call sites are third-party plus standard-library (8 + 25), and the
+total measured surface is 35 once §3's two comparisons are counted. The census in
+`tests/test_constant_time_boundary.py` walks the imports rather than a
+hand-written list, so a FOURTH family arriving — a direct `hashlib` call in a
+module that had none, or a new dependency — fails the build until someone decides
+which state it is in. That is the rule §6 states.
 
 ### Why no measurement here can reach them
 
@@ -171,6 +226,10 @@ recorded so a re-run can be compared, not so they can be repeated as a claim.
 ## 5. What this document does NOT claim
 
 - That `pqcrypto` is constant-time. It is unmeasured here, by construction (§2).
+- That OpenSSL's SHAKE256/SHA3, `hashlib`, or the `secrets` CSPRNG are
+  constant-time. Unmeasured here, by construction (§2c), and stated as such.
+- That the other 24 standard-library hash and RNG call sites need a constant-time
+  property: they hash or sample public data, so no property is claimed for them.
 - What a remote observer sees, or any cache model or microarchitectural channel.
 - That the amount paths are constant-time: they are measured nearly flat on this
   harness, which is a different statement.
