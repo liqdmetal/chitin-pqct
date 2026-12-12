@@ -67,17 +67,39 @@ CLAIM = re.compile(
     r'(?i)(?:measured|re-measured)\b[^.;]{0,140}?\b(?:at\s+HEAD\s+|at\s+)'
     r'`?([0-9a-f]{7,40})`?')
 
+#: Other ways a paragraph warrants a figure with a commit. MEASURED 2026-12-22:
+#: `CLAIM` alone sees 13 of the 26 backticked shas under docs/, so anchors
+#: phrased "CORRECTED 2026-12-13 at `<sha>`", "at the pinned sha `<sha>`" or
+#: "in a detached worktree at `<sha>`" were outside the population this file
+#: claims to judge. Five of those are unreachable AND unwithdrawn, and one of
+#: them is LOAD-BEARING: `tests/test_bench_ram_and_wire_bytes.py` sets
+#: `PRE_FIX_REF = '96399aa'` and `git show 96399aa:tools/bench_protocol1.py`
+#: exits 128 in a fresh clone, so that control fails there rather than passing
+#: -- which is at least honest, but the census that should have named the debt
+#: could not see it.
+PROVENANCE = re.compile(
+    r'(?i)\b(?:corrected|correction|re-?run|re-?ran|verified|pinned\s+sha'
+    r'|detached\s+worktree|pre-fix\s+state)\b')
+
+#: A backticked sha in a paragraph that makes a provenance claim. Used only
+#: when CLAIM does not already name one, so a paragraph is never counted twice.
+BACKTICKED = re.compile(r'`([0-9a-f]{7,40})`')
+
 #: Words by which a paragraph WITHDRAWS its own anchor.
 WITHDRAWN = re.compile(
     r'(?i)not\s+on\s+this\s+branch|not\s+an\s+ancestor|absent\s+from\s+a\s+fresh'
     r'|withdrawn|no\s+ref\s+contains|does\s+not\s+contain\s+the\s+object')
 
 #: Stated figures, measured 2026-12-22 at `a929878`.
-ANCHORS_JUDGED = 13
+ANCHORS_JUDGED = 18
 UNWITHDRAWN_BASELINE = frozenset((
-    # docs/ROADMAP.md -- ten live anchors, measured and NOT yet withdrawn.
+    # docs/ROADMAP.md -- twelve live anchors, measured and NOT yet withdrawn.
+    # The last two became visible only when `PROVENANCE` widened the census
+    # beyond the "measured ... at <sha>" phrasing; both were already live debt
+    # and neither paragraph withdraws them.
     '8954e16', '930b5ae', '6ee9aa6', 'bcbd16c', '91fab63', '36b68fa',
     'd83a7df', '719aa5d', '1badf06', '5e89f1c',
+    '27814f0', '96399aa',
 ))
 
 
@@ -120,7 +142,7 @@ def paragraphs(text):
     what was wrong, not a warrant, and treating it as one would make this file's
     own negative control trip this file's own guard. Measured before adding it:
     the document population is identical with and without this exclusion
-    (13 judged / 2 withdrawn / 10 outstanding), so the skip costs no coverage.
+    (18 judged / 2 withdrawn / 12 outstanding), so the skip costs no coverage.
     """
     cur, start, indented = [], None, True
     for i, line in enumerate(text.replace('\r', '').split('\n'), 1):
@@ -146,17 +168,30 @@ def anchors(text, reachable):
     """
     found = []
     for line_no, joined in paragraphs(text):
-        for match in CLAIM.finditer(joined):
-            sha = match.group(1)
+        shas = [m.group(1) for m in CLAIM.finditer(joined)]
+        basis = 'measured'
+        if not shas and PROVENANCE.search(joined):
+            # A provenance paragraph that CLAIM cannot parse. Every backticked
+            # sha in it is judged, because this repo warrants figures with
+            # "CORRECTED ... at <sha>" as often as with "measured ... at <sha>".
+            shas = [m.group(1) for m in BACKTICKED.finditer(joined)]
+            basis = 'provenance'
+        for sha in shas:
             rc, full = _git('rev-parse', '--verify', '-q', sha + '^{commit}')
+            # A sha that is not a commit (a blob id, a truncated tree) is not a
+            # measurement anchor, and judging it would redden on a control's
+            # own subject. It is skipped by TYPE, never by reachability.
+            if rc != 0:
+                continue
             # An unresolvable sha is NOT reachable. Skipping it would make this
             # predicate blind in exactly the tree a reader is in.
-            ok = rc == 0 and full.strip() in reachable
+            ok = full.strip() in reachable
             found.append({
                 'sha': sha,
                 'line': line_no,
                 'reachable': ok,
                 'withdrawn': bool(WITHDRAWN.search(joined)),
+                'basis': basis,
                 'text': joined[:200],
             })
     return found
@@ -255,9 +290,10 @@ def test_outstanding_debt_is_exactly_the_recorded_set():
         'these anchors are no longer outstanding: %s. That is a repair -- '
         'remove them from UNWITHDRAWN_BASELINE and lower it in the same '
         'commit, so the figure stays a measurement.' % ', '.join(sorted(fixed)))
-    assert len(UNWITHDRAWN_BASELINE) == 10, (
+    assert len(UNWITHDRAWN_BASELINE) == 12, (
         'UNWITHDRAWN_BASELINE states %d outstanding anchors; the measured '
-        'figure on 2026-12-22 was 10.' % len(UNWITHDRAWN_BASELINE))
+        'figure on 2026-12-22 with the widened census was 12.'
+        % len(UNWITHDRAWN_BASELINE))
 
 
 def test_the_binding_spec_tells_the_reader_its_anchor_is_unreachable():
@@ -313,3 +349,50 @@ def test_the_pre_fix_document_stood_its_anchor_with_no_withdrawal():
     assert unwithdrawn(old, reachable), (
         'the pre-fix blob has no outstanding anchor, so the guard predicate '
         'would not have fired on it and this control is vacuous')
+
+
+# --- the widening, measured by value on the same document -------------------
+
+
+def test_the_narrow_census_was_blind_to_the_load_bearing_anchor():
+    """CONTROL: the pre-widening predicate misses an anchor that is live debt.
+
+    Not a mutation of a string and not a pre-fix blob -- the SUBJECT here is
+    the census rule itself, and the document is unchanged. Running the old
+    rule over today's `docs/` is the only way to show the gap was in the
+    predicate rather than in the document.
+
+    MEASURED 2026-12-22: the old rule judges 13 anchors and never names
+    `96399aa`, which `tests/test_bench_ram_and_wire_bytes.py` loads as
+    `PRE_FIX_REF` and which a fresh clone cannot resolve (`git show
+    96399aa:tools/bench_protocol1.py` exits 128). The widened rule judges 18
+    and names it.
+    """
+    reachable, _ = reachable_commits()
+    text = (ROOT / 'docs' / 'ROADMAP.md').read_text(encoding='utf-8')
+
+    # The old rule, verbatim: "measured|re-measured ... at <sha>".
+    narrow = set()
+    for _line_no, joined in paragraphs(text):
+        for match in CLAIM.finditer(joined):
+            narrow.add(match.group(1))
+
+    wide = {a['sha'] for a in anchors(text, reachable)}
+
+    assert '96399aa' not in narrow, (
+        'the narrow rule already sees 96399aa, so this control no longer '
+        'measures a blind spot')
+    assert '96399aa' in wide, (
+        'the widened rule does not see 96399aa either, so the widening did '
+        'not fix the gap this control exists for')
+    assert wide > narrow, (
+        'the widened census is not a superset of the narrow one (%d vs %d), '
+        'so it dropped anchors instead of adding them'
+        % (len(wide), len(narrow)))
+
+    # The anchor is not merely unseen; it is UNREACHABLE and UNWITHDRAWN, so
+    # it was live debt that no guard could name.
+    live = {a['sha'] for a in unwithdrawn(text, reachable)}
+    assert '96399aa' in live, (
+        '96399aa is not outstanding in ROADMAP.md, so the blind spot was '
+        'harmless and this control proves nothing')
