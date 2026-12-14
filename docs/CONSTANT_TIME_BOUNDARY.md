@@ -45,9 +45,9 @@ docstring is not a call). The delegation surface is TWO families, and until
 | `pqct/authorization.py:122` | `ml_dsa_65.keygen()` | produces one |
 | `pqct/authorization.py:136` | `ml_dsa_65.sign()` | **takes** the signing secret |
 | `pqct/authorization.py:148` | `ml_dsa_65.verify()` | public only |
-| `pqct/recovery.py:191` | `ml_kem_768.keygen()` | produces one |
-| `pqct/recovery.py:295` | `ml_kem_768.encaps()` | produces a shared secret |
-| `pqct/recovery.py:325` | `ml_kem_768.decaps()` | **takes** the recovery secret |
+| `pqct/recovery.py:198` | `ml_kem_768.keygen()` | produces one |
+| `pqct/recovery.py:346` | `ml_kem_768.encaps()` | produces a shared secret |
+| `pqct/recovery.py:381` | `ml_kem_768.decaps()` | **takes** the recovery secret |
 
 **(b) The AEAD that seals the amount.** Exactly two call sites, both in
 `pqct/recovery.py`, and both operate on the KEM-derived key and the recovered
@@ -55,8 +55,8 @@ plaintext:
 
 | file:line | call | operates on a secret? |
 |---|---|---|
-| `pqct/recovery.py:300` | `ChaCha20Poly1305(key).encrypt()` | **takes** the derived key |
-| `pqct/recovery.py:329` | `ChaCha20Poly1305(key).decrypt()` | **takes** the derived key |
+| `pqct/recovery.py:351` | `ChaCha20Poly1305(key).encrypt()` | **takes** the derived key |
+| `pqct/recovery.py:385` | `ChaCha20Poly1305(key).decrypt()` | **takes** the derived key |
 
 WHY (b) IS ITS OWN PARAGRAPH. It was missing, and §1's *"every secret-touching
 operation ... is in exactly one of these"* was therefore false: two calls on key
@@ -161,7 +161,7 @@ The comparison layer, which is the one place this tree previously *created* an
 oracle out of whole cloth:
 
 - `Keypair.__eq__` (`pqct/authorization.py:108`) and `RecoveryKeypair.__eq__`
-  (`pqct/recovery.py:183`) compare their secrets with `hmac.compare_digest`, and
+  (`pqct/recovery.py:190`) compare their secrets with `hmac.compare_digest`, and
   compare their public halves first.
 - Both define `__hash__` over the PUBLIC key only, so hashing never walks key
   material.
