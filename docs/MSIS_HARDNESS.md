@@ -1,6 +1,6 @@
 # M-SIS hardness: the delta criterion, and how a false alarm was resolved
 
-Module: `pqct/msis_hardness.py`. Tests: `tests/test_msis_hardness.py` (18).
+Module: `pqct/msis_hardness.py`. Tests: `tests/test_msis_hardness.py` (18 tests).
 Gate: `tools/stack_check.py` step 4.
 
 ## The contradiction
