@@ -1,6 +1,6 @@
 """The weight axis published an all-clear over fields that cannot both be true.
 
-THE DEFECT, MEASURED 2026-12-18 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 --------------------------------------------------
 `GrindingReport` carries two weight fields, `minimum_weight_seen` and
 `nominal_weight`, and NO branch in `bound_unavailable` or `verdict` read either

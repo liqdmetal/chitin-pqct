@@ -1,6 +1,6 @@
 """The package exported a MAGIC that frames nothing, and it was not the wire's.
 
-MEASURED 2026-12-22 at ed3c6955 / d4f24bf on DESKTOP-V52NF2O. Two constants in
+MEASURED 2026-12-07 at ed3c6955 / d4f24bf on DESKTOP-V52NF2O. Two constants in
 this tree are named like the transaction frame and only one of them is one:
 
     pqct/wire_codec.py:37        MAGIC = b"CHITIN-TX-EXPERIMENTAL-V1"         (25 B)

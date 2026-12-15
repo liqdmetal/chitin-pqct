@@ -286,7 +286,7 @@ def _allowance_span(lines: list):
 
 #: Every glob the claim audit must read something under. A pattern that
 #: yields NO file is a whole scope that went unread, and it is invisible in
-#: a file count alone: measured 2026-12-22, dropping docs/*.md from the set
+#: a file count alone: measured 2026-12-08, dropping docs/*.md from the set
 #: still rendered "no forbidden claims in 106 file(s) read" and PASSED.
 AUDIT_SCOPES = ("pqct/*.py", "tools/*.py", "docs/*.md")
 
@@ -310,7 +310,7 @@ def audit_paths() -> list:
     into "a file outside the audit set" -- the one thing a caller cannot tell
     apart from good news. A missing path now reaches `audit_tree`, which names
     it UNREADABLE; the filter was the whole difference between a silent drop
-    and a stated one (measured 2026-12-22 at blob 7fce8f07).
+    and a stated one (measured 2026-12-08 at blob 7fce8f07).
     """
     paths = []
     for pattern in AUDIT_SCOPES:
@@ -345,7 +345,7 @@ def audit_tree() -> tuple[list[str], int, list[str]]:
     # A scope that matched nothing is that same defect one level down, and a
     # file count cannot see it -- reading 106 files answers nothing about the
     # scope that silently left the set. Both are named HERE, so the gate and
-    # the tests cannot disagree about what clean means. Measured 2026-12-22
+    # the tests cannot disagree about what clean means. Measured 2026-12-08
     # at blob 7fce8f07: with audit_paths() returning [], the gate set ok=True
     # and rendered "no forbidden claims in 0 file(s) read".
     for pattern in AUDIT_SCOPES:

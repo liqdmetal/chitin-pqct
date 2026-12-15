@@ -1,6 +1,6 @@
 """The refusal reason did not state which store refused, or that nothing calls it.
 
-MEASURED 2026-12-22 at `b1738c5`, driving the real class::
+MEASURED 2026-12-06 at `b1738c5`, driving the real class::
 
     g = ReplayGuard(chain_id=b"chainA")
     g.check_and_record(env(nonce=7), 1)   -> (True,  'accepted')

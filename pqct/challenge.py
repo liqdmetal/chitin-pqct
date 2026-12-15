@@ -41,7 +41,7 @@ class SparseChallenge:
         # validator checked NONZERO, UNIQUE, SORTED and IN-RANGE -- four
         # membership properties -- and stopped there, so an object that is not
         # a member of C_{w,p} was accepted by the constructor that exists to
-        # refuse one. MEASURED 2026-12-22 at blob 92fef62f on
+        # refuse one. MEASURED 2026-12-08 at blob 92fef62f on
         # DESKTOP-V52NF2O, n=8, q=12289, through the public constructor:
         #
         #   positions=(0,3), coefficients=(5,5)   ACCEPTED, degree 3
@@ -135,7 +135,7 @@ def sample_sparse_challenge(
     elif weight == params.n:
         # DERIVABLE, SO DRAWN RATHER THAN SEARCHED FOR.
         #
-        # MEASURED 2026-12-20 at blob bbab8ada on DESKTOP-V52NF2O. The guard
+        # MEASURED 2026-12-06 at blob bbab8ada on DESKTOP-V52NF2O. The guard
         # above admits weight == params.n, and the retry loop below then had to
         # draw n-1 DISTINCT values from n-1 candidates -- so its own stopping
         # condition forces the answer to be every position, while it searched
@@ -164,7 +164,7 @@ def sample_sparse_challenge(
     else:
         # PARTIAL FISHER-YATES, NOT A REJECTION LOOP.
         #
-        # MEASURED 2026-12-10 at blob 08ea314d on DESKTOP-V52NF2O. The branch
+        # MEASURED 2026-12-07 at blob 08ea314d on DESKTOP-V52NF2O. The branch
         # below this one was fixed for exactly this shape at `weight == n`,
         # and the SAME shape was left standing one branch down: draw `weight-1`
         # values from `n-1` candidates, reject any batch containing a repeat,

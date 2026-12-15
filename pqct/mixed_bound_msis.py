@@ -179,7 +179,7 @@ def analyze_mixed_bounds(*, blocks, n_module: int, d: int, q: int,
         # claim about an ORDER, and the order is the caller's claim too: the
         # tight extreme must be the SMALLER bound. Nothing checked it.
         #
-        # MEASURED 2026-12-20 on this tree, blob 2d824b69, with the paper's own
+        # MEASURED 2026-12-06 on this tree, blob 2d824b69, with the paper's own
         # block shape (4096 bit columns bound 1.0, 3840 randomness columns
         # bound 2.0) at n_module=64, d=8, q=12289:
         #

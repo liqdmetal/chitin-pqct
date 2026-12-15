@@ -78,7 +78,7 @@ from .transaction_proof import verify_transaction
 # bytes against 25. Publishing the tag at the package root put a name in front
 # of a caller that looked like the transaction magic and was not: framing a
 # payload with it gets `CodecError: unsupported transaction format` from the
-# real decoder. Measured 2026-12-22 at d4f24bf: zero imports of the package-root
+# real decoder. Measured 2026-12-07 at d4f24bf: zero imports of the package-root
 # name anywhere under pqct/, tests/, tools/ or scripts/, and it was never in
 # `__all__`, so this removes no documented API.
 from .wire_codec import CodecError

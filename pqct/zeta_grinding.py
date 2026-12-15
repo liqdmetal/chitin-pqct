@@ -170,7 +170,7 @@ class GrindingReport:
     def bound_unavailable(self) -> str | None:
         """Why no advantage bound is on offer, or None when a number is.
 
-        MEASURED 2026-12-10: `grinding_advantage_bound` returned `0.0` as a
+        MEASURED 2026-12-06: `grinding_advantage_bound` returned `0.0` as a
         SENTINEL for "found a favourable zeta, so no bound applies", but
         `-math.log2(1)` is ALSO `0.0` -- so a report that asked the question
         exactly once and found nothing published the byte-identical figure as
@@ -187,7 +187,7 @@ class GrindingReport:
         denominator was read), or read the number.
         """
         # A REPORT CAN CONTRADICT ITSELF, AND BOTH CONTRADICTIONS PUBLISHED A
-        # VERDICT. MEASURED 2026-12-17 on DESKTOP-V52NF2O by constructing
+        # VERDICT. MEASURED 2026-12-06 on DESKTOP-V52NF2O by constructing
         # `GrindingReport` directly:
         #
         #   zero_divisors_found = -3   -> cause favourable_zeta_found, verdict
@@ -229,7 +229,7 @@ class GrindingReport:
         if type(self.minimum_peak_seen) is not int:
             return "peak_not_a_count"
         # THE NOMINAL HALF OF THE PEAK AXIS HAD NO GUARD AT ALL, and it failed in
-        # TWO OPPOSITE DIRECTIONS AT ONCE. MEASURED 2026-12-19 on
+        # TWO OPPOSITE DIRECTIONS AT ONCE. MEASURED 2026-12-06 on
         # DESKTOP-V52NF2O by constructing `GrindingReport` directly and reading
         # `bound_unavailable`, `verdict` and `summary()`:
         #
@@ -286,7 +286,7 @@ class GrindingReport:
         if self.minimum_peak_seen > self.nominal_peak:
             return "peak_exceeds_nominal"
         # THE WEIGHT AXIS HAD NO BRANCH AT ALL, and it is the same contradiction
-        # one field over. MEASURED 2026-12-18 on DESKTOP-V52NF2O by constructing
+        # one field over. MEASURED 2026-12-06 on DESKTOP-V52NF2O by constructing
         # `GrindingReport` directly and reading `verdict`:
         #
         #   minimum_weight_seen 500 > nominal_weight 56  -> the all-clear
@@ -334,7 +334,7 @@ class GrindingReport:
         # (`bound_unavailable`, `verdict`'s WEAKENED arm, `summary`) and
         # validated by none, so it could carry any object at all.
         #
-        # MEASURED 2026-12-20 on DESKTOP-V52NF2O by constructing
+        # MEASURED 2026-12-06 on DESKTOP-V52NF2O by constructing
         # `GrindingReport` directly, every numeric field a real reading:
         #
         #   minimum_peak_seen 32, nominal_peak 64, flag False -> the
@@ -368,7 +368,7 @@ class GrindingReport:
             return "favourable_zeta_found"
         # AN IMPOSSIBLE COUNT IS NOT AN UNASKED QUESTION.
         #
-        # MEASURED 2026-12-13 on DESKTOP-V52NF2O by constructing
+        # MEASURED 2026-12-06 on DESKTOP-V52NF2O by constructing
         # `GrindingReport` directly with attempts of 0, -1 and -5: all three
         # published `no_attempts`, and `verdict` told all three "no grinding
         # attempt was simulated, so no advantage bound exists".
@@ -394,7 +394,7 @@ class GrindingReport:
         # FIRST because every comparison below it silently accepts what it
         # was handed, and two of the shapes print a NUMBER.
         #
-        # MEASURED 2026-12-16 on DESKTOP-V52NF2O by constructing
+        # MEASURED 2026-12-06 on DESKTOP-V52NF2O by constructing
         # `GrindingReport` directly over eight attempts values:
         #
         #   1000       cause None  bound -9.9658   (the intended case)
@@ -453,7 +453,7 @@ class GrindingReport:
     def verdict(self) -> str:
         # A REPORT THAT CONTRADICTS ITSELF GETS NO VERDICT AT ALL, and these
         # checks come FIRST because the branches below read the same fields by
-        # truthiness. MEASURED 2026-12-17 on DESKTOP-V52NF2O: with
+        # truthiness. MEASURED 2026-12-06 on DESKTOP-V52NF2O: with
         # `zero_divisors_found=-3` this property printed "BROKEN: -3
         # zero-divisor zeta(s) found ... grinding to a degenerate challenge is
         # feasible" while `bound_unavailable` had already named it

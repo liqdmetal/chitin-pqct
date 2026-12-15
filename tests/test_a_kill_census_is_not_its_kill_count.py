@@ -1,6 +1,6 @@
 """A PARAGRAPH THAT NAMES THREE KILLS IS NOT A ROW THAT COUNTS TWELVE.
 
-THE DEFECT, MEASURED 2026-12-23 at 6c23d21
+THE DEFECT, MEASURED 2026-12-13 at 6c23d21
 ------------------------------------------
 `docs/ROADMAP.md`'s P4 mutation item carries thirteen campaigns, each introduced
 by its own `tools/mutate_<module>.py` path and a row stating its verdicts. For
@@ -74,7 +74,7 @@ to EXHAUST the row ("the N kills are") or selects from it ("Three of the row's
 twelve kills are named here"). Only the first is a claim about the population,
 and the corrected `protocol5` paragraph now says the second.
 
-THE ROW FORMS ARE THREE, AND THE ATTRIBUTION IS POSITIONAL. MEASURED 2026-12-23:
+THE ROW FORMS ARE THREE, AND THE ATTRIBUTION IS POSITIONAL. MEASURED 2026-12-13:
 thirteen campaigns, thirteen rows, in three spellings -- `<N> mutants, <K> killed
 / <S> survived`, `<N> mutants applied, <K> killed, <S> survived`, and a
 killed-only row such as `9 mutants, 9 killed`. A parser handling only the first

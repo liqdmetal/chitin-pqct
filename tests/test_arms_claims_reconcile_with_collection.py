@@ -1,6 +1,6 @@
 """THE DOCUMENTED-COUNT CENSUS MATCHES `N tests` AND IS BLIND TO `N arms`.
 
-THE DEFECT, MEASURED 2026-12-23 on DESKTOP-V52NF2O at HEAD (research/rust-vectors)
+THE DEFECT, MEASURED 2026-12-12 on DESKTOP-V52NF2O at HEAD (research/rust-vectors)
 -------------------------------------------------------------------------------
 `tests/test_documented_test_counts.py` opens by stating the population it
 defends: "Sixteen places in `docs/` state a test count as evidence for a claim",
@@ -167,13 +167,13 @@ def test_the_census_reaches_a_real_population() -> None:
     """GUARD. A census that attributed nothing would satisfy the guard below."""
     scoped, excluded = all_arms_claims()
     assert len(excluded) >= 5, (
-        "the arms census attributed nothing and excluded %d -- measured 2026-12-23 "
+        "the arms census attributed nothing and excluded %d -- measured 2026-12-12 "
         "it excludes at least 5 (two slice claims and the date-scoped one). A "
         "shrunken population means the parse broke, not that the docs got "
         "shorter." % len(excluded)
     )
     assert len(scoped) >= 5, (
-        "the arms census found only %d file-scoped claims; measured 2026-12-23 it "
+        "the arms census found only %d file-scoped claims; measured 2026-12-12 it "
         "finds 5. Zero would make every arm below vacuous." % len(scoped)
     )
 

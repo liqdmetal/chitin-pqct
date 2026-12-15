@@ -1,6 +1,6 @@
 """peak_ever_below_nominal was read by three branches and validated by none.
 
-THE DEFECT, MEASURED 2026-12-20 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 -------------------------------------------------
 `GrindingReport` carries two peaks and one flag about them:
 

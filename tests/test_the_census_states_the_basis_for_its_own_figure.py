@@ -2,9 +2,9 @@
 
 THE DEFECT
 ----------
-MEASURED 2026-12-11 at `a6fb53e7`. `docs/ROADMAP.md` states, in the mutation item:
+MEASURED 2026-12-10 at `a6fb53e7`. `docs/ROADMAP.md` states, in the mutation item:
 
-    MEASURED 2026-12-22 against this tree: `pqct/` holds **71** modules and
+    MEASURED 2026-12-10 against this tree: `pqct/` holds **71** modules and
     `tools/` holds **13** `mutate_*.py` files, so **58** modules have no
     campaign -- the four named above and **54** more that this sentence does
     not name.

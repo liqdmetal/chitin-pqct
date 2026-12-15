@@ -1,6 +1,6 @@
 """`ReplayGuard` accepted every chain by default and said only "accepted".
 
-MEASURED 2026-12-16 at `9fedc07`, driving the real class:
+MEASURED 2026-12-06 at `9fedc07`, driving the real class:
 
     g = ReplayGuard()                      # chain_id defaults to b""
     g.check_and_record(env(b"chainA"), 1)   -> (True, 'accepted')

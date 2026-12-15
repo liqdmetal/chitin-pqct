@@ -1,7 +1,7 @@
 """Classify balance_transcript's three domain-separation survivors BY MEASUREMENT.
 
 The roadmap predicted all three would need "a cross-transcript invalidity test (a
-proof challenge reproduced under the other amount's seed)". MEASURED 2026-12-13 at
+proof challenge reproduced under the other amount's seed)". MEASURED 2026-12-06 at
 `3f427cb`, that prediction holds for NONE of them, and the three fail for three
 different reasons. This file records the classification and pins what is actually
 falsifiable about each, so the next reader neither invents an unreachable test nor
@@ -232,7 +232,7 @@ def test_the_shared_domain_mutant_collides_nowhere(trees, fixture):
     # proof happened to need. Two trees, or two seeds of ONE tree, differ there
     # for reasons that have nothing to do with domain tags.
     #
-    # MEASURED 2026-12-22 at 2484df3, and the measurement is the finding:
+    # MEASURED 2026-12-08 at 2484df3, and the measurement is the finding:
     #
     #   same seed, same amounts, shipped vs mutant
     #       attempt calls 16 vs 26  ->  stream counts 19 vs 29 (assert 19 == 29)

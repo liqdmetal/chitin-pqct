@@ -10,7 +10,7 @@ derive that property from the shipped code instead of declaring it -- the
 correction at 103d8c6a in `test_conservation_exactness_is_derived_not_declared.py`
 records why a frozen `return True` was the defect it replaced.
 
-MEASURED 2026-12-20 at f750eae ON THIS BOX, the replacement measured only HALF
+MEASURED 2026-12-06 at f750eae ON THIS BOX, the replacement measured only HALF
 the property. `exact` was:
 
     exact_sum != 0 and packed_sum != 0

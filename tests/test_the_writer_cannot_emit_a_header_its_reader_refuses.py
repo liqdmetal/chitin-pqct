@@ -1,6 +1,6 @@
 """THE WRITER EMITTED A RING HEADER ITS OWN READER REFUSES.
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O against `pqct/encoding.py`, at blob
+MEASURED 2026-12-08 on DESKTOP-V52NF2O against `pqct/encoding.py`, at blob
 `cfe3bba8fe52957dd6bcdb17c2f7d8294e1f5ed3`, which the roadmap's P4 census names
 among the modules with NO mutation campaign at all.
 

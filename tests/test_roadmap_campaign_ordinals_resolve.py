@@ -1,6 +1,6 @@
 """THE ITEM COUNTED THIRTEEN CAMPAIGNS AND THEN NAMED A FOURTEENTH.
 
-THE DEFECT, MEASURED 2026-12-22 AT 79a756b
+THE DEFECT, MEASURED 2026-12-08 AT 79a756b
 ------------------------------------------
 `docs/ROADMAP.md`'s mutation item states its census in two places that must agree
 and nothing made them:

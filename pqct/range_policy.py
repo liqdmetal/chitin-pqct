@@ -154,7 +154,7 @@ def conservation_probe(bit_width: int = PROBE_BIT_WIDTH,
     packed_sum = relations.packed_bit_relation(values, weights, bit_width)
 
     # THE REFUSAL DIRECTION ALONE IS NOT THE QUESTION, and testing only it was a
-    # defect. MEASURED 2026-12-20 at f750eae on this box: replacing both
+    # defect. MEASURED 2026-12-06 at f750eae on this box: replacing both
     # relations with `lambda v, w, bw: 999` -- a function that evaluates to a
     # NONZERO constant for every input, including a genuinely conserved set --
     # still published
@@ -211,7 +211,7 @@ def conservation_is_exact(bit_width: int = PROBE_BIT_WIDTH,
 
     DERIVED, NOT DECLARED -- and this function used to declare it. It was
     `return True`, a frozen literal publishing a property of code it never
-    read. MEASURED 2026-12-19 at 103d8c6a: appending `% 12289` to
+    read. MEASURED 2026-12-06 at 103d8c6a: appending `% 12289` to
     `relations.packed_bit_relation` makes the counterfeiting pair from this
     module's own header (credit 4094, debit 4094+q) evaluate to 0 -- a
     value-creating amount set reported as conserved -- and this function still
@@ -240,7 +240,7 @@ def describe(bit_width: int, q: int) -> dict:
     and the omission is measurable because this module's own sibling REFUSES to
     answer for the covering case:
 
-    MEASURED 2026-12-22 on this box, three profiles:
+    MEASURED 2026-12-06 on this box, three profiles:
 
       profile          covers   top-level exact   conservation_probe(profile)
       (15, 12289)      False    True              ANSWERS

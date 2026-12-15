@@ -1,7 +1,7 @@
 """An inverted bracket was published as a between-ness, and the other case blamed
 the bound's magnitude instead of the crossing.
 
-THE DEFECT, MEASURED 2026-12-20 on DESKTOP-V52NF2O at blob 2d824b69
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O at blob 2d824b69
 -------------------------------------------------------------------
 ``analyze_mixed_bounds`` has two extremes, ``tight`` and ``relaxed``, and
 ``interval_description`` publishes them as an ORDER:

@@ -69,7 +69,7 @@ def _refuse_non_finite(name: str, figure: str, value: float) -> None:
     a NaN bound passed the one check that existed, kept
     `certification=TWO_METHODS_AGREE`, and was published as a certified number.
 
-    MEASURED 2026-12-22 at `552c60f` on this module, blob `4656dd74`:
+    MEASURED 2026-12-06 at `552c60f` on this module, blob `4656dd74`:
 
       Component('M-SIS binding', nan, nan, TWO_METHODS_AGREE, ...)
         -> ACCEPTED.  certified=True  is_range=False
@@ -243,7 +243,7 @@ def challenge_soundness_component(bits: float | None = None) -> Component:
     published 256.04 at ``Certification.COMPUTED_EXACT`` with the basis
     "|C_{w,p}| = C(64,56)*16^56 computed exactly in
     pqct/fiat_shamir_framework.py", while the number it published was a FROZEN
-    DEFAULT ARGUMENT (``bits: float = 256.04``). MEASURED 2026-12-15 at
+    DEFAULT ARGUMENT (``bits: float = 256.04``). MEASURED 2026-12-06 at
     ``9fedc07``: replacing the cited module's ``challenge_space_size`` with a
     different formula at runtime left this component at exactly 256.04 -- it did
     not move. The figure was correct only because a constant happened to be

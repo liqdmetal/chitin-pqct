@@ -8,7 +8,7 @@ THE DEFECT. `pqct/challenge.py` opens by stating the set it implements:
 `SparseChallenge.__post_init__` exists to refuse a non-member, and it checked
 four membership properties -- nonzero, unique, sorted, in-range -- plus that the
 metadata reconstructs the element. It checked NEITHER half of the shape sentence
-it sits under. MEASURED 2026-12-22 at blob 92fef62f on DESKTOP-V52NF2O, through
+it sits under. MEASURED 2026-12-08 at blob 92fef62f on DESKTOP-V52NF2O, through
 the public constructor at n=8, q=12289:
 
     positions=(0,3),  coefficients=(5,5)   ACCEPTED, degree 3

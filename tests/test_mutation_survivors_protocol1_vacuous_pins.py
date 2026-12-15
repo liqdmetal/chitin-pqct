@@ -1,6 +1,6 @@
 """Three campaign-13 survivors: two vacuous pins and one real hole.
 
-MEASURED 2026-12-11 at `81bb3d5`, by re-running `tools/mutate_protocol1_sampling.py`
+MEASURED 2026-12-06 at `81bb3d5`, by re-running `tools/mutate_protocol1_sampling.py`
 6-wide through the harness's own `_run_slice`:
 
     control GREEN (246 passed, 105 subtests in 51.83 s)

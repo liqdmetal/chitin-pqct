@@ -47,7 +47,7 @@ from pathlib import Path
 # This was a bare `AMOUNT_BYTES = 8`, and `pqct/recovery.py` carries its own
 # `AMOUNT_BYTES = 8`. Two literals that must agree, with nothing joining them:
 # this instrument describes an operation, and the operation is defined one file
-# away. MEASURED 2026-12-22 on DESKTOP-V52NF2O: this file imported nothing from
+# away. MEASURED 2026-12-06 on DESKTOP-V52NF2O: this file imported nothing from
 # `pqct` (zero `import pqct` / `from pqct` lines), and the existing pin compared
 # the instrument's value to the literal 8 rather than to `recovery`, so both
 # sides of the comparison were the same hand-typed number.

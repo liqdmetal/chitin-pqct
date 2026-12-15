@@ -183,7 +183,7 @@ def scan_aead(src, filename="synthetic.py"):
     third-party family was invisible to the instrument that claimed to bound
     the delegation surface.
 
-    AND IT HAD A SECOND BLIND SPOT, MEASURED 2026-12-20 AT HEAD: the scanner
+    AND IT HAD A SECOND BLIND SPOT, MEASURED 2026-12-06 AT HEAD: the scanner
     matched a call only when the RECEIVER was a bare Name bound by an
     `ImportFrom`, so it understood exactly one of the ways this tree may reach
     a cipher. Driven over six syntactically distinct but semantically identical
@@ -557,7 +557,7 @@ def _shapes():
 def test_control_every_import_shape_reaches_the_same_censused_call():
     """CONTROL. One call, six spellings, one censused population.
 
-    MEASURED 2026-12-20 at HEAD: the pre-fix scanner found ONE of these six and
+    MEASURED 2026-12-06 at HEAD: the pre-fix scanner found ONE of these six and
     mis-labelled a second, so a third AEAD call site written any of the other
     ways was invisible while the guard that exists to bound this surface stayed
     green. Each arm asserts the RESOLVED (file, cipher, method) triple, which is

@@ -35,7 +35,7 @@ THE DEFECT EACH ONE ENCODES
       exceeded by rounding; returning the BOTTOM turns a rare overflow into a
       large negative sample.
 
-MEASURED 2026-12-10 at 36b68fa, all deterministic (fixed seeds, no timing):
+MEASURED 2026-12-06 at 36b68fa, all deterministic (fixed seeds, no timing):
 
     centring, sample_box(count=2000, bound=5), means over seeds s1..s4
         real    0.103, -0.072, 0.113, -0.076   min -5, max +5, 904/2000 negative
@@ -273,7 +273,7 @@ def clamp_index(module, precision: int) -> tuple[int, int, Decimal, bool]:
 
     The four values are returned because the mechanism that reaches the clamp
     is NOT the draw any more, and an arm that reported only the draw could not
-    say so. MEASURED 2026-12-22 after `_uniform_unit` was moved into the
+    say so. MEASURED 2026-12-07 after `_uniform_unit` was moved into the
     module's declared precision: the unit draw is now 1 - 2**-256 at EVERY
     caller precision, but `sample()` multiplies it by `total_weight` in the
     CALLER's context, and at 28 or 60 digits that product rounds ABOVE the

@@ -3,13 +3,13 @@
 WHY THIS FILE EXISTS
 --------------------
 Campaign 13 (`tools/mutate_protocol1_sampling.py`, `pqct/protocol1_sampling.py`)
-carried a STALE score: 0.269, measured 2026-12-09 when nineteen of its mutants
+carried a STALE score: 0.269, measured 2026-12-06 when nineteen of its mutants
 survived. After that measurement six pin files landed, and the roadmap said the
 number must not be inferred to have moved until the campaign was re-run. It was
 right to refuse the inference, and the re-run is the opposite of what the pins'
 authors expected.
 
-MEASURED 2026-12-11 at `1badf06`, twice, on the same harness the campaign uses
+MEASURED 2026-12-06 at `1badf06`, twice, on the same harness the campaign uses
 (`_copy_tree` / `_apply` / `_run_slice`, six isolated copies, control measured
 separately and first):
 

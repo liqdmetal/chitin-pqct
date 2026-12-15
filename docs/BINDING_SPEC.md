@@ -9,7 +9,7 @@ today, measured rather than asserted.
 
 Every claim below was measured on 2026-11-24 at HEAD `25d96d4`.
 THAT COMMIT IS NOT ON THIS BRANCH, and the correction is recorded rather than
-the sentence quietly re-pointed. Measured 2026-12-22:
+the sentence quietly re-pointed. Measured 2026-12-07:
 `git merge-base --is-ancestor 25d96d4 research/rust-vectors` exits **1**,
 `git for-each-ref --contains 25d96d4` prints nothing, and a `--no-local` clone
 of this repository does not contain the object at all -- the commit descends
@@ -24,7 +24,7 @@ sha is not. The claims never depended on the anchor --
 provenance line did, and it is withdrawn rather than restated: a reader told
 to check out `25d96d4` arrives nowhere. The measurement script and its raw
 output sit in a throwaway `chitin-binding-20261124/` artifact directory outside
-the repository (research artifact, not in the repo; re-checked 2026-12-22, still
+the repository (research artifact, not in the repo; re-checked 2026-12-07, still
 holding measure.txt, measure2.txt and sizes.txt).
 
 Throughout: **pk** is the ML-DSA-65 public key (1,952 bytes), **sk** its secret

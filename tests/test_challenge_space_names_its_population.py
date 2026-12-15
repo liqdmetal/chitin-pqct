@@ -8,7 +8,7 @@ THE DEFECT -- three surfaces in this repository define the challenge set
     pqct/fiat_shamir_framework.py "one of 2p values (+-1..+-p)"  magnitude 1..p free
     docs/INDEPENDENT_REVIEW.md    "absolute value exactly p"     magnitude FIXED at p
 
-MEASURED 2026-12-13 at a41a70f, exact integers, no sampling. Paper profile
+MEASURED 2026-12-06 at a41a70f, exact integers, no sampling. Paper profile
 ``(d,w,p) = (64,56,8)``:
 
     challenge_space_size (published)  = comb(64,56)*16^56   log2 = 256.043

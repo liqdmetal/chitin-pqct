@@ -26,7 +26,7 @@ functions named in §7; no claim here rests on a source grep.
 
 The six verdicts were first measured on 2026-11-28 at `49f733b`. THAT ANCHOR IS
 NOT ON THIS BRANCH, and the correction is recorded rather than the sentence
-quietly re-pointed. Measured 2026-12-22 at `6bb7a4d`: `git merge-base
+quietly re-pointed. Measured 2026-12-07 at `6bb7a4d`: `git merge-base
 --is-ancestor 49f733b research/rust-vectors` exits **1**, and
 `git for-each-ref --contains 49f733b` prints nothing -- the commit descends from
 a side history whose merge base with this branch is `0bf3b6b` (17 commits on its

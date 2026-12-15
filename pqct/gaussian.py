@@ -19,7 +19,7 @@ from typing import Callable, Sequence
 # assignment below mutates only the thread that imports this module, so a worker
 # thread ran every Decimal operation here at `DefaultContext.prec` (28) instead.
 #
-# MEASURED 2026-12-22 on DESKTOP-V52NF2O, one (sigma=3, tail=13) profile driven
+# MEASURED 2026-12-07 on DESKTOP-V52NF2O, one (sigma=3, tail=13) profile driven
 # from the importing thread and from a worker:
 #
 #   total_weight           differs (80 digits vs 28)

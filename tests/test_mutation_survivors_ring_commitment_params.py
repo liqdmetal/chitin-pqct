@@ -4,7 +4,7 @@ with well-formed objects, TWO are provably redundant.
 WHY THIS FILE EXISTS
 --------------------
 `docs/ROADMAP.md` P4 records campaign twelve (`tools/mutate_ring_commitment.py`,
-`pqct/ring_commitment.py`) as MEASURED 2026-12-09: 17 mutants applied, 10
+`pqct/ring_commitment.py`) as MEASURED 2026-12-06: 17 mutants applied, 10
 killed, 7 survived, score 0.588, control green. The seven survivors were split
 into two groups, and the five in the PARAMETER-AGREEMENT group were recorded as
 untested with this reason, quoted:
@@ -45,7 +45,7 @@ exec'd as a module under `pqct`, and every arm pairs the shipped refusal with
 the mutant's ACCEPTANCE. An arm that asserted only "it raises" would pin a
 behaviour the shipped code already has.
 
-MEASURED 2026-12-13 at `0648114`, both rings legal:
+MEASURED 2026-12-06 at `0648114`, both rings legal:
 
     [1] RingElement.add, (1,)*8 mod q=97  +  (5000,)*8 mod q=12289
         shipped  ValueError: parameter mismatch

@@ -11,7 +11,7 @@ was never in doubt; the gap is exact and 168.19 bits wide on the paper profile.
 
 That fix stopped one layer too low. The report every consumer reads is
 ``pqct/forking_bound.forking_report()``, and at ``f1ec3fb`` its output carried
-the challenge sizes as BARE INTEGERS inside ``TreeShape``. MEASURED 2026-12-13
+the challenge sizes as BARE INTEGERS inside ``TreeShape``. MEASURED 2026-12-06
 by building both shapes directly:
 
     field                          paper set      sampler set

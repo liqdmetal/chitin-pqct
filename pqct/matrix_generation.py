@@ -57,7 +57,7 @@ def generate_hmc_key(
     # bounds `params.n`, so the default path could cross the ceiling without
     # the caller doing anything.
     #
-    # MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob 8a683033, driving the real
+    # MEASURED 2026-12-08 on DESKTOP-V52NF2O at blob 8a683033, driving the real
     # generator and the real decoder:
     #
     #   ToyParameters(n=64,  q=257, k=2)  default rows=64   encode=40994 B

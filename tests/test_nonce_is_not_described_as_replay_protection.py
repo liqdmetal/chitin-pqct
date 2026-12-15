@@ -111,7 +111,7 @@ def _prose_lines(path):
     AN F-STRING IS PROSE TOO, AND PYTHON 3.12 DOES NOT TOKENIZE ONE AS
     ``tokenize.STRING``.
 
-    MEASURED 2026-12-14 on this box's CPython 3.12: ``f"the nonce gives replay
+    MEASURED 2026-12-06 on this box's CPython 3.12: ``f"the nonce gives replay
     protection"`` tokenizes as ``FSTRING_START`` + ``FSTRING_MIDDLE`` +
     ``FSTRING_END``, while the identical b-string is one ``STRING``. The pre-fix
     walk matched ``tok.type == tokenize.STRING`` only, so every f-string in the
@@ -1039,7 +1039,7 @@ def _fstring_shape():
 class _FStringScope(unittest.TestCase):
     """The census must read f-strings, because on 3.12 they are not STRING.
 
-    MEASURED 2026-12-14 on this box's CPython 3.12: an f-string tokenizes as
+    MEASURED 2026-12-06 on this box's CPython 3.12: an f-string tokenizes as
     FSTRING_START / FSTRING_MIDDLE / FSTRING_END, so a walk matching
     ``tokenize.STRING`` only reads ZERO of its prose. Over the policed scope that
     was 836 FSTRING_MIDDLE segments never judged while 9,889 STRING lines were.

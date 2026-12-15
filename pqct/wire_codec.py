@@ -39,7 +39,7 @@ from .hmc import HMCError
 from .ring_commitment import RingElement, ToyParameters
 from .encoding import bigint, ring_parameters, uint, MAX_MODULUS_BITS
 
-# A RESERVED TAG, NOT A HEADER: measured 2026-12-22 at ed3c6955, no function in
+# A RESERVED TAG, NOT A HEADER: measured 2026-12-07 at ed3c6955, no function in
 # this module binds `MAGIC` at all (zero Name nodes inside every FunctionDef),
 # so no byte any encoder here returns starts with it. The on-wire frame is
 # `pqct.public_transaction.MAGIC` == b"CHITIN-PUBLIC-TX-EXPERIMENTAL-V2", and

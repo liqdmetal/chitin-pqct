@@ -10,7 +10,7 @@ that IMPORTS the module and nothing else, so every Decimal operation in the
 module ran at whatever precision its caller happened to have. A worker thread
 starts from `decimal.DefaultContext` (28 digits).
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob `907ad84`, driving the shipped
+MEASURED 2026-12-07 on DESKTOP-V52NF2O at blob `907ad84`, driving the shipped
 module from a thread and from a worker:
 
     (sigma=3, tail=13)      importing thread prec=80    worker thread prec=28

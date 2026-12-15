@@ -1,6 +1,6 @@
 """A defeated grinding bound and a one-attempt bound were the same number.
 
-THE DEFECT, MEASURED 2026-12-10 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 --------------------------------------------------
 `GrindingReport.grinding_advantage_bound` published `0.0` as a SENTINEL meaning
 "a favourable zeta was found, so no bound applies". But `-math.log2(1)` is also

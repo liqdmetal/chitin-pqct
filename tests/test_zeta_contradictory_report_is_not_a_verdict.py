@@ -1,7 +1,7 @@
 """A report that contradicts itself published a verdict anyway -- and one
 direction was a cryptographic alarm, the other an all-clear.
 
-THE DEFECT, MEASURED 2026-12-17 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 --------------------------------------------------
 `bound_unavailable` and `verdict` both branch on TRUTHINESS of report fields
 whose meaning the module never checked. Constructing `GrindingReport` directly:

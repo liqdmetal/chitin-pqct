@@ -1,6 +1,6 @@
 """Every campaign states how many mutants it applies. Nothing re-derived it.
 
-THE GAP, MEASURED 2026-12-23 at 68b1498
+THE GAP, MEASURED 2026-12-12 at 68b1498
 ---------------------------------------
 The mutation item in `docs/ROADMAP.md` carries thirteen campaigns, each introduced
 by its own `tools/mutate_<module>.py` path beside a row such as:

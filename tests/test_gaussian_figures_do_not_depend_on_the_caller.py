@@ -1,6 +1,6 @@
 """The sibling Gaussian sampler's published figures depended on the thread.
 
-THE DEFECT, MEASURED 2026-12-22 at blob d321cec3 against the live module.
+THE DEFECT, MEASURED 2026-12-07 at blob d321cec3 against the live module.
 
 `pqct/gaussian.py:17` carried the same statement its sibling in
 `pqct/protocol1_sampling.py` carried:

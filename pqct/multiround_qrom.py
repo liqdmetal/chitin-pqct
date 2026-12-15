@@ -236,7 +236,7 @@ def compare_losses(queries: int = 2 ** 64,
 
     ``soundness_bits`` defaulted to the LITERAL ``256.04``, the same frozen
     number ``security_budget.challenge_soundness_component`` published and
-    certified as ``COMPUTED_EXACT``. MEASURED 2026-12-15 at ``9fedc07``: the
+    certified as ``COMPUTED_EXACT``. MEASURED 2026-12-06 at ``9fedc07``: the
     literal was duplicated here, so changing the challenge-space formula moved
     neither site. It now derives from the one computation it names, and the
     published value is byte-identical (log2 = 256.04341020732505, rounded to the

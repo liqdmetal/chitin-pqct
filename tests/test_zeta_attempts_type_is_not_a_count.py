@@ -1,6 +1,6 @@
 """A denominator that is not an integer published a number as if it were one.
 
-THE DEFECT, MEASURED 2026-12-16 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 --------------------------------------------------
 `GrindingReport.bound_unavailable` tested `attempts < 0` and `attempts == 0`
 and then returned None, which means "a figure is on offer". Every non-integer

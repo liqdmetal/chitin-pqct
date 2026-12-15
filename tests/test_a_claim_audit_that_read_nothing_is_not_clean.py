@@ -1,6 +1,6 @@
 """The claim audit called a tree it read NOTHING in "clean".
 
-THE DEFECT, in two forms, both measured 2026-12-22 at blob 7fce8f07 on
+THE DEFECT, in two forms, both measured 2026-12-08 at blob 7fce8f07 on
 DESKTOP-V52NF2O by driving the REAL `audit_paths()` and `step_claim_audit()`:
 
   ZERO. With `audit_paths()` returning [], `audit_tree()` returned

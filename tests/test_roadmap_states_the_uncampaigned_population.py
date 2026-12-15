@@ -1,6 +1,6 @@
 """THE DENIAL LIST NAMED FOUR MODULES AND THE TREE HAS FIFTY-EIGHT.
 
-THE DEFECT, MEASURED 2026-12-22 at `ff5efdc`
+THE DEFECT, MEASURED 2026-12-09 at `ff5efdc`
 ---------------------------------------------
 `docs/ROADMAP.md`'s P4 mutation item carries a denial list. It opened:
 

@@ -1,6 +1,6 @@
 """The nominal half of the peak axis had no guard, and it failed two ways.
 
-THE DEFECT, MEASURED 2026-12-19 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 --------------------------------------------------
 `GrindingReport` carries `minimum_peak_seen` and `nominal_peak`. The peak axis
 was closed at `e755490` for the MINIMUM half only:

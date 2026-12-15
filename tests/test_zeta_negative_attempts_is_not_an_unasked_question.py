@@ -1,6 +1,6 @@
 """An impossible attempt count was reported as an unasked question.
 
-THE DEFECT, MEASURED 2026-12-13 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O
 --------------------------------------------------
 `GrindingReport.bound_unavailable` tested `self.attempts <= 0` and returned
 `no_attempts` for the whole range, and `verdict` then told all of them:
@@ -217,7 +217,7 @@ def _load_pre_fix():
     # THE MODULE MUST BE IN `sys.modules` BEFORE ITS BODY RUNS, or dataclasses
     # raises during the decorator: `@dataclass` resolves a string annotation by
     # looking up `sys.modules.get(cls.__module__).__dict__` and that returns None
-    # for a module nobody registered. MEASURED 2026-12-13 -- the first draft of
+    # for a module nobody registered. MEASURED 2026-12-06 -- the first draft of
     # this arm set `__name__` and exec'd into `__dict__` directly and died with
     # `AttributeError: 'NoneType' object has no attribute '__dict__'` from
     # `dataclasses.py:749`, which reads as "the pre-fix blob is broken" rather

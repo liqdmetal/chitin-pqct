@@ -78,7 +78,7 @@ def challenge_space_size(weight: int, coefficient_bound: int, degree: int) -> in
     each coefficient one of 2p nonzero values (+-1..+-p).
 
     WHICH POPULATION THIS COUNTS, because one number was standing for two sets.
-    MEASURED 2026-12-13 at a41a70f: this function returned 256.04 bits for the
+    MEASURED 2026-12-06 at a41a70f: this function returned 256.04 bits for the
     paper profile (64, 56, 8) and was published beside a sampler in
     ``pqct/challenge.py`` that can only emit 87.85 bits' worth of challenges.
     The two are not the same set and are not interchangeable. THIS one is the
@@ -121,7 +121,7 @@ def paper_challenge_space_bits(decimals: int = PUBLISHED_SOUNDNESS_DECIMALS,
     published 256.04 at ``Certification.COMPUTED_EXACT`` with the basis
     "|C_{w,p}| = C(64,56)*16^56 computed exactly in
     pqct/fiat_shamir_framework.py", while the number it published was a FROZEN
-    DEFAULT ARGUMENT (``bits: float = 256.04``). MEASURED 2026-12-15 at 9fedc07:
+    DEFAULT ARGUMENT (``bits: float = 256.04``). MEASURED 2026-12-06 at 9fedc07:
     replacing this module's ``challenge_space_size`` with a different formula at
     runtime left the published component at exactly 256.04 -- it did not move.
     So the certification named a computation that no code path performed, and

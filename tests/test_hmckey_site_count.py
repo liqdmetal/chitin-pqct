@@ -522,7 +522,7 @@ def test_control_history_is_not_a_live_claim():
 # --------------------------------------------------------------------------
 # the WRAPPING arm: a citation is a sentence and Markdown wraps sentences
 # --------------------------------------------------------------------------
-# MEASURED 2026-12-10 at b8f5638. docs/SIX_FIELD_BINDING.md §4 reads
+# MEASURED 2026-12-09 at b8f5638. docs/SIX_FIELD_BINDING.md §4 reads
 #
 #     `docs/RING_PARAMETER_K.md` records that this tree already has 64 construction
 #     sites for one profile field.

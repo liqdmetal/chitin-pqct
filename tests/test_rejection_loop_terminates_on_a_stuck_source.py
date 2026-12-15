@@ -9,7 +9,7 @@ Over a source that KEEPS returning a rejecting candidate it never terminates,
 and the module's own docstring says the bytes are INJECTED -- `XofByteSource` is
 one supplier, not the contract.
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob 145c3d0e, driving the real
+MEASURED 2026-12-06 on DESKTOP-V52NF2O at blob 145c3d0e, driving the real
 `_uniform_bounded` with bound 3 (width 1, modulus 256, limit 256 - (256 % 3) =
 255) and a source whose `read()` always returns b"\\xff" = 255, which is not
 < 255:

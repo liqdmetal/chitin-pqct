@@ -1,6 +1,6 @@
 """A BOUNDARY THAT CENSUSES ITS SAMPLE IS NOT A BOUNDARY OVER ITS POPULATION.
 
-THE DEFECT, MEASURED 2026-12-23 on DESKTOP-V52NF2O at a5afcb2
+THE DEFECT, MEASURED 2026-12-12 on DESKTOP-V52NF2O at a5afcb2
 ------------------------------------------------------------------
 `docs/CONSTANT_TIME_BOUNDARY.md` §1 opened with a POPULATION claim:
 
@@ -126,7 +126,7 @@ def _multiset(rows):
     return counts
 
 
-#: MEASURED 2026-12-23 at a5afcb2 by AST over `pqct/*.py`. A MULTISET, not a
+#: MEASURED 2026-12-12 at a5afcb2 by AST over `pqct/*.py`. A MULTISET, not a
 #: set: `authorization.py` calls `hashlib.shake_256` three times and the count is
 #: part of the surface, so losing one of those three must redden.
 EXPECTED_SITES = {

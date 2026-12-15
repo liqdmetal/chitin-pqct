@@ -117,7 +117,7 @@ def _read(name):
 def _norm(text):
     """Collapse every run of whitespace to one space.
 
-    MEASURED 2026-12-14 at a312fc5, before this existed: `anchor_present`
+    MEASURED 2026-12-06 at a312fc5, before this existed: `anchor_present`
     compared RAW text, so a sentence that the owning document HARD-WRAPS could
     not be pinned at all. `docs/ROADMAP.md` carries the nonce finding across a
     line break (`...two distinct valid transactions` / `  carrying the same
@@ -277,7 +277,7 @@ def test_the_register_is_non_trivial():
 def test_every_register_row_is_anchored_to_an_owner_sentence():
     """GUARD. The population, not a hand-written list of it.
 
-    MEASURED 2026-12-14 at a312fc5: the docstring above promises this file
+    MEASURED 2026-12-06 at a312fc5: the docstring above promises this file
     checks "every quoted sentence in the tables", and ANCHORS held 10 entries
     while the register carried 15 data rows. Three rows were covered by no
     anchor at all -- `next state`, the `ReplayGuard` zero-caller row and the

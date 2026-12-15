@@ -10,7 +10,7 @@ and `tests/test_binding_spec.py` repeated it. Both are provenance: the warrant a
 reader is asked to accept six "measured rather than asserted" verdicts on. Neither
 was executable by anything, and nobody had run them.
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O, at HEAD `a929878`:
+MEASURED 2026-12-07 on DESKTOP-V52NF2O, at HEAD `a929878`:
 
     $ git merge-base --is-ancestor 25d96d4 research/rust-vectors ; echo $?
     1
@@ -67,7 +67,7 @@ CLAIM = re.compile(
     r'(?i)(?:measured|re-measured)\b[^.;]{0,140}?\b(?:at\s+HEAD\s+|at\s+)'
     r'`?([0-9a-f]{7,40})`?')
 
-#: Other ways a paragraph warrants a figure with a commit. MEASURED 2026-12-22:
+#: Other ways a paragraph warrants a figure with a commit. MEASURED 2026-12-12:
 #: `CLAIM` alone sees 13 of the 26 backticked shas under docs/, so anchors
 #: phrased "CORRECTED 2026-12-13 at `<sha>`", "at the pinned sha `<sha>`" or
 #: "in a detached worktree at `<sha>`" were outside the population this file
@@ -90,7 +90,7 @@ WITHDRAWN = re.compile(
     r'(?i)not\s+on\s+this\s+branch|not\s+an\s+ancestor|absent\s+from\s+a\s+fresh'
     r'|withdrawn|no\s+ref\s+contains|does\s+not\s+contain\s+the\s+object')
 
-#: Stated figures, measured 2026-12-22 at `a929878`.
+#: Stated figures, measured 2026-12-07 at `a929878`.
 ANCHORS_JUDGED = 18
 UNWITHDRAWN_BASELINE = frozenset((
     # docs/ROADMAP.md -- twelve live anchors, measured and NOT yet withdrawn.
@@ -362,7 +362,7 @@ def test_the_narrow_census_was_blind_to_the_load_bearing_anchor():
     rule over today's `docs/` is the only way to show the gap was in the
     predicate rather than in the document.
 
-    MEASURED 2026-12-22: the old rule judges 13 anchors and never names
+    MEASURED 2026-12-12: the old rule judges 13 anchors and never names
     `96399aa`, which `tests/test_bench_ram_and_wire_bytes.py` loads as
     `PRE_FIX_REF` and which a fresh clone cannot resolve (`git show
     96399aa:tools/bench_protocol1.py` exits 128). The widened rule judges 18

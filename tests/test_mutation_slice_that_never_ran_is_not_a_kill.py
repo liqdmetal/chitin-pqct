@@ -1,6 +1,6 @@
 """A mutant whose slice never RAN was scored as KILLED.
 
-THE DEFECT, MEASURED 2026-12-12 ON A COPY OF THIS TREE
+THE DEFECT, MEASURED 2026-12-06 ON A COPY OF THIS TREE
 ------------------------------------------------------
 `tools/mutate_range_policy.py` is the engine all thirteen campaigns share. Its
 `_run_slice` returns `result.returncode == 0`, and `campaign()` maps a `False` to

@@ -22,7 +22,7 @@ this tree as `fiat_shamir_framework.paper_framework()` (weight=56, degree=64),
 and `derive_ring_challenge` reaches the sampler with whatever weight the caller's
 `RingChallengeParameters` carries.
 
-MEASURED 2026-12-10 on DESKTOP-V52NF2O at blob 08ea314d: `n=32, w=31` did not
+MEASURED 2026-12-07 on DESKTOP-V52NF2O at blob 08ea314d: `n=32, w=31` did not
 return inside a 300 s budget, and `n=64, w=56` is worse by four orders of
 magnitude. A sampler whose answer to an unsatisfiable draw is to LOOP reports
 nothing at all -- the same finding this module already records for a degenerate

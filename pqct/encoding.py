@@ -86,7 +86,7 @@ def ring_parameters(n: int, q: int, k: int) -> bytes:
             f"ring degree n={n} is outside 1..{MAX_RING_DEGREE}")
     # THE WRITER EMITTED A DEGREE ITS OWN READER REFUSES.
     #
-    # MEASURED 2026-12-22 at blob cfe3bba8 against the live module: this
+    # MEASURED 2026-12-08 at blob cfe3bba8 against the live module: this
     # function bounded n only by 1..MAX_RING_DEGREE, while the reader that
     # consumes these bytes -- `wire_codec.decode_params`, which rebuilds a
     # `ToyParameters` -- enforces `n & (n - 1) == 0`. So a header could be
@@ -132,7 +132,7 @@ def ring_parameters(n: int, q: int, k: int) -> bytes:
     # THE THIRD BOUND NAMED NOTHING, while n and k name both their
     # parameter and their limit -- and this docstring says so above.
     #
-    # MEASURED 2026-12-22 against the live module: the q ceiling was
+    # MEASURED 2026-12-08 against the live module: the q ceiling was
     # enforced only by `bigint` one call down, so an over-ceiling
     # modulus surfaced as bigint's sentence about an INTEGER rather
     # than this module's sentence about a ring PARAMETER:
@@ -165,7 +165,7 @@ def ring_parameters(n: int, q: int, k: int) -> bytes:
     # THE SECOND AXIS OF THE SAME DEFECT, and my own pin found it by asserting
     # the property instead of the fix.
     #
-    # MEASURED 2026-12-22 against the live module: the power-of-two guard above
+    # MEASURED 2026-12-08 against the live module: the power-of-two guard above
     # closed ONE disagreement between this writer and its reader. There was a
     # second, on q. `wire_codec.decode_params` rebuilds a `ToyParameters`, whose
     # `__post_init__` refuses BOTH `n & (n - 1)` AND `q % (2 * n) != 1`, so a

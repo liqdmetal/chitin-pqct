@@ -1,6 +1,6 @@
 """THE THIRD BOUND NAMED NOTHING, WHILE THE FIRST TWO NAMED THEIR PARAMETER.
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O against `pqct/encoding.py`, which the
+MEASURED 2026-12-08 on DESKTOP-V52NF2O against `pqct/encoding.py`, which the
 roadmap's P4 census names among the modules with NO mutation campaign at all.
 
 `ring_parameters` bounds three things. Its own docstring states the contract

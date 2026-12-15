@@ -1,6 +1,6 @@
 """The amount-timing instrument measured a width it defined itself.
 
-THE DEFECT, MEASURED 2026-12-22 on DESKTOP-V52NF2O against the live tree.
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O against the live tree.
 
 `tools/measure_amount_timing.py` carried `AMOUNT_BYTES = 8` as a bare literal,
 and `pqct/recovery.py` carries its own `AMOUNT_BYTES = 8` as the width the

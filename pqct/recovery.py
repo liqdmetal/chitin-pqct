@@ -87,7 +87,7 @@ NONCE_DOMAIN = b"CHITIN-RECOVERY-NONCE-V1"
 #: THE INPUT FRAMING OF `_derive`, named so that the code and every description
 #: of it are the same object.
 #:
-#: MEASURED 2026-12-08: `describe()` said the KDF was "SHAKE256, domain
+#: MEASURED 2026-12-06: `describe()` said the KDF was "SHAKE256, domain
 #: CHITIN-RECOVERY-KDF-V1" and stopped there. That sentence is true and does not
 #: reproduce the function -- `_derive` writes each input behind a 4-byte
 #: big-endian length. A second implementation built from that sentence derives a
@@ -309,7 +309,7 @@ def seal(recipient_public_key: bytes, amount: int, note_id: bytes, *,
     # `RecoveryError`, and neither is the other's parent (both subclass
     # `ValueError` and stop there).
     #
-    # MEASURED 2026-12-22 at blob 5a819cca, through the real functions:
+    # MEASURED 2026-12-06 at blob 5a819cca, through the real functions:
     #
     #   bit_width   seal() raises        open_payload() raises
     #   0           RangePolicyError     RecoveryError

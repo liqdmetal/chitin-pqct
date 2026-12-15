@@ -4,7 +4,7 @@ merely accept -- they move the failure to a place the caller cannot attribute.
 WHY THIS FILE EXISTS
 --------------------
 `tools/mutate_protocol1_sampling.py` applies 27 mutants to
-`pqct/protocol1_sampling.py` and MEASURED 2026-12-09: 7 killed, 19 survived,
+`pqct/protocol1_sampling.py` and MEASURED 2026-12-06: 7 killed, 19 survived,
 1 hung, SCORE 0.269. The nineteen survivors were split into three groups on the
 record, and the NINE in the boundary group were described as ones "whose callers
 reject the input earlier, so testing them means testing at the boundary":

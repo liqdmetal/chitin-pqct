@@ -1,6 +1,6 @@
 """IR-003 TOLD A REVIEWER THE CODE ENFORCES `p`. IT ENFORCES ONE SHARED MAGNITUDE.
 
-THE DEFECT, MEASURED 2026-12-22 on DESKTOP-V52NF2O
+THE DEFECT, MEASURED 2026-12-08 on DESKTOP-V52NF2O
 --------------------------------------------------
 `docs/INDEPENDENT_REVIEW.md` IR-003 read:
 
@@ -203,7 +203,7 @@ OVERCLAIM = "absolute value exactly"
 def _unquoted(text):
     """``text`` with every span inside straight double quotes removed.
 
-    MEASURED 2026-12-22 at `99cd587` on DESKTOP-V52NF2O, and it is why this
+    MEASURED 2026-12-08 at `99cd587` on DESKTOP-V52NF2O, and it is why this
     helper exists. The repair this file records made the doc QUOTE the sentence
     it retracts -- 'The previous sentence here read "every nonzero coefficient
     of absolute value exactly `p`", which was true of the SAMPLER and false of

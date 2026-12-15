@@ -46,7 +46,7 @@ WHAT IT DOES NOT ENFORCE, and cannot as written: the two numbers that index the
 family `C_{w,p}`. `SparseChallenge` carries `element`, `positions` and
 `coefficients` and has NO field naming `w` or `p`, so nothing binds a constructed
 instance to a weight or to a magnitude. `|c| = P` for any `P` is accepted, and
-so is any weight `>= 1`. MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob
+so is any weight `>= 1`. MEASURED 2026-12-08 on DESKTOP-V52NF2O at blob
 `b81f16bf`, n=8, q=12289, through the public constructor: `positions=(0,7)`,
 `coefficients=(2,2)` is ACCEPTED, and it is not a member of `C_{w,5}` for any
 `w` -- the sampler called with `coefficient_bound=5` never emits it. The

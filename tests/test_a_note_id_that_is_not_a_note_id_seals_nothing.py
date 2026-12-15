@@ -1,6 +1,6 @@
 """A note id that is not a Note.note_id seals a payload nobody can open.
 
-THE DEFECT, MEASURED 2026-12-22 at blob f04fce2d, through the real functions:
+THE DEFECT, MEASURED 2026-12-06 at blob f04fce2d, through the real functions:
 
     note_id length       seal()          real note holder can open?
     0                    RecoveryError   --

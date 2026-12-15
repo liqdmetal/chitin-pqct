@@ -13,7 +13,7 @@ accepts -- was asserted by nobody.
 `HMCKey.__post_init__` bounds them, and `generate_hmc_key` DEFAULTED
 `ring_rows` to `params.n`, which is bounded only by `MAX_RING_DEGREE` (4096).
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O at blob `8a683033`, driving the real
+MEASURED 2026-12-08 on DESKTOP-V52NF2O at blob `8a683033`, driving the real
 generator and the real decoder:
 
     ToyParameters(n=64,  q=257, k=2)  default rows=64   encode=40,994 B

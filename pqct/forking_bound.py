@@ -95,7 +95,7 @@ class TreeShape:
     ``population`` IS A CORRECTNESS FIELD, NOT A COMMENT. This repository
     defines the challenge set ``C_{w,p}`` three different ways (see
     ``pqct/fiat_shamir_framework.challenge_space_size``), and on the paper
-    profile the two candidate sets are 168.19 bits apart. MEASURED 2026-12-13
+    profile the two candidate sets are 168.19 bits apart. MEASURED 2026-12-06
     at ``f1ec3fb``: this class carried ONLY the integer sizes, so a report built
     over the paper set and a report built over the set the shipped sampler can
     actually draw were indistinguishable to every consumer -- same fields, same

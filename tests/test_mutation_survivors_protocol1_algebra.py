@@ -3,7 +3,7 @@
 WHY THIS FILE EXISTS
 --------------------
 `tools/mutate_protocol1_sampling.py` applies 27 mutants to
-`pqct/protocol1_sampling.py` and MEASURED 2026-12-09: 7 killed, 19 survived,
+`pqct/protocol1_sampling.py` and MEASURED 2026-12-06: 7 killed, 19 survived,
 1 hung, score 0.269. The nineteen survivors were split into three groups on the
 record, and the SIX in the comparison/algebra group were called "the load-bearing
 ones" while remaining untested:
@@ -20,7 +20,7 @@ next bounded piece, and they are NOT all one kind of survivor -- the split is th
 finding again:
 
   * TWO are ALGEBRA and are the serious ones. `negacyclic_wrap_adds_instead_of_
-    subtracts` changes the ring itself. MEASURED 2026-12-10 at d83a7df: with
+    subtracts` changes the ring itself. MEASURED 2026-12-06 at d83a7df: with
     `x = (0,1,0,0)`, the real product gives `x^4 = (-1,0,0,0)` -- that is the
     defining relation of Z_q[x]/(x^n+1) -- and the mutant gives `(+1,0,0,0)`,
     i.e. Z_q[x]/(x^n-1). A full product `(3,-2,7,1) * (5,0,-4,2)` is
@@ -151,7 +151,7 @@ class NegacyclicRingIsTheNegacyclicRing(unittest.TestCase):
         self.assertEqual(len(m4), 4, "the mutant still returns a well-formed tuple")
 
     def test_a_full_product_differs_and_both_are_well_formed(self):
-        """MEASURED 2026-12-10: real (47,-20,21,19) vs mutant (-17,0,25,19)."""
+        """MEASURED 2026-12-06: real (47,-20,21,19) vs mutant (-17,0,25,19)."""
         left = (3, -2, 7, 1)
         right = (5, 0, -4, 2)
         real = P._negacyclic_mul(left, right)

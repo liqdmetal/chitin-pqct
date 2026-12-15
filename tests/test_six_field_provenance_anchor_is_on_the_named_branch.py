@@ -14,7 +14,7 @@ executed it: the two pins that read this document
 check the TABLE and the statements the code produces. Neither reads the anchor,
 and a grep for `49f733b` across `tests/` found no reference at all.
 
-MEASURED 2026-12-22 on DESKTOP-V52NF2O, at HEAD `6bb7a4d`:
+MEASURED 2026-12-07 on DESKTOP-V52NF2O, at HEAD `6bb7a4d`:
 
     $ git rev-parse --verify -q 49f733b^{commit}
     49f733bb1ad2016d5467522510266132f6708086        # it resolves

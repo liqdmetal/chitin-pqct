@@ -1,6 +1,6 @@
 """`describe()` published an exactness figure with no word about whose profile it was.
 
-THE DEFECT, MEASURED 2026-12-22 on DESKTOP-V52NF2O against the live module.
+THE DEFECT, MEASURED 2026-12-06 on DESKTOP-V52NF2O against the live module.
 
 `range_policy.describe(bit_width, q)` is the record an operator reads to learn
 what the policy says about THEIR profile. One of its keys is

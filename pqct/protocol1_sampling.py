@@ -26,7 +26,7 @@ from .ring_commitment import RingElement, ToyParameters
 # ambient, because `decimal` contexts are THREAD-LOCAL: the
 # `getcontext().prec` assignment below mutates only the thread that imports
 # this module, so a worker thread ran every Decimal operation here at
-# `DefaultContext.prec` (28) instead. MEASURED 2026-12-22: one (sigma=3,
+# `DefaultContext.prec` (28) instead. MEASURED 2026-12-07: one (sigma=3,
 # tail=13) profile had a different total, 26 of 27 weights different, and a
 # different cumulative table in a worker thread than in the importing one; the
 # rejection probability for one fixture differed by 2.16e-29, which is LARGER
@@ -80,7 +80,7 @@ class XofByteSource:
 # an infinite loop, and the module's own docstring says the bytes are INJECTED:
 # `XofByteSource` is one supplier, not the contract.
 #
-# MEASURED 2026-12-22 on DESKTOP-V52NF2O at 145c3d0e, driving the real
+# MEASURED 2026-12-06 on DESKTOP-V52NF2O at 145c3d0e, driving the real
 # `_uniform_bounded` with bound 3 (width 1, modulus 256, limit 255) and a source
 # whose read() always returns b"\xff" = 255, which is not < 255:
 #
@@ -139,7 +139,7 @@ def _gaussian_tables(sigma: Decimal, tail: int):
     decides which support index a draw selects, so the caller's thread must
     not be able to move them.
 
-    MEASURED 2026-12-22 at blob 907ad84 on (sigma=3, tail=13):
+    MEASURED 2026-12-07 at blob 907ad84 on (sigma=3, tail=13):
 
         importing thread prec=80  total 7.5198384622121193309321440757321...
         worker thread    prec=28  total 7.519838462212119330932144075

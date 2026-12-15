@@ -11,7 +11,7 @@ function was used "so the claim is importable and greppable from the tests that
 depend on it", and that "if this ever becomes False, the counterfeiting case in
 tests/test_range_policy.py stops being rejected."
 
-MEASURED 2026-12-19 at 103d8c6a: it was `return True`. Appending `% 12289` to
+MEASURED 2026-12-06 at 103d8c6a: it was `return True`. Appending `% 12289` to
 `relations.packed_bit_relation` -- which makes the module's OWN documented
 counterfeiting pair (credit 4094, debit 4094+q) evaluate to 0, i.e. a
 value-creating amount set reported as conserved -- left every published figure

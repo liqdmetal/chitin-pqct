@@ -1,6 +1,6 @@
 """One module answered one question about the width in two error vocabularies.
 
-THE DEFECT, MEASURED 2026-12-22 at blob 5a819cca, through the real functions:
+THE DEFECT, MEASURED 2026-12-06 at blob 5a819cca, through the real functions:
 
     bit_width   seal() raises        open_payload() raises
     0           RangePolicyError     RecoveryError
