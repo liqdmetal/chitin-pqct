@@ -184,13 +184,9 @@ An AST census of real comparisons (an operand that is actually a `Keypair(...)` 
 |---|---|
 | `pqct/` (production) | **0** |
 | `tools/` | **0** |
-| `tests/` | **2** — `test_constant_time_secret_comparison.py:231` and `:234` |
+| `tests/` | **4** — `test_constant_time_secret_comparison.py:231` and `:234` (`==`), `:242` and `:250` (`!=`) |
 
-The two in `tests/` are the deliberate controls that assert equality still
-WORKS, so a fix that refused everything would fail them. So the accurate claim is
-narrower than the one first written: **no production path compares two keypairs**
-— `pqct/` and `tools/` are both zero — and the only comparisons in the tree are
-the two controls that prove the hardening did not break the operation.
+The four in `tests/` are the deliberate controls: two assert equality still WORKS, so a fix that refused everything would fail them, and two assert a differing secret or public key still reads as unequal, so one that always said equal would fail them. Neither class defines `__ne__`, so a `!=` dispatches to `__eq__` and reaches the same secret comparison; that is why the two `!=` controls are counted here beside the two `==` ones. So the accurate claim is narrower than the one first written: **no production path compares two keypairs** — `pqct/` and `tools/` are both zero — and every comparison in the tree is one of those four controls.
 
 It is fixed because the property must hold before a caller exists, since the
 natural thing a future caller writes — `if recovered == expected` — is exactly
