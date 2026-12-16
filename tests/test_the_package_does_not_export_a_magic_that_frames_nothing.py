@@ -93,7 +93,7 @@ def _probe(code):
     lazily imported a name (e.g. `pqct.zeta_grinding.GrindingError`) got a
     freshly exec'd module whose class OBJECT differed from the one the module
     already holding it had captured, so `pytest.raises` missed it. Measured
-    2026-12-22: the suite went from 2037 passed to 2042 passed + 1 failed, and
+    2026-12-07: the suite went from 2037 passed to 2042 passed + 1 failed, and
     the failure was in a file that does not mention MAGIC at all. A pin must not
     edit the interpreter other tests run in; a subprocess has its own.
     """

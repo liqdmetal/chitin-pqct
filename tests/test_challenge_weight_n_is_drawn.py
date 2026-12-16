@@ -1,6 +1,6 @@
 """A challenge set that was DERIVABLE was still being SEARCHED for, exponentially.
 
-THE MEASURED DEFECT, 2026-12-20 at blob bbab8ada on DESKTOP-V52NF2O
+THE MEASURED DEFECT, 2026-12-06 at blob bbab8ada on DESKTOP-V52NF2O
 -------------------------------------------------------------------
 `sample_sparse_challenge` admits `weight == params.n` -- its guard refuses only
 `weight > params.n` -- and then built the position set by drawing `weight - 1`

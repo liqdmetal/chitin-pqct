@@ -251,8 +251,8 @@ class ReplayGuard:
         # docstring already commits to for its store populations.
         #
         # THE REFUSAL REASON STATED ITS OWN STORE FOR THE SAME REASON, and
-        # 2026-12-22 measured the asymmetry: the accept half was repaired on
-        # 2026-12-16 and the refusal half was left as the bare
+        # 2026-12-06 measured the asymmetry: the accept half was repaired on
+        # 2026-12-06 and the refusal half was left as the bare
         # "replay: nonce N already used". A caller reading
         # `(False, 'replay: nonce 7 already used')` cannot tell whether the
         # NODE refused the transaction -- enforcement -- or a guard with zero

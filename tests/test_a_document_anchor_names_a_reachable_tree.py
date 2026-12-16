@@ -292,7 +292,7 @@ def test_outstanding_debt_is_exactly_the_recorded_set():
         'commit, so the figure stays a measurement.' % ', '.join(sorted(fixed)))
     assert len(UNWITHDRAWN_BASELINE) == 12, (
         'UNWITHDRAWN_BASELINE states %d outstanding anchors; the measured '
-        'figure on 2026-12-22 with the widened census was 12.'
+        'figure on 2026-12-12 with the widened census was 12.'
         % len(UNWITHDRAWN_BASELINE))
 
 

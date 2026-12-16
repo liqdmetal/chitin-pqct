@@ -168,7 +168,7 @@ def test_the_documented_ecdsa_floor_is_not_a_guess():
     the document keeps the short case in view rather than rounding it to the
     common lengths.
 
-    THE FLOOR WAS 69 UNTIL 2026-12-21 AND 69 WAS ITSELF A SAMPLE ARTEFACT, which
+    THE FLOOR WAS 69 UNTIL 2026-12-06 AND 69 WAS ITSELF A SAMPLE ARTEFACT, which
     this arm could not see because it only checked that SOME number was present.
     Both r and s minimally encode to 31 bytes with probability ~2^-16 each, so
     the joint case is ~2^-16 per signature: a 20,000-signature sample expects

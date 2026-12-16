@@ -43,7 +43,7 @@ that feeds a published figure enters `localcontext(Context(prec=...))`:
 line is kept because callers read it, with a comment saying it is no longer what
 makes the figures reproducible.
 
-THE SIBLING MODULE, fixed on 2026-12-22 and moved out of this file's
+THE SIBLING MODULE, fixed on 2026-12-07 and moved out of this file's
 "not fixed here" note: `pqct/gaussian.py` carried the SAME statement. Its
 figures diverged across threads the same way -- and its SAMPLING did not, which
 is a narrower defect than this one and is measured in
@@ -357,7 +357,7 @@ def test_the_sibling_sampler_note_has_been_moved_because_it_was_fixed():
     THIS ARM USED TO ASSERT THE OPPOSITE. It said the module still diverges
     across threads, and its own docstring promised that the day it was fixed
     the arm would go red as the signal to move the note. It went red on
-    2026-12-22 and this is the move, so the file is not left claiming a gap it
+    2026-12-07 and this is the move, so the file is not left claiming a gap it
     no longer has.
 
     The repair is measured in its own pin,
