@@ -34,7 +34,7 @@ value < 2^bit_width:
 
 ## Verified behavior
 
-7 tests: conserved 3-amount transaction composes with all proofs
+`tests/test_balance_transcript.py` (7 tests): conserved 3-amount transaction composes with all proofs
 accepted; non-conserved transaction flags conservation=False while the
 eq.(11) combination check still holds (orthogonal checks); tampered
 column vector breaks the combination opening; out-of-range amount,
