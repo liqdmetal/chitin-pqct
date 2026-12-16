@@ -32,7 +32,7 @@ as a commitment-level, rejection-gated, verifier-private protocol run.
   f/z norms, x*C + D = Com((f_0,f_1..); z). Per-gate booleans exposed
   so failures are diagnosable, not just a bool.
 
-## Verified discrimination (9 tests)
+## Verified discrimination (13 tests, `tests/test_protocol5.py`)
 
 The soundness crux: a transaction that balances mod q but NOT over the
 integers must be rejected. Test fixture (q=17, k=5):
