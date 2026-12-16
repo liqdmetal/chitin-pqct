@@ -191,13 +191,86 @@ def unverifiable_citations(
     ]
 
 
+#: A commit-ish token and a date, the sibling instrument's dating evidence.
+_RECORD_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+_RECORD_DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
+
+#: Whole-suite count phrases: the shape `tests/test_suite_counts_are_dated_records.py`
+#: owns. A count of the WHOLE suite names no file by construction, so no per-file
+#: owner exists to attribute it to -- it is checked there (dated or not), not here.
+_SUITE_RECORD = re.compile(
+    r"full\s+test\s+suite|full\s+python\s+suite|full\s+verification"
+    r"|stack\s+gate|\btests?\s+pass(?:es|ed)?\b",
+    re.IGNORECASE,
+)
+
+
+def whole_suite_record_lines(text: str) -> set[int]:
+    """1-based lines that ARE a dated whole-suite count claim.
+
+    A whole-suite count names no file by construction, so this census can never
+    attribute it; the sibling instrument `tests/test_suite_counts_are_dated_records.py`
+    owns that shape and requires it to be DATED (a commit sha and a date, or a
+    dated heading). A dated whole-suite record is therefore not an orphan here --
+    the two instruments partition the work instead of one reporting an exclusion
+    the other already checks. An UNDATED whole-suite count stays excluded, so it
+    cannot vanish from this check either.
+
+    Only the ONE claim nearest the whole-suite phrase in its block is exempt: a
+    block that carries a dated suite line AND a separate per-file count must
+    still be orphan-checked for the per-file number.
+    """
+    lines = text.splitlines()
+    found: set[int] = set()
+    start: int | None = None
+    for index, line in enumerate(lines + [""]):
+        if line.strip():
+            if start is None:
+                start = index
+            continue
+        if start is None:
+            continue
+        block = "\n".join(lines[start:index])
+        suite = _SUITE_RECORD.search(block)
+        if suite:
+            lo = max(0, start - 2)
+            hi = min(len(lines), index + 3)
+            window = "\n".join(lines[lo:hi])
+            dated_here = bool(_RECORD_SHA.search(window)) and bool(_RECORD_DATE.search(window))
+            dated_by_heading = False
+            for back in range(start - 1, -1, -1):
+                if _HEADING.match(lines[back]):
+                    dated_by_heading = bool(_RECORD_DATE.search(lines[back]))
+                    break
+            if dated_here or dated_by_heading:
+                best = None
+                for match in _CLAIM.finditer(block):
+                    gap = abs(match.start() - suite.start())
+                    if best is None or gap < best[0]:
+                        best = (gap, match.start())
+                if best is not None:
+                    offset = block[:best[1]].count(chr(10))
+                    found.add(start + offset + 1)
+        start = None
+    return found
+
+
 def exclusions_whose_doc_cites_a_test_file(docs: Path | None = None) -> list[tuple[str, int, int]]:
     """Excluded claims from documents that DO name some test file.
 
     An exclusion is legitimate when the document names no test file at all:
-    there is then no owner to attribute the number to. An exclusion whose
-    document names one is a claim the census failed to attribute, and dropping
-    it is indistinguishable from having had nothing to check.
+    there is then no owner to attribute the number to, OR when the excluded
+    claim is a whole-suite record that `tests/test_suite_counts_are_dated_records.py`
+    owns -- a suite-wide count names no file, so this census can never attribute
+    it, and dropping it here is the two instruments partitioning the work rather
+    than a claim nothing checks. Measured 2026-12-16: fixing HARD_BLOCKER_PROGRESS.md
+    :147 (17 tests beside `pqct/three_transcript_extraction.py`, naming no test
+    file) made that document cite a test file for the first time, and its dated
+    whole-suite record at :5 (259 tests at da5149f, 2026-09-09) turned into an
+    orphan exclusion although the sibling instrument already owns it. Every other
+    exclusion in a doc naming a test file is still an orphan: the census failed
+    to attribute a per-file claim, and dropping it reads like nothing to check.
     """
     found: list[tuple[str, int, int]] = []
     for doc in sorted((DOCS if docs is None else docs).glob("*.md")):
@@ -205,7 +278,12 @@ def exclusions_whose_doc_cites_a_test_file(docs: Path | None = None) -> list[tup
         if not _FILE.search(text):
             continue
         _attributed, dropped = classify(text)
-        found.extend((doc.name, line, claimed) for line, claimed in dropped)
+        suite = whole_suite_record_lines(text)
+        found.extend(
+            (doc.name, line, claimed)
+            for line, claimed in dropped
+            if line not in suite
+        )
     return found
 
 

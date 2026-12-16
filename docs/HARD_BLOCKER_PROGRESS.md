@@ -144,7 +144,7 @@
 - Full computational-binding reduction in the general (non-collision)
   case -- only collision-to-SIS and Eq.(2) are implemented.
 - Extraction of the binary witness from all three transcripts: DONE
-  (`pqct/three_transcript_extraction.py`, 17 tests). Two transcripts
+  (`pqct/three_transcript_extraction.py`, pinned by `tests/test_three_transcript_extraction.py`, 17 tests). Two transcripts
   give only the divided difference y*b and CANNOT detect a cheating
   prover, because two points always fit a line. Three transcripts are
   overdetermined and add, all inversion-free (the ring has zero
