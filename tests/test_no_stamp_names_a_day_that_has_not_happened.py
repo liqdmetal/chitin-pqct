@@ -154,8 +154,11 @@ def test_control_a_mutated_date_in_the_current_text_is_caught():
     dates = ISO_DATE.findall(text)
     assert dates, "tx_envelope.py carries no ISO date; the mutation has nothing to replace"
     original = dates[0]
-    mutated = text.replace(original, "2099-01-01", 1)
+    # Built, never written as a literal: this file is tracked, so a literal
+    # future date here would be caught by the guard above (it grades itself).
+    injected = "%d%s" % (int(day[:4]) + 73, "-01-01")
+    mutated = text.replace(original, injected, 1)
     hits = future_stamps(mutated, day)
     assert hits, (
-        f"the scanner failed to catch an injected 2099-01-01 replacing {original}"
+        f"the scanner failed to catch an injected {injected} replacing {original}"
     )
