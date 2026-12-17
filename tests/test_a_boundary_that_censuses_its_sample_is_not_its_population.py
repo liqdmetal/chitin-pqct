@@ -35,7 +35,8 @@ WHAT IS PINNED HERE, and the split matters:
     equal a recorded multiset, in BOTH directions
   - the one site fed a secret is named, so a future refactor that stops feeding
     it a secret reddens rather than silently dropping the family's justification
-  - the document states the arithmetic (23 sites / 14 stdlib) so "every" can be
+  - the document states the arithmetic (8 third-party + 25 stdlib = 33, 35 with
+    §3's two comparisons) so "every" can be
     checked against a number instead of against the word
   - every literal site the document claims is verified against the tree
 
@@ -213,7 +214,7 @@ def test_the_document_does_not_close_the_surface_on_the_third_party_subtotal():
     text = DOC.read_text(encoding="utf-8")
     assert "Eight, and no more." not in text, (
         "§2 closes with 'Eight, and no more.' while §1 claims every "
-        "secret-touching operation is classified and the tree holds 24 sites. "
+        "secret-touching operation is classified and the tree holds 35 sites. "
         "A subtotal must not be stated as a closure.")
 
 
