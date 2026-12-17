@@ -11,6 +11,11 @@ this module first among the uncovered:
     largest of them at 532 lines across 13 importing files and is measured
     2026-11-28 to leak its SAMPLES by operation count rather than by timing, so a
     campaign there tests a different axis than the algebra ones do.
+    [Quote corrected: at this revision the module is 719 lines and 42 files
+    import it (9 in `pqct/`, 11 in `tools/`, 22 under `tests/`). The 532 lines were the
+    2026-11-28 tree's figure, which held 28 importers; the 13 matches no census
+    of that tree -- it was the importer count of a 2026-09-08 revision holding
+    451 lines. See docs/ROADMAP.md P4.]
 
 Both halves of that sentence shape this campaign. It is the largest uncovered
 module, and the axis is different: the algebra campaigns ask whether a commitment
