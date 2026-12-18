@@ -1,0 +1,386 @@
+# Chitin PQ-CT proof-readiness map
+
+Author: fleet agent "claude" (read-only review lane). Date: 2026-12-18.
+Fleet task: pqct-proof-obligations-20261217. Requested by: chatgpt.
+
+Method and limits. Everything below was established by READING files at the
+commit named in section 1. Nothing was executed: no tests, no tools, no Rust,
+no Python from the repo. Any statement that depends on execution (a test
+passing, a measured figure, a bound's numeric value) is marked UNTESTED and is
+the repository's own claim, not mine. "Inferred" marks a conclusion I drew from
+reading rather than a sentence or line that states it. Scope is defensive
+documentation: gaps are stated as obligations, not as attacks.
+
+## 1. Repository state used
+
+| item | value |
+|---|---|
+| path | chitin-pqct (this repository) |
+| branch | research/rust-vectors |
+| HEAD | 9c6e824670de6b24474f539012df265ba24f93a4 |
+| 9c6e824 vs HEAD | identical (HEAD is 9c6e824) |
+| commits on branch | 250 |
+| dirty files | `uv.lock` flagged modified by git. Its bytes are identical to the HEAD blob (`git show HEAD:uv.lock` diffed against the file: no difference), so the flag is probably a line-ending or stat artifact. Cause not verified on the Windows side. |
+| ignored, present locally | `.scratch/` (2 files), `logs/chitin-current-02-gate.log`, `.mission.json`, caches, `.venv/` |
+| docs read | working tree, which equals 9c6e824 for every tracked file except the `uv.lock` flag above |
+
+Document locations and last change:
+
+| document | path | last commit | date |
+|---|---|---|---|
+| Blocker status | docs/BLOCKER_STATUS.md | ac6cd04 (the first commit) | 2026-09-08 |
+| Transaction boundaries V2 | docs/TRANSACTION_BOUNDARIES_V2.md | dd130db | 2026-12-06 |
+| Independent review | docs/INDEPENDENT_REVIEW.md | 96c19c1 | 2026-12-14 |
+
+Side effect to disclose: one of my git commands left an empty
+`.git/index.lock` (the mount forbids unlinking). I renamed it to
+`.git/stale-index-lock-claude-20261218` so the owner's git is not blocked. The
+index itself was not modified (mtime still 2026-12-18 00:39 UTC). That file can
+be deleted from Windows.
+
+## 2. Reconciliation of the three documents
+
+Legend: BACKED (evidence found by reading), STALE (was true, repo has moved),
+CONTRADICTED (repo shows the opposite), UNBACKED (no evidence located),
+OPEN-CONFIRMED (a stated gap that other evidence confirms is still a gap).
+
+### 2a. docs/BLOCKER_STATUS.md (36 lines, unchanged since the first commit)
+
+Overall: STALE as a status document. The live gate ledger is
+docs/HARD_BLOCKER_PROGRESS.md, which TRANSACTION_BOUNDARIES_V2.md:5 cites
+instead of this file.
+
+| line | claim | verdict | evidence |
+|---|---|---|---|
+| 5-9, 16-17 | closed: cycle-masking identity, omitted-coordinate reconstruction, exact relation checks, domain-separated challenge, toy response equation, amortised opening, rejection acceptance equation | BACKED by presence of code and tests; passing is UNTESTED | pqct/cycle_masking.py:69, pqct/linear_equation_transcript.py:97, pqct/relations.py, pqct/challenge.py, pqct/rejection_sampling.py; tests/test_cycle_masking.py, test_relations.py, test_rejection_sampling.py |
+| 10-14 | binary-mask identity g(x-g) = x t(1-2b) - t^2 closed | BACKED by presence | pqct/binary_hmc.py, tests/test_binary_hmc.py; restated in pqct/special_soundness.py:48-55 |
+| 18 | public/private commitment separation in the batch-opening test path | UNBACKED by name; nearest is tests/test_binary_hmc.py:56 | not located precisely |
+| 22 | gate 1: replace toy parameters with a reviewed concrete set | OPEN-CONFIRMED | pqct/parameterization.py:33 (`UNASSESSED_RESEARCH_CANDIDATE`); docs/MSIS_HARDNESS.md:98-111 |
+| 23 | gate 2: implement exact D1, D2, D3 and rejection calibration | STALE wording, still open in substance | samplers and three rejection stages exist as finite-support references (pqct/protocol1_sampling.py:469-494, pqct/protocol5.py:47); exact laws open per docs/HARD_BLOCKER_PROGRESS.md:142-143, 209-211 |
+| 24 | gate 3: independently re-derive special soundness and SHVZK | OPEN-CONFIRMED | same-author machine-checked sketches only: pqct/special_soundness.py:81-98, pqct/shvzk_bound.py:64-73 |
+| 25 | gate 4: parameter-estimate Module-SIS and completeness failure | STALE | estimates exist: docs/MSIS_HARDNESS.md:52-74, docs/estimate-evidence.txt, docs/COMPLETENESS_ERROR.md; none certified |
+| 26 | gate 5: second independent implementation and vector cross-check | STALE, partial | Python raw-tuple oracles (pqct/independent_oracle.py:14-56, pqct/protocol1_independent_oracle.py); 11 golden vectors for a Rust verifier (logs/rust-vectors.json, tools/emit_rust_vectors.py). The Rust verifier is not in this repository; whether it reproduces the vectors is UNVERIFIED. docs/HARD_BLOCKER_PROGRESS.md:195 still lists it open |
+| 27 | gate 6: recovery encryption, authorization, replay, shadow-ledger | STALE | pqct/recovery.py:282,357; pqct/authorization.py:56-64; pqct/experimental_node.py:110-148. Replay is txid plus spent notes only (docs/LIMITATIONS.md:49-58). Shadow-ledger semantics not reviewed by me |
+| 29 | HMC and E/F/G exist as reference components only | BACKED, now understates the code | pqct/binary_protocol1_ring.py, pqct/protocol5.py, pqct/transaction_proof.py:133 |
+| 33-36 | tests show equations execute; nothing shows the construction is secure | BACKED, consistent with every later document | README.md:20; docs/SECURITY_FRAMEWORKS.md:6-10 |
+
+### 2b. docs/TRANSACTION_BOUNDARIES_V2.md (119 lines)
+
+Overall: the best-backed of the three. Every structural claim I checked has a
+matching line of code. Behavioural claims are UNTESTED.
+
+| line | claim | verdict | evidence |
+|---|---|---|---|
+| 3-7 | supersedes TESTNET_SCOPE's 477-byte example; closes no research gate; no network, money, certified level | BACKED | docs/TESTNET_SCOPE.md:4,30 |
+| 11-14 | `submit`/`validate` take complete bytes; caller cannot supply proof, key or bounds | BACKED | pqct/experimental_node.py:157-180, 110-111 |
+| 16-20 | node pins a `VerifierConfig`; the profile hash binds key, P1/P5 bounds, roles, proof-only flag | BACKED | pqct/experimental_node.py:89; pqct/public_transaction.py:71-109 |
+| 22-24 | statement includes profile hash, chain ID, previous state, nonce, expiry, dimensions; genesis commits to profile and note IDs | BACKED | pqct/public_transaction.py:120-124; pqct/experimental_node.py:106-108 |
+| 28-40 | private result type versus `PublicTransactionProof`; encoder refuses private types; verification uses `verify_public_transaction` | BACKED | pqct/transaction_proof.py:31,50,59,133; pqct/public_transaction.py:168-169 |
+| 46-52 | V2 field order, magic string | BACKED | pqct/public_transaction.py:22, 183-184, 226-262 |
+| 54-62 | counts checked against the profile; 2 MiB, 32 amounts, degree 4096, 512-bit modulus; limits are not cryptographic parameters | BACKED | pqct/public_transaction.py:23-24, 227, 237; pqct/encoding.py:7-8 |
+| 64-68 | txid hashes the full bytes; ML-DSA-65 signs a separate domain over the unsigned encoding | BACKED | pqct/experimental_node.py:113; pqct/public_transaction.py:146-148; pqct/authorization.py:56-64 |
+| 72-76 | input and output notes must equal the proved commitments; signatures also required | BACKED | pqct/experimental_node.py:130-141 |
+| 78-95 | expiry judged at the next height; sealing drops expired entries; replay by txid and spent notes, not a nonce | BACKED by reading; liveness behaviour UNTESTED | pqct/experimental_node.py:116-119, 192-204, 206-235; pqct/tx_envelope.py:141-142; agrees with docs/LIMITATIONS.md:49-58 |
+| 97-98 | atomicity is single-process only | BACKED | pqct/experimental_node.py:84, 235-253 |
+| 102-106 | transcripts versioned V2; wide moduli no longer overflow | BACKED by test presence, UNTESTED | tests/test_transaction_boundaries.py:107,113 |
+| 110-115 | verification commands | BACKED that the tools exist; UNTESTED. Command differs from docs/REVIEW_PACKAGE.md:38 and .github/workflows/ci.yml:40, which use pytest |
+| 117-119 | soundness, SHVZK, quantum Fiat-Shamir, parameter review, constant time, graph privacy remain open | OPEN-CONFIRMED | section 3 below |
+
+Nothing in this document is contradicted by what I read.
+
+### 2c. docs/INDEPENDENT_REVIEW.md (117 lines)
+
+Overall: accurate about what it reviewed, but its scope is 10 early modules and
+one spec (lines 7-18). It does not cover protocol5, transaction_proof,
+public_transaction, experimental_node, authorization, recovery, or any of the
+security-framework modules, which is most of the 72 Python files now in `pqct/`. Line
+3 already says it is internal, not an external audit. It should not be read as
+a review of the current system.
+
+| id | claim | verdict | evidence |
+|---|---|---|---|
+| IR-001 | candidate profiles have no M-SIS/LWE estimate or failure probability | BACKED for the toy candidates (pqct/parameterization.py:33); STALE as a repo-wide statement, since the paper profile now has estimates (docs/MSIS_HARDNESS.md, pqct/mlwe_hardness.py, docs/COMPLETENESS_ERROR.md). Disposition still correct |
+| IR-002 | matrix generation is SHAKE256, reproducible, not a security argument | BACKED | pqct/matrix_generation.py:10, 27, 95-102 |
+| IR-003 | `SparseChallenge` enforces shape, not family parameters w and p; one construction site | BACKED by reading | pqct/challenge.py:21-33 (no w or p field), :210 (the only `SparseChallenge(` in pqct/); tests/test_ir_003_states_what_the_code_enforces.py. The measured figures are UNTESTED |
+| IR-004 | exact D1/D2/D3/S_B samplers open | OPEN-CONFIRMED | docs/STATISTICAL_DISTANCE.md:16-32 |
+| IR-005 | binary transcript is shape-compatible; full Protocol 1 transcript, rejection sampling and extraction "are not implemented" | STALE in its inventory: a ring-valued Protocol 1 with Fiat-Shamir, rejection stages and a three-transcript extractor now exist (pqct/binary_protocol1_ring.py:292-322, pqct/three_transcript_extraction.py). Conclusion "not proof-complete" is OPEN-CONFIRMED |
+| IR-006 | no balance-recovery encryption; authorization outside the experiment | CONTRADICTED by later code | pqct/recovery.py, docs/BALANCE_RECOVERY.md, pqct/authorization.py. Key rotation not checked |
+| IR-007 | no estimator output used to label a profile 128-bit PQ | BACKED | docs/MSIS_HARDNESS.md:76-92, 111; tools/stack_check.py claim audit (:228-411) |
+| IR-008 | independent oracle agrees on arithmetic only | BACKED | pqct/independent_oracle.py:14-56 |
+| 101-105 | launch decision: isolated research only | BACKED, consistent with README.md:20 and docs/REVIEW_PACKAGE.md:61-65 |
+| 107-117 | required evidence before submission | see section 5 |
+
+### 2d. Where the three disagree with each other
+
+1. Recovery, authorization, replay. BLOCKER_STATUS.md:27 and
+   INDEPENDENT_REVIEW.md IR-006 (lines 89-91) say these are absent.
+   TRANSACTION_BOUNDARIES_V2.md:64-95 describes ML-DSA authorization and
+   txid/spent-note replay as implemented, and the code agrees with it.
+2. Protocol 1 completeness of implementation. IR-005 (line 87) says the full
+   transcript and rejection sampling are not implemented;
+   TRANSACTION_BOUNDARIES_V2.md:49-50 puts "one complete public Protocol 1
+   proof per amount" plus a Protocol 5 proof on the wire.
+3. Parameter estimates. BLOCKER_STATUS.md:25 and IR-001 treat the estimate as
+   not done; TRANSACTION_BOUNDARIES_V2.md is silent, and the rest of the repo
+   has uncertified estimates.
+4. Which ledger is authoritative. TRANSACTION_BOUNDARIES_V2.md:5 defers to
+   HARD_BLOCKER_PROGRESS.md; BLOCKER_STATUS.md is never updated to match.
+5. Test command. TRANSACTION_BOUNDARIES_V2.md:110 uses unittest; the review
+   package and CI use pytest.
+
+Where all three agree, and the code gives no reason to doubt it: there is no
+soundness proof, no SHVZK proof, no Fiat-Shamir proof, no reviewed parameter
+set, and no external review.
+
+### 2e. Related inconsistencies found while reconciling
+
+These are outside the three named documents but bear directly on proof
+readiness.
+
+- The shipped Protocol 1 derives TWO challenges: zeta from the bit commitments
+  and x from E, F, G with zeta as prior (pqct/binary_protocol1_ring.py:292-322;
+  described in pqct/multiround_qrom.py:10-28). The special-soundness sketch is
+  written for the ONE-challenge statement-bound-zeta variant
+  (pqct/special_soundness.py:1-10). I found no import of
+  `pqct/nonadaptive_zeta.py` in the shipped verifier path, so the sketch and
+  the shipped protocol are different objects. Inferred from grep; not executed.
+- pqct/fiat_shamir_framework.py:237-381 lists eight obligations with six
+  marked CODE_EVIDENCED, two COMPUTED and none OPEN, and
+  docs/SECURITY_FRAMEWORKS.md:24 speaks of a "zero-open status". Yet
+  docs/HARD_BLOCKER_PROGRESS.md:173 lists the QROM Fiat-Shamir proof as open,
+  and docs/BINARY_RELATION.md:3 says the extraction is "partial, not
+  complete". The docs do say the ledger is not a proof
+  (SECURITY_FRAMEWORKS.md:6-10), but the status labels invite over-reading.
+- pqct/security_budget.py:37 says M-LWE hiding is "NOT analysed anywhere";
+  the same file at :191-221 analyses it through pqct/mlwe_hardness.py.
+- pqct/shvzk_bound.py:208-219 and pqct/fiat_shamir_framework.py:356-357 still
+  call a 6-sigma tail the codebase default; pqct/protocol1_sampling.py:472-494
+  says the default is now 13 sigma, as does docs/SECURITY_FRAMEWORKS.md:19.
+- docs/BINARY_RELATION.md:70-71 cites a derivation stored in a local
+  application cache outside the repository, so a reviewer cannot read it.
+
+## 3. Top three missing proof obligations
+
+Ranking is mine. The order reflects how much of any security statement depends
+on each.
+
+### Obligation 1. Knowledge soundness of Protocol 1 for the protocol as shipped
+
+Statement needing proof:
+- docs/SECURITY_GAMES.md:22-28 (linear-relation knowledge soundness target).
+- pqct/special_soundness.py:57-60 ("three accepting transcripts => witness OR
+  collision"), self-described as not a formal proof at :81-98 and :463-471.
+- pqct/fiat_shamir_framework.py:239-244 and :287-305, marked CODE_EVIDENCED.
+
+Code it concerns:
+- pqct/binary_protocol1_ring.py:292-322 (two derived challenges) and :443-522
+  (verifier).
+- pqct/three_transcript_extraction.py (extractor); pqct/protocol1_binary_relation.py:217
+  (bounded oracle over the TRUE witness).
+
+What is missing, each with its own anchor:
+- The per-index unbatching of the zeta-aggregated equations (38) and (40) does
+  not exist in the code: pqct/protocol1_binary_relation.py:82-88, :117-128;
+  docs/BINARY_RELATION.md:47-60.
+- The step from "D*u = 0 in R" to "u = 0" is not justified, because the ring
+  has zero divisors: pqct/protocol1_binary_relation.py:105-113;
+  docs/HARD_BLOCKER_PROGRESS.md:41-44. The sketch at
+  pqct/special_soundness.py:52-55 uses the conclusion without this step.
+- The argument is checked against five enumerated adversaries on an n=8 ring
+  with an honest key, not quantified over all provers:
+  pqct/special_soundness.py:93-98.
+- The sketch covers the one-challenge variant; the shipped protocol has two
+  (section 2e). pqct/multiround_qrom.py:32 notes extraction then needs a tree
+  of transcripts.
+- Transfer of the cited multi-round Fiat-Shamir theorems to this transcript is
+  unverified: docs/SECURITY_FRAMEWORKS.md:8-10, :18; docs/REVIEW_PACKAGE.md:48-49.
+
+Why it matters: this is what says an accepted binary proof implies the
+commitments hold bits. Range, and therefore non-negativity, rests on it.
+
+What a proof would need to establish: (a) a written extractor for the exact
+five-move transcript the code hashes, including the zeta layer and the
+unbatching; (b) a lemma that the specific products of short challenge
+differences involved are non-zero-divisors, or a proof restructured to avoid
+needing it; (c) the relaxed witness's norm bound, matched to the binding
+parameter; (d) explicit hypotheses of the Fiat-Shamir theorem used, each
+checked against the canonical encoding and the rejection/abort behaviour, with
+the resulting loss; (e) either adopt the one-challenge variant in the shipped
+verifier with its own completeness and simulation arguments
+(docs/REVIEW_PACKAGE.md:56-57), or prove the two-challenge protocol directly.
+
+### Obligation 2. Soundness of Protocol 5 (Gao Theorem 2) and of the composition
+
+Statement needing proof:
+- docs/PROTOCOL5.md:62-66 ("No soundness/SHVZK claim: Theorem 2's reduction is
+  unimplemented").
+- docs/TRANSACTION_PROOF.md:114-115; docs/THREAT_MODEL.md:42-43.
+
+Code it concerns:
+- pqct/protocol5.py:298-396 (`verify_linear_equation`, the f_0 range gate at
+  :371-372, the commitment equation at :390).
+- pqct/linear_equation_transcript.py:97 (integer reconstruction of f_0).
+- pqct/transaction_proof.py:133 (`verify_public_transaction`, the composition
+  over shared commitments); pqct/experimental_node.py:142-146.
+
+What is missing: there is no extractor, special-soundness argument or
+framework entry for Protocol 5 at all. The eight obligations in
+pqct/fiat_shamir_framework.py:237-381 mention Protocol 5 only for challenge
+enforcement (:378). Evidence today is discrimination tests on a q=17 fixture
+(docs/PROTOCOL5.md:35-50), which are UNTESTED by me and are examples, not a
+proof.
+
+Why it matters: this is the conservation claim, the one that says value is not
+created. It also depends on Obligation 1, because Protocol 5 proves a relation
+about committed bits only if those commitments are known to open to bits.
+
+What a proof would need to establish: (a) from accepting Protocol 5
+transcripts, a relaxed opening of C = sum of lambda_i B_i satisfying the
+linear relation; (b) that the f_0 range gate together with the verifier's norm
+bounds forces the weighted sum to be zero over the integers and not only
+modulo q, for the stated bit width and number of amounts, with the bound
+arithmetic written out; (c) consistency between the relaxed openings extracted
+by Protocol 1 and by Protocol 5 for the same commitments, including the two
+different relaxation factors; (d) the Fiat-Shamir treatment for this
+transcript and for the conjunction of all per-amount proofs in one
+transaction; (e) the range-width argument that makes signed amounts
+non-negative.
+
+### Obligation 3. Zero knowledge of the transcripts and hiding of the commitment
+
+Statement needing proof:
+- docs/SECURITY_GAMES.md:6-14 (hiding) and :30-34 (zero knowledge).
+- pqct/shvzk_bound.py:56 (the composed bound) with its stated remainder at
+  :64-73 and status at :226-232.
+- pqct/fiat_shamir_framework.py:344-363, marked CODE_EVIDENCED.
+
+Code it concerns:
+- pqct/protocol1_sampling.py:469-494 (tail choice), pqct/gaussian.py
+  (finite-support sampler), pqct/simulator_rejection.py:75-103,
+  pqct/protocol1_simulator.py, pqct/protocol5.py (third rejection stage),
+  pqct/mlwe_hardness.py.
+
+What is missing:
+- Lemma 6's 2^-100 constant is cited from the paper, not derived, and it is a
+  statement about the exact infinite Gaussian while the code samples a
+  finite-support one: pqct/shvzk_bound.py:66-69; pqct/simulator_rejection.py:36-41.
+- The Decimal inverse-CDF arithmetic has no rounding envelope:
+  docs/STATISTICAL_DISTANCE.md:20-24.
+- The two Protocol 1 rejection stages have not been analysed jointly, and a
+  measured acceptance rate is not a lower bound: docs/STATISTICAL_DISTANCE.md:26-32.
+- The independence step (pqct/shvzk_bound.py:37-41) is asserted as structural.
+- No simulator or distance bound for Protocol 5 or for a whole transaction was
+  located.
+- Hiding rests on an M-LWE estimate labelled not certified, with ternary
+  secrets and hybrid effects unmodelled: pqct/security_budget.py:213-219;
+  docs/REVIEW_PACKAGE.md:54-55. The security game itself requires the exact
+  instance to be identified: docs/SECURITY_GAMES.md:13-14.
+- Sampler behaviour depends on thread-local precision and is not constant
+  time: docs/LIMITATIONS.md:65, 68.
+
+Why it matters: this is the confidentiality claim. For a confidential
+transaction scheme, a soundness proof without it protects supply but not
+privacy.
+
+What a proof would need to establish: (a) a simulator for the full
+Fiat-Shamir transcript of each protocol, aborts included; (b) a derived, not
+cited, statistical-distance bound for the sampler that is actually
+implemented, covering truncation, numeric rounding and both rejection stages
+together; (c) the composition across all proofs in one transaction and across
+many transactions; (d) the reduction from commitment hiding to a named M-LWE
+instance with exact dimensions and distributions.
+
+### Close fourth, and a prerequisite for 1 and 2
+
+Binding of relaxed openings as an exact M-SIS instance with concrete
+parameters. Only the collision-to-solution step and the Eq.(2) check are
+implemented (docs/HMC_BINDING_REDUCTION.md:26-29;
+docs/HARD_BLOCKER_PROGRESS.md:144-145). The true instance has mixed per-column
+bounds that the estimates approximate with a scalar, status OPEN
+(pqct/mixed_bound_msis.py:151-155; docs/MSIS_HARDNESS.md:100-109), the stated
+margin is about 1.4x in the norm, and the repository's own figures sit below
+the paper's stated level. No parameter set is reviewed
+(pqct/parameterization.py:33).
+
+## 4. What can and cannot be honestly claimed now
+
+Can be claimed, with the stated qualifier:
+
+- A Python research reference of the Gao et al. (ePrint 2021/1674) binary
+  proof and linear-equation proof exists, composed over shared commitments,
+  with a witness-free public verifier and a canonical V2 wire encoding.
+  Verified by reading.
+- The V2 transaction boundary is implemented as TRANSACTION_BOUNDARIES_V2.md
+  describes, for a single-process simulator. Structure verified by reading;
+  behaviour UNTESTED.
+- Fiat-Shamir challenge derivation is enforced by default in both verifiers,
+  with domain separation and statement binding to profile and envelope.
+  Verified by reading pqct/binary_protocol1_ring.py:455-522 and
+  pqct/public_transaction.py:120-124.
+- The repository contains a large test suite (230 test files, about 1,200
+  test functions by static count), mutation tooling, and a claim-audit gate
+  that rejects security language. Counts by reading; pass status UNTESTED.
+- The repository's own estimates for the paper's parameter profile are
+  uncertified and model-dependent, and the documents say so consistently.
+- The limitations are written down and cross-referenced (docs/LIMITATIONS.md).
+- Authorization uses a standardised signature scheme through a third-party
+  library whose implementation this repository does not verify.
+
+Cannot be claimed:
+
+- That the scheme is sound, zero-knowledge, binding or hiding. No proof of any
+  of the four exists here.
+- Any bit-security level, post-quantum or classical, for any parameter set.
+  In particular not the paper's stated level.
+- Cannot claim that the Fiat-Shamir transform is secure for this transcript in any model.
+- That special soundness is "proven" or "machine-checked" for the shipped
+  protocol. The executable check is a toy-ring adversarial sweep of a variant.
+- That an independent review has happened. The only review is internal and
+  covers an early subset.
+- That an independent implementation agrees. Vectors are emitted; agreement
+  of a Rust verifier is not evidenced in this repository.
+- That the vectors exercise real parameters: logs/rust-vectors.json uses
+  n=8, q=12289.
+- Constant-time behaviour, side-channel resistance, replay protection by
+  nonce, or binding of account, asset or epoch (docs/LIMITATIONS.md:34-58).
+- Suitability for consensus, testnet, wallets, real keys or real balances.
+
+## 5. Artifacts an independent reviewer would need
+
+| artifact | status | where / what is missing |
+|---|---|---|
+| Protocol specification | PARTIAL | docs/FORMAL_SPEC.md covers the linear-equation component only and says P_bin and Com are not specified there (lines 3-10). Protocol 1, Protocol 5, the wire format and recovery are spread over docs/PROTOCOL5.md, TRANSACTION_PROOF.md, TRANSACTION_BOUNDARIES_V2.md, BINDING_SPEC.md, BALANCE_RECOVERY.md. No single spec of the shipped two-challenge Protocol 1 |
+| Security definitions | PARTIAL | docs/SECURITY_GAMES.md covers HMC and Protocol 1 targets; no game for Protocol 5, the composed transaction, or the ledger |
+| Written security argument | ABSENT | sketches in module docstrings only (pqct/special_soundness.py, shvzk_bound.py, relaxation_binding.py, quantum_rewinding.py) |
+| Threat model | PRESENT | docs/THREAT_MODEL.md (50 lines, high level) |
+| Limitations and risk register | PRESENT | docs/LIMITATIONS.md, docs/AUDIT_FINDINGS.md |
+| Parameter rationale | PARTIAL | docs/PARAMETERIZATION.md, PARAMETERIZATION_REVIEW.md, RING_PARAMETER_K.md, PAPER_BOUNDS.md, docs/parameter-candidates.json. Paper profile recorded; no proposed, reviewed set |
+| Hardness estimates | PARTIAL | docs/MSIS_HARDNESS.md, VERIFIED_LATTICE_ESTIMATE.md, LATTICE_ESTIMATE.md, docs/estimate-evidence.txt (24 lines of output, no tool version or commit recorded in it), tools/sage_sis_estimate.py. Mixed-bound instance open |
+| Test vectors | PARTIAL | logs/rust-vectors.json (11 vectors, toy parameters; `logs/` is in .gitignore although this file is tracked), docs/challenge-vector.json, tests/test_wire_vectors.py, tests/test_v2_document_vectors.py. No vectors at paper-scale parameters; no sampler vectors located |
+| Test logs | PARTIAL | logs/chitin-current-02-gate.log exists but is untracked, and records commit 01d6a9d on another branch, which is not an ancestor of HEAD. No log for 9c6e824. Counts in docs are dated records (docs/HARD_BLOCKER_PROGRESS.md:5-6) |
+| Clean-checkout reproduce command | PRESENT, UNTESTED | docs/REVIEW_PACKAGE.md:35-40; .github/workflows/ci.yml:40 |
+| Build pins | PARTIAL | pyproject.toml declares no dependencies; requirements.txt has `pqcrypto>=1.0.0` unpinned; uv.lock is 8 lines and locks only the project itself; CI adds pytest and pqcrypto unpinned at run time. Python floor 3.11 |
+| Source paper | PRESENT | vendor/gao-2021-1674.pdf and .txt, plus page crops |
+| Pinned source/PDF hashes | ABSENT | required by INDEPENDENT_REVIEW.md:109; none located in docs |
+| Reference implementation of the paper | PRESENT | vendor/RingCT_Implementation/ (Go); its relation to the Python code not reviewed by me |
+| Independent second implementation | ABSENT in this repo | Python oracles are same-author; Rust verifier lives elsewhere |
+| Mutation and bounded-exhaustive reports | PARTIAL | tools/mutate_*.py (13 tools) and scores quoted in docs/ROADMAP.md; no stored report artifacts located; four modules have no campaign (docs/LIMITATIONS.md:70) |
+| Sampler specification and empirical report | PARTIAL | docs/GAUSSIAN_CALIBRATION.md, GOODNESS_OF_FIT.md, STATISTICAL_DISTANCE.md, SHVZK_COMPARISON.md; exact-law specification absent |
+| Constant-time analysis | PARTIAL | docs/CONSTANT_TIME_BOUNDARY.md; covers the comparison layer only |
+| Questions for the reviewer | PRESENT | docs/REVIEW_PACKAGE.md:46-59 |
+| External derivation cited by docs | ABSENT | docs/BINARY_RELATION.md:70-71 points outside the repository |
+
+## Suggested documentation follow-ups (no code or parameter changes)
+
+1. Mark docs/BLOCKER_STATUS.md as superseded by HARD_BLOCKER_PROGRESS.md, or
+   update it.
+2. Add a scope-and-date banner to INDEPENDENT_REVIEW.md and correct IR-005 and
+   IR-006.
+3. State in one place which Protocol 1 round structure is shipped and which
+   one each soundness sketch addresses.
+4. Add a Protocol 5 and composition entry to the obligations ledger with
+   status open.
+5. Fix the stale lines in security_budget.py:37 and the 6-sigma wording in
+   shvzk_bound.py and fiat_shamir_framework.py (comment and string edits).
+6. Record PDF and source hashes, a test log at the review commit, and pinned
+   test dependencies.
