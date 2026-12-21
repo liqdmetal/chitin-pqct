@@ -317,8 +317,9 @@ Can be claimed, with the stated qualifier:
   with domain separation and statement binding to profile and envelope.
   Verified by reading pqct/binary_protocol1_ring.py:455-522 and
   pqct/public_transaction.py:120-124.
-- The repository contains a large test suite (230 test files, about 1,200
-  test functions by static count), mutation tooling, and a claim-audit gate
+- The repository contains a large test suite (230 files under tests/ and
+  about 1,200 functions in them by static count), mutation tooling, and a
+  claim-audit gate
   that rejects security language. Counts by reading; pass status UNTESTED.
 - The repository's own estimates for the paper's parameter profile are
   uncertified and model-dependent, and the documents say so consistently.
@@ -341,8 +342,10 @@ Cannot be claimed:
   of a Rust verifier is not evidenced in this repository.
 - That the vectors exercise real parameters: logs/rust-vectors.json uses
   n=8, q=12289.
-- Constant-time behaviour, side-channel resistance, replay protection by
-  nonce, or binding of account, asset or epoch (docs/LIMITATIONS.md:34-58).
+- Constant-time behaviour, side-channel resistance, or binding of account,
+  asset or epoch (docs/LIMITATIONS.md:34-58).
+- That the envelope nonce gives replay protection, which it does not: replay
+  is refused by txid and spent notes only (docs/LIMITATIONS.md:49-58).
 - Suitability for consensus, testnet, wallets, real keys or real balances.
 
 ## 5. Artifacts an independent reviewer would need

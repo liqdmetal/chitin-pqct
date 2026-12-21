@@ -171,7 +171,7 @@ G = grep hit only, I = inferred).
 | vendor/gao-2021-1674.pdf | 943,511 bytes | R (ls) |
 | grep for PDF/source hashes in docs | only the requirement line, INDEPENDENT_REVIEW.md:109 | G |
 | docs/BINARY_RELATION.md:70-71 | derivation cited outside the repo | R |
-| static counts | 230 tests/test_*.py; 1,201 `def test_` lines; 72 pqct/*.py; 13 tools/mutate_*.py | G |
+| static counts | tests/test_*.py files: 230; `def test_` lines: 1,201; pqct/*.py files: 72; tools/mutate_*.py files: 13 | G |
 
 ## Instructions found in observed content
 
