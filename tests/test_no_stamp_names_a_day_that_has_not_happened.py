@@ -130,9 +130,16 @@ def test_no_tracked_file_states_a_date_that_has_not_happened(today_str=None):
     assert not offenders, "stamps that postdate the day they were measured:\n  " + "\n  ".join(offenders)
 
 
+#: The day the pre-fix blobs were measured against (the pin's own MEASURED date).
+#: A fixed reference day, not today(): the blobs are frozen bytes, so a control
+#: that compares them to the passing day rots as the calendar moves past their
+#: stamps (measured 2026-12-20: 7 of 8 left, tests/test_challenge_weight_n_is_drawn).
+PRE_FIX_REFERENCE_DAY = "2026-12-16"
+
+
 def test_control_the_pre_fix_blobs_carry_the_future_stamps_by_value():
     """BY VALUE. Each pre-fix blob carries at least one stamp after today."""
-    day = today()
+    day = PRE_FIX_REFERENCE_DAY
     total = 0
     for name, sha in PRE_FIX_BLOBS.items():
         found = future_stamps(blob(sha), day)
