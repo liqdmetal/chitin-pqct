@@ -15,8 +15,10 @@ as a commitment-level, rejection-gated, verifier-private protocol run.
   per paper step 2; T2' = B*w*p*sqrt(3md); verifier f/z bounds are
   explicit RESEARCH bounds in the paper's 6*phi3*T3*sqrt(d) style,
   flagged as not independently re-derived.
-- Per-profile Gaussian tails (~6*sigma each) via _tail_for_sigma:
-  kills the shared-tail footgun flagged in HARD_BLOCKER_PROGRESS.
+- Per-profile Gaussian tails (~13*sigma each, the shipped ZK_TAIL_SIGMAS;
+  6*sigma was the old shared default and a 2^-15 SHVZK leak) via
+  _tail_for_sigma: kills the shared-tail footgun flagged in
+  HARD_BLOCKER_PROGRESS.
   Also: FiniteDiscreteGaussian weights/total_weight are now cached at
   construction (perf fix -- a 512-attempt run with tail~940 was
   recomputing ~240k Decimal exp() calls per sample before this).

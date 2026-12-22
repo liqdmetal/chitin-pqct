@@ -234,6 +234,37 @@ def qrom_reprogramming_loss_bits(queries: int, rounds: int = 1) -> float:
     return 2.0 * rounds * math.log2(queries)
 
 
+def _shvzk_evidence() -> str:
+    """SHVZK obligation evidence, DERIVED from those figures not restated.
+
+    The bound is quoted at the sampler tail the codebase actually ships
+    (ZK_TAIL_SIGMAS) and the old 6-sigma toy tail is named as old --
+    measured 2026-12-22: this string still called 6 sigma the codebase
+    default and reported 2^-15 after the shipped default became 13.
+    """
+    from .protocol1_sampling import ZK_TAIL_SIGMAS
+    from .shvzk_bound import paper_profile_bound
+
+    sigma = int(ZK_TAIL_SIGMAS)
+    shipped = paper_profile_bound(float(sigma)).total_log2
+    old = paper_profile_bound(6.0).total_log2
+    return (
+        "pqct/shvzk_bound.py: full-transcript distance is BOUNDED, not "
+        "sampled. Delta(Honest|acc, Sim|acc) <= sum over 15872 response "
+        "coords of (Lemma-6 2^-100 + truncation); commitments add 0 by "
+        "data-processing (they are a deterministic function of responses, "
+        "which the simulator back-solves and the verifier accepts). "
+        f"FINDING: at the SHIPPED {sigma}-sigma sampler tail "
+        f"(ZK_TAIL_SIGMAS) the bound is 2^{shipped:.0f}, at the Lemma-6 "
+        f"floor. The OLD 6-sigma toy tail gave 2^{old:.0f} -- "
+        "truncation-dominated and not usable ZK. ~12.35 sigma was the "
+        "requirement that shvzk_bound and truncation_distance derived "
+        "independently. Lemma 6's 2^-100 is Gao's stated constant "
+        "(acceptance RATE verified in simulator_rejection; the distance "
+        "constant is cited, not re-derived)."
+    )
+
+
 OBLIGATIONS = (
     Obligation(
         name="special-soundness-3-transcripts",
@@ -347,20 +378,7 @@ OBLIGATIONS = (
             "honest ones without the witness, including the abort behaviour."
         ),
         status=Status.CODE_EVIDENCED,
-        evidence=(
-            "pqct/shvzk_bound.py: full-transcript distance is BOUNDED, not "
-            "sampled. Delta(Honest|acc, Sim|acc) <= sum over 15872 response "
-            "coords of (Lemma-6 2^-100 + truncation); commitments add 0 by "
-            "data-processing (they are a deterministic function of responses, "
-            "which the simulator back-solves and the verifier accepts). "
-            "FINDING: at the codebase's 6-sigma sampler tail the bound is "
-            "2^-15 -- truncation-dominated and not usable ZK. At ~12.35 sigma "
-            "it reaches the Lemma-6 floor 2^-86. Same 12.3-sigma figure "
-            "truncation_distance derived independently. Lemma 6's 2^-100 is "
-            "Gao's stated constant (acceptance RATE verified in "
-            "simulator_rejection; the distance constant is cited, not "
-            "re-derived)."
-        ),
+        evidence=_shvzk_evidence(),
     ),
     Obligation(
         name="statement-binding",

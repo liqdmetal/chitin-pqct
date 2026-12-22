@@ -34,10 +34,13 @@ WHAT IS ACTUALLY KNOWN HERE
     conventionally quoted around 192 bits classical. This is the one
     component with an external, published analysis, and it is NOT ours.
   * Challenge soundness: 256 bits, computed exactly.
-  * M-LWE hiding: NOT analysed anywhere in this repository.
+  * M-LWE hiding: analysed by the paper's own dual-attack criterion
+    (pqct/mlwe_hardness.py, composed in mlwe_component() below) and lands
+    within ~2 bits of M-SIS. NOT certified: delta -> bits is a model choice
+    and ternary-secret hybrid attacks are not modelled.
 
 So the binding minimum sits at 92-117 bits BEFORE losses, the hiding term is
-unknown, and the Fiat-Shamir losses are large. Any of those three facts is
+uncertified, and the Fiat-Shamir losses are large. Any of those three facts is
 enough to block a claim.
 """
 
@@ -317,6 +320,7 @@ def default_losses(quantum_queries: int = 2 ** 64) -> tuple:
     from .forking_bound import forking_report
 
     report = forking_report(quantum_queries)
+    zk = _zk_leak_figures()
     return (
         Loss(
             name="Fiat-Shamir knowledge-error loss (classical, AFK'22)",
@@ -355,15 +359,41 @@ def default_losses(quantum_queries: int = 2 ** 64) -> tuple:
             basis=(
                 "pqct/shvzk_bound.py: the SHVZK distance is BOUNDED at "
                 "sum-over-coords of (Lemma6 2^-100 + erfc(T/sigma sqrt2)). "
-                "At the codebase's CURRENT 6-sigma default this is 2^-15 -- a "
-                "real ZK leak, previously mis-stated here as 0.0. Reported as "
+                f"At the SHIPPED {zk['shipped_sigma']}-sigma "
+                "sampler tail (ZK_TAIL_SIGMAS) this is "
+                f"2^{zk['shipped_log2']:.0f} -- reported as "
                 "shortfall against a 100-bit ZK target (100 + log2 distance). "
-                "At the ~12.35-sigma tail the bound reaches the Lemma-6 floor "
-                "2^-86 and this drops to ~14."
+                f"The OLD 6-sigma toy default gave 2^{zk['old_log2']:.0f} "
+                "(a real ZK leak, previously mis-stated here as 0.0); at the "
+                "~12.35-sigma tail the bound reaches the Lemma-6 floor "
+                "2^-86."
             ),
             established=True,
         ),
     )
+
+
+def _zk_leak_figures() -> dict:
+    """Every figure the ZK-leak loss quotes, from the SHIPPED sampler tail.
+
+    Reads ZK_TAIL_SIGMAS from protocol1_sampling so the sigma, the distance
+    and the reported shortfall all move together when the sampler default
+    changes. Previously the bits field tracked the code while the prose
+    beside it still called 6 sigma the CURRENT default and quoted 2^-15 --
+    measured 2026-12-22: bits 13.95 at 13 sigma next to prose saying 2^-15.
+    """
+    from .protocol1_sampling import ZK_TAIL_SIGMAS
+    from .shvzk_bound import paper_profile_bound
+
+    shipped_sigma = int(ZK_TAIL_SIGMAS)
+    shipped_log2 = paper_profile_bound(float(shipped_sigma)).total_log2
+    old_log2 = paper_profile_bound(6.0).total_log2
+    return {
+        "shipped_sigma": shipped_sigma,
+        "shipped_log2": shipped_log2,
+        "old_log2": old_log2,
+        "leak_bits": max(0.0, 100.0 + shipped_log2),
+    }
 
 
 def _truncation_zk_loss_bits() -> float:
@@ -375,11 +405,7 @@ def _truncation_zk_loss_bits() -> float:
     been reflected here. A statistical distance 2^-b is a distinguisher of
     advantage 2^-b; reported as shortfall vs a 100-bit ZK target.
     """
-    from .protocol1_sampling import ZK_TAIL_SIGMAS
-    from .shvzk_bound import paper_profile_bound
-
-    log2_distance = paper_profile_bound(float(ZK_TAIL_SIGMAS)).total_log2
-    return max(0.0, 100.0 + log2_distance)
+    return _zk_leak_figures()["leak_bits"]
 
 
 @dataclass(frozen=True)

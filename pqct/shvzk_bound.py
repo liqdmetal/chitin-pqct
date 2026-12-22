@@ -164,13 +164,28 @@ class SHVZKBound:
         }
 
 
-def paper_profile_bound(tail_multiplier: float = 6.0) -> SHVZKBound:
+def shipped_tail_sigmas() -> int:
+    """The finite-support tail the sampler ACTUALLY ships (ZK_TAIL_SIGMAS).
+
+    Read from pqct/protocol1_sampling.py at call time so a change to the
+    sampler default moves every figure this module reports. 6 was the OLD
+    toy default -- at 6 the composed bound was 2^-15, truncation-dominated.
+    """
+    from .protocol1_sampling import ZK_TAIL_SIGMAS
+
+    return int(ZK_TAIL_SIGMAS)
+
+
+def paper_profile_bound(tail_multiplier: float | None = None) -> SHVZKBound:
     """Gao Section 8 profile: S=2, k=64 bits, d=64, m=60, phi=15.
 
-    tail_multiplier is the finite-support tail in units of sigma. The
-    codebase default (tail_for_sigma) is 6*sigma; truncation_distance
-    showed 2^-100 per coordinate needs ~12.25*sigma.
+    tail_multiplier is the finite-support tail in units of sigma. Default
+    is the SHIPPED sampler tail (shipped_tail_sigmas() = ZK_TAIL_SIGMAS);
+    6 was the old toy default and truncation_distance showed 2^-100 per
+    coordinate needs ~12.35*sigma.
     """
+    if tail_multiplier is None:
+        tail_multiplier = float(shipped_tail_sigmas())
     S, k, d, m = 2, 64, 64, 60
     # T values are the paper's shift bounds; sigma = phi*T.
     phi = 15.0
@@ -205,23 +220,31 @@ def required_tail_multiplier_for(target_log2: float = -100.0,
 
 
 def assessment() -> dict:
-    default = paper_profile_bound(6.0)
+    shipped = shipped_tail_sigmas()
+    default = paper_profile_bound(float(shipped))
+    old_toy = paper_profile_bound(6.0)
     needed = required_tail_multiplier_for(-100.0, default.total_coordinates)
     tightened = paper_profile_bound(needed)
     return {
-        "with_codebase_default_tail_6sigma": default.summary(),
+        "with_shipped_tail": {
+            "tail_multiplier_sigmas": shipped,
+            **default.summary(),
+        },
+        "with_old_toy_tail_6sigma": old_toy.summary(),
         "with_required_tail": {
             "tail_multiplier_sigmas": round(needed, 2),
             **tightened.summary(),
         },
         "finding": (
-            f"At the 6-sigma default the SHVZK bound is truncation-dominated: "
-            f"2^{default.total_log2:.0f} instead of the Lemma-6 floor "
-            f"2^{default.lemma6_only_log2:.0f}. Raising the sampler tail to "
-            f"~{needed:.1f} sigma brings the composed bound to "
-            f"2^{tightened.total_log2:.0f}. This is the same 12.25-sigma "
-            f"figure truncation_distance found independently; SHVZK and the "
-            f"truncation item are the SAME parameter."
+            f"At the shipped {shipped}-sigma sampler tail (ZK_TAIL_SIGMAS) "
+            f"the SHVZK bound is 2^{default.total_log2:.0f} (Lemma-6 floor "
+            f"2^{default.lemma6_only_log2:.0f}). The OLD 6-sigma toy default "
+            f"gave a truncation-dominated 2^{old_toy.total_log2:.0f} instead "
+            f"of that floor. Raising the tail to ~{needed:.1f} sigma reaches "
+            f"2^{tightened.total_log2:.0f}; that is the same 12.25-sigma "
+            f"figure truncation_distance found independently, and the "
+            f"shipped {shipped} is its integer ceiling with margin. SHVZK "
+            f"and the truncation item are the SAME parameter."
         ),
         "status": (
             "DISCHARGED as a computed bound: Lemma 6 (cited constant, rate "

@@ -104,11 +104,12 @@
   (swapped proofs, swapped/perturbed commitments, forged flags, flipped
   signs, dimension attacks) all rejected; honest tx accepted.
 - `Protocol1DistributionParameters(auto_tail=True)` now derives each
-  profile's support tail from its OWN sigma (~6*sigma via the shared
-  `tail_for_sigma` helper), removing the shared-tail footgun that caused
-  the false goodness-of-fit REJECT. Default stays off so existing callers
-  are unaffected. Protocol 5's `_tail_for_sigma` delegates to the same
-  single source.
+  profile's support tail from its OWN sigma (via the shared
+  `tail_for_sigma` helper; the multiplier was ~6*sigma at this entry and
+  is 13*sigma, ZK_TAIL_SIGMAS, in the shipped code), removing the
+  shared-tail footgun that caused the false goodness-of-fit REJECT. Default
+  stays off so existing callers are unaffected. Protocol 5's
+  `_tail_for_sigma` delegates to the same single source.
 - **CHALLENGE-INJECTION FORGERY closed in BOTH verifiers** (the most serious
   finding this session). `verify_linear_equation` (Protocol 5) and
   `verify_protocol1_ring` (Protocol 1) let a CALLER pass `challenge_x` (and,

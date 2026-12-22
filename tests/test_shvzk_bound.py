@@ -1,9 +1,10 @@
 """Tests for the computed SHVZK bound.
 
-The load-bearing finding: at the codebase's 6-sigma default the SHVZK
-bound is 2^-15 -- NOT zero-knowledge in any usable sense -- and it is
-truncation-dominated. The fix is the same ~12.3-sigma tail that
-truncation_distance derived independently. Two modules, one number.
+The load-bearing finding: at the OLD 6-sigma toy tail the SHVZK bound was
+2^-15 -- NOT zero-knowledge in any usable sense -- and it is
+truncation-dominated. The fix is the shipped 13-sigma tail (ZK_TAIL_SIGMAS),
+the integer ceiling of the ~12.3 sigma that truncation_distance derived
+independently. Two modules, one number.
 """
 
 import math
@@ -49,7 +50,7 @@ class BoundArithmeticTests(unittest.TestCase):
 
 
 class TheFindingTests(unittest.TestCase):
-    """SHVZK at the 6-sigma default is NOT zero-knowledge."""
+    """SHVZK at the old 6-sigma toy tail is NOT zero-knowledge."""
 
     def test_default_tail_gives_useless_bound(self):
         bound = paper_profile_bound(6.0)
