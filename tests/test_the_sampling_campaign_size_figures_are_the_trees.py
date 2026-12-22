@@ -12,7 +12,7 @@ uncovered list named protocol1_sampling
 Measured by value (AST-confirmed imports, tracked .py files, module excluded):
 
     tree                          lines   importers  (pqct, tools, tests)
-    HEAD                          719     42         (9, 11, 22)
+    2026-12-17 tree (13bd1827)    719     42         (9, 11, 22)
     2026-11-28 tree (0bf3b6be46)  532     28         (9, 8, 11)
     2026-09-08 tree (68e00be4)    451     13         (9, 4, 0)
 
@@ -20,7 +20,7 @@ So the line count came from the 2026-11-28 tree and the importer count from a
 tree dated 2026-09-08 that held 451 lines: the two figures never co-occurred at
 any commit touching the module (all nine walked here, see history arm).
 
-A `grep -l` census over-reports by 2 at HEAD (44, tests 24): two test files
+A `grep -l` census over-reports by 2 at that tree (44, tests 24): two test files
 mention `protocol1_sampling` inside a string or comment, not an import. The pin
 therefore confirms every candidate with `ast.parse` and pins the AST figure.
 
@@ -29,8 +29,8 @@ either sentence; the documented-test-count census reads `(N tests` shapes and
 never this.
 
 WHAT IS PINNED HERE
-  * the figures the roadmap states are DERIVED from git, at HEAD and at the
-    2026-11-28 tree, never restated as literals;
+  * the figures the roadmap states are DERIVED from git, at the 2026-12-17
+    tree and at the 2026-11-28 tree;
   * the 13 is the importer count of 68e00be4 (451 lines) and not of a 532-line
     tree, so "532 ... across 13" is proven false by value;
   * no commit touching the module pairs 532 lines with 13 importers;
@@ -38,6 +38,12 @@ WHAT IS PINNED HERE
   * by-value control on pre-fix roadmap blob 51b91dad: the same reader reports
     the stale "532 lines across 13 importing files" phrase;
   * mutation control: a figure edited in memory is caught.
+
+REFERENCE COMMIT, CORRECTED 2026-12-22. The first arm read the figures at HEAD
+while the roadmap said "now", so 1e6155c, which added three importers (42 -> 45)
+and touched neither the module nor the roadmap, turned a true dated measurement
+red. Both sentences now name the commit they were measured at and this file
+derives them there.
 """
 
 from __future__ import annotations
@@ -54,6 +60,8 @@ MUTATE = REPO / "tools" / "mutate_protocol1_sampling.py"
 MODULE = "pqct/protocol1_sampling.py"
 
 PRE_FIX_ROADMAP_BLOB = "51b91dad270ad16fddcab36014c4005fb0fae588"
+#: The tree the 719/42 figures were measured at (2026-12-17).
+REF_2026_12_17 = "13bd1827d3aabdc77aaeb688c98976479e8d8ad1"
 REF_2026_11_28 = "0bf3b6be46fa80f455b31d8bcbd5138befb80790"
 REV_13_IMPORTERS = "68e00be4"
 
@@ -117,22 +125,17 @@ def _lines_at(ref: str) -> int:
     return raw.decode("utf-8", "replace").count("\n")
 
 
-def _head() -> str:
-    return _git("rev-parse", "HEAD").decode().strip()
-
-
 def _stale_phrase(text: str) -> bool:
     return re.search(r"532\s+lines\s+across\s+13\s+importing\s+files", text) is not None
 
 
-def test_head_figures_are_the_tree() -> None:
-    head = _head()
-    imp = _importers_at(head)
+def test_2026_12_17_tree_figures_are_the_tree() -> None:
+    imp = _importers_at(REF_2026_12_17)
     pqct, tools, tests = _split(imp)
     assert len(imp) == 42, (len(imp), imp)
     assert (pqct, tools, tests) == (9, 11, 22), (pqct, tools, tests)
     assert len(imp) == pqct + tools + tests
-    assert _lines_at(head) == 719
+    assert _lines_at(REF_2026_12_17) == 719
 
 
 def test_2026_11_28_tree_figures_are_the_tree() -> None:
@@ -166,7 +169,8 @@ def test_no_commit_pairs_532_lines_with_13_importers() -> None:
 def test_roadmap_states_the_derived_figures() -> None:
     text = _read_text(ROADMAP)
     flat = " ".join(text.split())
-    assert "719 lines now and 42 files import it (9 in `pqct/`, 11 in `tools/`, 22 under `tests/`)" in flat
+    assert "at `13bd182` (2026-12-17) the module held 719 lines and 42 files imported it (9 in `pqct/`, 11 in `tools/`, 22 under `tests/`)" in flat
+    assert REF_2026_12_17.startswith("13bd182")
     assert "2026-11-28 tree held 532 lines and 28 importers (9, 8, 11" in flat
     assert not _stale_phrase(text), "the stale 532-across-13 phrase is back"
     assert "451 lines" in flat and "13" in flat
@@ -176,7 +180,7 @@ def test_mutate_script_carries_the_correction() -> None:
     text = _read_text(MUTATE)
     flat = " ".join(text.split())
     assert "Quote corrected" in flat
-    assert "719 lines and 42 files" in flat
+    assert "at 13bd182 (2026-12-17) the module held 719 lines and 42 files" in flat
     assert "532 lines were the 2026-11-28 tree's figure" in flat
     assert "451 lines" in flat
 
@@ -190,6 +194,6 @@ def test_pre_fix_roadmap_blob_is_flagged_by_value() -> None:
 
 def test_mutated_figure_is_caught() -> None:
     now = _read_text(ROADMAP)
-    mutated = now.replace("719 lines now and 42 files import it", "718 lines now and 42 files import it")
+    mutated = now.replace("719 lines and 42 files imported it", "718 lines and 42 files imported it")
     assert mutated != now
-    assert "719 lines now and 42 files import it" not in " ".join(mutated.split())
+    assert "719 lines and 42 files imported it" not in " ".join(mutated.split())
