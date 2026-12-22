@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     name: pytest (${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, 5080]
     strategy:
       fail-fast: false
       matrix:
