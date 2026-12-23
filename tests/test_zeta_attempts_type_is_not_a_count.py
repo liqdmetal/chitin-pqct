@@ -67,6 +67,7 @@ WHAT THIS PIN HOLDS
 """
 import importlib.util
 import math
+import os
 import subprocess
 import sys
 
@@ -78,7 +79,7 @@ from pqct.zeta_grinding import GrindingReport
 #: `git cat-file blob`. A literal sha, never `HEAD~1`.
 PRE_FIX_BLOB = "53df78ddfe2add0963b7fcb2ff8d4f77257806d6"
 
-REPO_ROOT = "C:/REPOS/chitin-pqct"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Every cause `bound_unavailable` can publish. A cause outside this set means
 #: the vocabulary grew without this pin being told, which is a failure here

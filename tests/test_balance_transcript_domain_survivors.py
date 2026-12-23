@@ -47,12 +47,13 @@ WHAT THIS DOES NOT CLAIM: that `balance_transcript` is covered. The score stays
 classification.
 """
 import importlib
+import os
 import sys
 import types
 
 import pytest
 
-ROOT = "C:/REPOS/chitin-pqct"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from pqct.balance_composition import SignedAmount

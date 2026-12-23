@@ -52,12 +52,13 @@ WHAT IS PINNED
    change it. A patch that "fixed" the mismatch by restating 72 would fail arm 1.
 """
 
+import os
 import re
 import subprocess
 
 import pytest
 
-ROOT = r"C:/REPOS/chitin-pqct"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROADMAP = ROOT + "/docs/ROADMAP.md"
 
 #: The roadmap as it stood with the defect present. Not `HEAD:` -- once this

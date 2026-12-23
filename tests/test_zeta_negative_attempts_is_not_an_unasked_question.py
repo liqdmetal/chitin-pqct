@@ -58,6 +58,7 @@ WHAT THIS PIN HOLDS
     name.
 """
 import importlib.util
+import os
 import subprocess
 import sys
 
@@ -69,7 +70,7 @@ from pqct.zeta_grinding import GrindingError, GrindingReport, simulate_grinding
 #: `git cat-file blob`. A literal sha, never `HEAD~1`.
 PRE_FIX_BLOB = "6e6d69820755b192946a938d54c99c1d699a989d"
 
-REPO_ROOT = "C:/REPOS/chitin-pqct"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Every cause `bound_unavailable` can publish. A cause outside this set means
 #: the vocabulary grew without this pin being told, which is a failure here

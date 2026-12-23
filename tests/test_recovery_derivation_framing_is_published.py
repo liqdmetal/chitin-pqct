@@ -54,13 +54,14 @@ THE CONTROLS
     python -m pytest tests/test_recovery_derivation_framing_is_published.py -q
 """
 import hashlib
+import os
 import subprocess
 import sys
 import types
 
 import pytest
 
-REPO_ROOT = r"C:\REPOS\chitin-pqct"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from pqct import recovery as R  # noqa: E402
@@ -90,7 +91,7 @@ def _module_from(source, name):
     pattern at tests/test_bench_null_path_states_its_cause.py.
     """
     mod = types.ModuleType(name)
-    mod.__dict__["__file__"] = REPO_ROOT + r"\pqct\recovery.py"
+    mod.__dict__["__file__"] = os.path.join(REPO_ROOT, "pqct", "recovery.py")
     previous = sys.modules.get(name)
     sys.modules[name] = mod
     try:

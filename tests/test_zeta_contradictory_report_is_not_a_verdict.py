@@ -52,7 +52,7 @@ import types
 
 import pytest
 
-REPO_ROOT = "C:/REPOS/chitin-pqct"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from pqct.zeta_grinding import GrindingReport  # noqa: E402

@@ -24,12 +24,13 @@ return an unconverged value. Credit semantics are unchanged below the old
 boundary, which a counter-arm proves: a guard that only asserted "these two
 trees differ" would be satisfied by a fix that broke small df.
 """
+import os
 import subprocess
 import sys
 import types
 
 PINNED = '198ac9b7d00567516fb28d1d5cab83e0e364aa52'  # pre-fix goodness_of_fit.py
-REPO = 'C:/REPOS/chitin-pqct'
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _load(label):
