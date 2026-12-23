@@ -209,7 +209,7 @@ MUTANTS = (
     ),
     (
         "conservation_mod_q",
-        "    return True\n",
+        "    return conservation_probe(bit_width, q)['exact']\n",
         "    return False\n",
         "the exact-over-Z flag reads False, i.e. the counterfeiting case is unowned",
     ),

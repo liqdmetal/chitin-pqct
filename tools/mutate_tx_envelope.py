@@ -174,7 +174,7 @@ MUTANTS = (
     ),
     (
         "chain_mismatch_allowed",
-        "        if self.chain_id and envelope.chain_id != self.chain_id:",
+        "        if self.chain_scoped and envelope.chain_id != self.chain_id:",
         "        if False:",
         "the node accepts an envelope built for a different chain, which is the "
         "first guard in the replay check and the only one that reads chain_id at "

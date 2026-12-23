@@ -468,3 +468,9 @@ Cannot be claimed:
     shipped module refuses all eight. 52 modules still have no campaign.
     `tests/test_mutation_survivors_recovery.py` has since killed all eight; the
     score is from before that file existed.
+17. Whether earlier kills were behavioural had not been checked.
+    Done 2026-12-23, after this review: `tools/audit_behavioural_kills.py` over
+    300 mutants finds 249 killed by a test that runs the code. One recorded kill
+    was not (`wire_codec`'s matrix row cap) and is corrected. The ten
+    `transaction_proof` survivors are closed; 39 survivors remain across seven
+    other campaigns.
