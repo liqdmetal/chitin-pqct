@@ -492,3 +492,9 @@ Cannot be claimed:
     survived because the one boundary test was refused at the shape gate before
     the audit ran. `tests/test_mutation_survivors_protocol1_family.py` kills all
     24. 50 modules still have no campaign.
+21. `zeta_grinding`, the grinding simulation, had no campaign. Done
+    2026-12-23, after this review: `tools/mutate_zeta_grinding.py` measures 28
+    mutants with the control green (18 killed / 10 survived, score 0.643). The
+    survivors were the simulation's own bookkeeping, which an honest sampler
+    never exercises. `tests/test_mutation_survivors_zeta_grinding.py` kills
+    all 10. 49 modules still have no campaign.
