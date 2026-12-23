@@ -423,3 +423,8 @@ Cannot be claimed:
    run with the erf workaround (83-113 bits inf-norm). The old section is now
    marked superseded history, and the missing estimator version/commit pin is
    stated rather than left implied.
+9. Section 5 still lists the vendor PDF and reference checkout as PRESENT.
+   Done 2026-12-23, after this review: both were removed from master in 7894e1a
+   for licensing reasons; their pins remain in docs/REVIEW_PACKAGE.md and the
+   upstream audit in docs/REFERENCE_AUDIT.md. The PRESENT rows are the state at
+   the reviewed commit 9c6e824, kept as the snapshot they are.

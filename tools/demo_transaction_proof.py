@@ -1,12 +1,17 @@
 """CLI demo: composed transaction proof (Protocol 1 + Protocol 5).
 
 Synthetic research demo only. Runs three scenarios and prints verdicts:
-  1. honest conserved transaction   -> accepted
-  2. non-conserved transaction      -> rejected (fail-fast + no P5 proof)
-  3. mod-q cheat (small q)          -> rejected (prover exhausts attempts)
+  1. honest conserved transaction   -> accepted (q=12289, k=14)
+  2. non-conserved transaction      -> rejected (prover-side fail-fast)
+  3. mod-q cheat at the SAME modulus (q=12289, k=14; 8192+8192-4095 = q)
+                                    -> rejected by the prover-side fail-fast
 
-Scenario 3 is not discrimination: at q=17 an honest transaction is refused
-too, because masked responses wrap mod q (docs/PROTOCOL5.md).
+Scenario 3's rejection is the prover-side integer check, not the witness-free
+verifier gate. Tests exercise the witness-free gate on a forged cheat
+transcript at the same modulus: tests/test_protocol5.py and
+tests/test_transaction_proof_adversarial.py. The old q=17 fixture is NOT
+discrimination: at q=17 honest transactions are refused too because masked
+responses wrap mod q (docs/PROTOCOL5.md).
 
 No testnet, no real balances, no keys. Toy parameters.
 """
@@ -48,18 +53,18 @@ def _fixture(q: int, k: int, m: int, seed: bytes):
 
 
 def scenario_honest() -> dict:
-    key, dist, p1, p5 = _fixture(12289, 5, 1, b"demo-honest")
-    amounts = (SignedAmount(10, 1), SignedAmount(6, 1), SignedAmount(16, -1))
+    key, dist, p1, p5 = _fixture(12289, 14, 1, b"demo-honest")
+    amounts = (SignedAmount(5, 1), SignedAmount(7, 1), SignedAmount(12, -1))
     try:
         proof = prove_transaction(
             seed=b"demo-honest", statement=b"demo-tx", key=key,
-            amounts=amounts, bit_width=5, distribution=dist,
+            amounts=amounts, bit_width=14, distribution=dist,
             p1_params=p1, p5=p5, phi2=Decimal("4"), phi3=Decimal("4"),
         )
     except (TransactionProofError, Protocol5Error) as error:
         return {"scenario": "honest", "verdict": "UNEXPECTED FAILURE", "error": str(error)}
     return {
-        "scenario": "honest conserved (+10 +6 -16 = 0 over Z)",
+        "scenario": "honest conserved (+5 +7 -12 = 0 over Z; q=12289, k=14)",
         "accepted": proof.accepted,
         "shared_commitments_ok": proof.shared_commitments_ok,
         "binary_ok": proof.binary_ok,
@@ -89,20 +94,24 @@ def scenario_non_conserved() -> dict:
 
 
 def scenario_modq_cheat() -> dict:
-    # q=17, k=5: +16 +16 -15 = 17 == 0 (mod 17) but 17 != 0 over Z.
-    key, dist, p1, p5 = _fixture(17, 5, 1, b"demo-cheat")
-    amounts = (SignedAmount(16, 1), SignedAmount(16, 1), SignedAmount(15, -1))
+    # Same modulus and bit width as the accepted honest scenario:
+    # +8192 +8192 -4095 = 12289 = q, i.e. 0 mod q but q over Z.
+    key, dist, p1, p5 = _fixture(12289, 14, 1, b"demo-cheat")
+    amounts = (SignedAmount(8192, 1), SignedAmount(8192, 1), SignedAmount(4095, -1))
     try:
         prove_transaction(
             seed=b"demo-cheat", statement=b"demo-tx", key=key,
-            amounts=amounts, bit_width=5, distribution=dist,
+            amounts=amounts, bit_width=14, distribution=dist,
             p1_params=p1, p5=p5, phi2=Decimal("4"), phi3=Decimal("4"),
             p5_max_attempts=8,
         )
         return {"scenario": "mod-q cheat", "verdict": "UNEXPECTED ACCEPT"}
     except TransactionProofError as error:
         return {
-            "scenario": "mod-q cheat (+16 +16 -15 = 17 = q; 0 mod q, 17 over Z)",
+            "scenario": (
+                "mod-q cheat at the same modulus "
+                "(+8192 +8192 -4095 = 12289 = q; 0 mod q, q over Z)"
+            ),
             "verdict": "REJECTED",
             "reason": str(error),
         }
