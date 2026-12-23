@@ -432,9 +432,13 @@ Cannot be claimed:
     (`challenge`, `encoding`, `gaussian`, `matrix_generation`).
     Partly done 2026-12-23, after this review: `tools/mutate_matrix_generation.py`
     measures 14 mutants against the discovered 31-file slice with the control
-    green (8 killed / 6 survived, score 0.571); the two remaining modules are
-    still named as un-campaigned.
+    green (8 killed / 6 survived, score 0.571); the remaining modules stayed
+    named as un-campaigned until their campaigns below.
 11. The mutation campaign item also named `gaussian` as un-campaigned.
     Done 2026-12-23, after this review: `tools/mutate_gaussian.py` measures 16
     mutants against the discovered slice with the control green (9 killed /
-    7 survived, score 0.563); `challenge` and `encoding` remain named.
+    7 survived, score 0.563); `challenge` and `encoding` remained named.
+12. The mutation campaign item named `challenge` as un-campaigned.
+    Done 2026-12-23, after this review: `tools/mutate_challenge.py` measures 12
+    mutants against the discovered slice with the control green (6 killed /
+    6 survived, score 0.500); `encoding` is the only remaining named module.

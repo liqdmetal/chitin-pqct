@@ -73,6 +73,7 @@ ALL_TOOLS = (
     "mutate_parameters", "mutate_ring_commitment", "mutate_protocol1_sampling",
     "mutate_matrix_generation",
     "mutate_gaussian",
+    "mutate_challenge",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

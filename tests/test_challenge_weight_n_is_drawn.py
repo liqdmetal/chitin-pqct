@@ -33,9 +33,9 @@ every time, with the coefficient stream varying by seed. Those twelve values are
 pinned below as PRE_FIX_OUTPUTS and the post-fix tree reproduces them byte for
 byte -- so this fix cannot have changed what the sampler emits.
 
-WHAT THIS IS NOT: not a claim that `challenge.py` is covered. It has no
-adversarial mutation campaign at all, and the roadmap's denial list still names
-it among the modules that have none (`challenge`, `encoding`).
+WHAT THIS IS NOT: not a claim that `challenge.py` is covered. It now has
+`tools/mutate_challenge.py` (measured 6 killed / 6 survived), and the roadmap's
+denial list names only `encoding` as un-campaigned.
 Killing this one hang does not protect the sampler's
 magnitude or degree contract; that is a separate, still-open question.
 """
