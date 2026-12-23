@@ -9,12 +9,12 @@ fills in with a zero.
 
 WHAT THE TWO FIGURES ACTUALLY ARE, and why the words matter
 -----------------------------------------------------------
-RAM is this PROCESS's peak working-set size read through
-``GetProcessMemoryInfo``. It is published as an absolute high-water mark AND
-as a delta across one candidate's repeats, because a peak never decreases:
-a delta of 0 means "no NEW memory", never "no memory". A bare 0 would be the
-same defect one figure over, so ``ram_peak_already_reached`` says which world
-a 0 lives in.
+RAM is this PROCESS's peak memory figure, read through
+``GetProcessMemoryInfo`` on Windows and ``getrusage(RUSAGE_SELF).ru_maxrss`` on
+POSIX. It is published as an absolute high-water mark AND as a delta across
+one candidate's repeats, because a peak never decreases: a delta of 0 means
+"no NEW memory", never "no memory". A bare 0 would be the same defect one
+figure over, so ``ram_peak_already_reached`` says which world a 0 lives in.
 
 "Bandwidth" is the SIZE OF THE MESSAGE an exchange moves -- statement, public
 keys, commitments, proof -- not a rate. Nothing in this tree measures memory
@@ -31,7 +31,7 @@ Two collapses, both measured on this machine:
     wire  a four-key call counted key_e and key_f separately, so the published
           public-key figure was 2x what the verifier receives (measured: 32,836
           bytes reported for a key sent once).
-    ram   on a platform without GetProcessMemoryInfo the counter is absent --
+    ram   on a platform without a peak-memory counter the figure is absent --
           and a bare int would have made that a confident 0 bytes, the exact
           "unmeasured reads as zero" shape. ``--repeats 0`` must likewise
           publish wire bytes as null, not 0: nothing was sent.

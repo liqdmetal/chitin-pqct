@@ -66,10 +66,11 @@ def _fixture(candidate, vector_count: int, bit_width: int):
 def _peak_working_set_bytes():
     """This process's PEAK working-set size in bytes, or ``(None, why not)``.
 
-    Windows: ``GetProcessMemoryInfo``. Everywhere else that call does not
-    exist, and the figure is ABSENT rather than zero -- a proof does not cost
-    0 bytes of RAM because the platform has no counter for it. That
-    distinction is the whole reason this returns a reason alongside the
+    Windows: ``GetProcessMemoryInfo``. POSIX: ``getrusage(RUSAGE_SELF)``'s
+    ``ru_maxrss`` (KiB on Linux, bytes on macOS), the peak resident set. Where
+    neither counter exists the figure is ABSENT rather than zero -- a proof
+    does not cost 0 bytes of RAM because the platform has no counter for it.
+    That distinction is the whole reason this returns a reason alongside the
     number instead of a bare int.
 
     WHAT THIS MEASURES, precisely: the high-water mark of the whole PROCESS,
@@ -78,53 +79,67 @@ def _peak_working_set_bytes():
     a different statement from "used no memory", and the caller publishes
     ``ram_peak_already_reached`` precisely so the two cannot be confused.
     """
-    if sys.platform != 'win32':
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            import ctypes.wintypes as wintypes
+
+            class _ProcessMemoryCounters(ctypes.Structure):
+                _fields_ = [
+                    ('cb', wintypes.DWORD),
+                    ('PageFaultCount', wintypes.DWORD),
+                    ('PeakWorkingSetSize', ctypes.c_size_t),
+                    ('WorkingSetSize', ctypes.c_size_t),
+                    ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
+                    ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                    ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+                    ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                    ('PagefileUsage', ctypes.c_size_t),
+                    ('PeakPagefileUsage', ctypes.c_size_t),
+                ]
+
+            # argtypes/restype are not decoration: letting ctypes guess
+            # truncated the HANDLE and the call returned FALSE with a zeroed
+            # struct, which reads as "peak working set is 0 bytes" if the
+            # return code is ignored.
+            kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi = ctypes.WinDLL('psapi', use_last_error=True)
+            psapi.GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(_ProcessMemoryCounters),
+                wintypes.DWORD,
+            ]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+
+            counters = _ProcessMemoryCounters()
+            counters.cb = ctypes.sizeof(counters)
+            ok = psapi.GetProcessMemoryInfo(
+                kernel32.GetCurrentProcess(), ctypes.byref(counters),
+                counters.cb,
+            )
+            if not ok:
+                return None, (
+                    'GetProcessMemoryInfo failed (win32 error %d)'
+                    % ctypes.get_last_error()
+                )
+            return int(counters.PeakWorkingSetSize), None
+        except Exception as exc:  # noqa: BLE001 - reported by every caller
+            return None, 'peak working set could not be read: %s' % (exc,)
+
+    try:
+        import resource
+    except ImportError as exc:
         return None, (
-            'peak working set is read through GetProcessMemoryInfo, which this '
-            'platform (%s) does not provide' % sys.platform
+            'no peak-memory counter on this platform (%s): %s'
+            % (sys.platform, exc)
         )
     try:
-        import ctypes
-        import ctypes.wintypes as wintypes
-
-        class _ProcessMemoryCounters(ctypes.Structure):
-            _fields_ = [
-                ('cb', wintypes.DWORD),
-                ('PageFaultCount', wintypes.DWORD),
-                ('PeakWorkingSetSize', ctypes.c_size_t),
-                ('WorkingSetSize', ctypes.c_size_t),
-                ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
-                ('QuotaPagedPoolUsage', ctypes.c_size_t),
-                ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
-                ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
-                ('PagefileUsage', ctypes.c_size_t),
-                ('PeakPagefileUsage', ctypes.c_size_t),
-            ]
-
-        # argtypes/restype are not decoration: letting ctypes guess truncated
-        # the HANDLE and the call returned FALSE with a zeroed struct, which
-        # reads as "peak working set is 0 bytes" if the return code is ignored.
-        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-        psapi = ctypes.WinDLL('psapi', use_last_error=True)
-        psapi.GetProcessMemoryInfo.argtypes = [
-            wintypes.HANDLE, ctypes.POINTER(_ProcessMemoryCounters), wintypes.DWORD,
-        ]
-        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
-
-        counters = _ProcessMemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        ok = psapi.GetProcessMemoryInfo(
-            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb,
-        )
-        if not ok:
-            return None, (
-                'GetProcessMemoryInfo failed (win32 error %d)'
-                % ctypes.get_last_error()
-            )
-        return int(counters.PeakWorkingSetSize), None
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        # getrusage reports ru_maxrss in KiB on Linux and in bytes on macOS.
+        scale = 1 if sys.platform == 'darwin' else 1024
+        return int(usage.ru_maxrss) * scale, None
     except Exception as exc:  # noqa: BLE001 - reported by every caller
-        return None, 'peak working set could not be read: %s' % (exc,)
+        return None, 'peak resident set could not be read: %s' % (exc,)
 
 
 def _wire_bytes(statement, keys, commitments, proof):
