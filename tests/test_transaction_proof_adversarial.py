@@ -11,13 +11,19 @@ from dataclasses import replace
 from decimal import Decimal
 
 from pqct.balance_composition import SignedAmount
+from pqct.balance_composition import build_balance_columns, decompose_unsigned
 from pqct.binary_protocol1_ring import RingProtocol1Parameters
 from pqct.hmc import bounded_ring_element
 from pqct.matrix_generation import generate_hmc_key
+from pqct.protocol1_sampled import prove_protocol1_ring_sampled
 from pqct.protocol1_sampling import Protocol1DistributionParameters
-from pqct.protocol5 import Protocol5Parameters, protocol5_params_for_lambdas
-from pqct.ring_commitment import ToyParameters
-from pqct.transaction_proof import prove_transaction, verify_transaction
+from pqct.protocol1_sampling import XofByteSource, sample_box_ring_vector
+from pqct.protocol5 import Protocol5Parameters, Protocol5Proof
+from pqct.protocol5 import derive_protocol5_challenge
+from pqct.protocol5 import protocol5_params_for_lambdas
+from pqct.ring_commitment import RingElement, ToyParameters
+from pqct.transaction_proof import PublicTransactionProof, prove_transaction
+from pqct.transaction_proof import verify_public_transaction, verify_transaction
 
 
 class TransactionAdversarialTests(unittest.TestCase):
@@ -133,6 +139,130 @@ class TransactionAdversarialTests(unittest.TestCase):
         v = self._verify(bit_commitments=(), binary_proofs=(), signs=())
         self.assertFalse(v.dimensions_ok)
         self.assertFalse(v.accepted)
+
+
+class TransactionSameModulusDiscriminationTests(unittest.TestCase):
+    """Witness-free verifier catches a mod-q cheat at the accepting modulus."""
+
+    def setUp(self):
+        self.params = ToyParameters(n=8, q=12289, k=1)
+        self.k, self.m = 14, 1
+        self.statement = b"tx-same-mod-statement"
+        self.key = generate_hmc_key(
+            b"tx-same-mod|key", self.params, self.m, self.k,
+        )
+        self.distribution = Protocol1DistributionParameters(
+            B=1, gaussian_tail=8, phi1=Decimal("1"), phi2=Decimal("2"),
+        )
+        self.p1_params = RingProtocol1Parameters.from_paper_bounds(
+            challenge_weight=4, challenge_coefficient_bound=2,
+            B=1, p=2, k=self.k, m=self.m, d=8,
+            phi1=Decimal("2"), phi2=Decimal("8"),
+        )
+
+    def _p5_for(self, amounts):
+        return protocol5_params_for_lambdas(
+            tuple(amount.sign for amount in amounts),
+            p=2, w=4, k=self.k, B=1, m=self.m, d=8,
+            phi2=Decimal("4"), phi3=Decimal("4"),
+        )
+
+    def test_honest_transaction_accepted_at_q12289_k14(self):
+        amounts = (SignedAmount(5, 1), SignedAmount(7, 1), SignedAmount(12, -1))
+        proof = prove_transaction(
+            seed=b"tx-same-mod", statement=self.statement, key=self.key,
+            amounts=amounts, bit_width=self.k, distribution=self.distribution,
+            p1_params=self.p1_params, p5=self._p5_for(amounts),
+            phi2=Decimal("4"), phi3=Decimal("4"),
+        )
+        self.assertTrue(proof.accepted)
+        verification = verify_transaction(
+            statement=self.statement, key=self.key,
+            bit_commitments=proof.bit_commitments,
+            binary_proofs=proof.binary_proofs,
+            conservation=proof.conservation,
+            signs=tuple(amount.sign for amount in amounts),
+            bit_width=self.k, p1_params=self.p1_params,
+            p5=self._p5_for(amounts),
+        )
+        self.assertTrue(verification.accepted)
+        self.assertTrue(all(verification.conservation_gates))
+
+    def test_mod_q_cheat_rejected_by_f0_gate_with_binary_half_valid(self):
+        """The cheat's Protocol 1 proofs verify; only the f0 gate refuses."""
+        amounts = (
+            SignedAmount(8192, 1), SignedAmount(8192, 1), SignedAmount(4095, -1),
+        )
+        signs = tuple(amount.sign for amount in amounts)
+        p5 = self._p5_for(amounts)
+        columns = build_balance_columns(amounts, self.k)
+        self.assertEqual(columns.weighted_sum, self.params.q)
+        seed = b"tx-same-mod-cheat"
+        openings = []
+        bits_rows = []
+        commitments = []
+        for index, amount in enumerate(amounts):
+            opening = sample_box_ring_vector(
+                XofByteSource(seed + b"|rb|" + index.to_bytes(4, "big")),
+                self.params, self.m, p5.B,
+            )
+            bits = tuple(
+                RingElement.from_coeffs(
+                    (bit,) + (0,) * (self.params.n - 1), self.params,
+                )
+                for bit in decompose_unsigned(amount.value, self.k)
+            )
+            openings.append(opening)
+            bits_rows.append(bits)
+            commitments.append(self.key.commit(bits, opening))
+        binary_proofs = []
+        for index in range(len(amounts)):
+            result = prove_protocol1_ring_sampled(
+                seed + b"|p1|" + index.to_bytes(4, "big"),
+                self.statement + b"|amount|" + index.to_bytes(4, "big"),
+                self.key, self.key, self.key, self.key,
+                (commitments[index],), (bits_rows[index],), (openings[index],),
+                p5.p, p5.w, self.distribution, self.p1_params,
+            )
+            binary_proofs.append(result.proof)
+        r_c = tuple(RingElement.zero(self.params) for _ in range(self.m))
+        for lam, opening in zip(signs, openings):
+            r_c = tuple(
+                total.add(value.scalar_mul(lam))
+                for total, value in zip(r_c, opening)
+            )
+        zero_m = tuple(RingElement.zero(self.params) for _ in range(self.m))
+        zero_message = tuple(RingElement.zero(self.params) for _ in range(self.k))
+        commitment_d = self.key.commit(zero_message, zero_m)
+        conservation_statement = self.statement + b"|conservation"
+        x = derive_protocol5_challenge(
+            conservation_statement, self.params, p5,
+            tuple(commitments), commitment_d,
+        )
+        c_elements = tuple(
+            RingElement.from_coeffs(
+                (value,) + (0,) * (self.params.n - 1), self.params,
+            )
+            for value in columns.columns
+        )
+        f_tail = tuple(x.mul(c_element) for c_element in c_elements[1:])
+        z = tuple(x.mul(rc) for rc in r_c)
+        public = PublicTransactionProof(
+            self.k, tuple(commitments), tuple(binary_proofs),
+            Protocol5Proof(commitment_d, f_tail, z), signs,
+        )
+        verification = verify_public_transaction(
+            statement=self.statement, key=self.key, proof=public,
+            p1_params=self.p1_params, p5=p5,
+        )
+        self.assertTrue(verification.dimensions_ok)
+        self.assertTrue(verification.signs_consistent)
+        self.assertTrue(verification.binary_ok)
+        self.assertFalse(verification.conservation_ok)
+        self.assertEqual(
+            verification.conservation_gates, (False, True, True, False),
+        )
+        self.assertFalse(verification.accepted)
 
 
 if __name__ == "__main__":

@@ -44,9 +44,13 @@ transcript".
    reconstructs f_0 over unreduced integers from the PUBLIC transcript
    and rejects unless f_0 lies in R_q's centered range. This catches a
    mod-q cheat (sum 2^j c_j == q, i.e. 0 mod q but nonzero over Z)
-   WITHOUT the witness. This is the real soundness backstop, tested in
+   without the witness. This is the real soundness backstop, tested in
    test_protocol5.py::Protocol5SameModulusDiscriminationTests (honest
-   accept and cheat refusal both at q=12289, k=14).
+   accept and cheat refusal both at q=12289, k=14) and at the composed
+   transaction level in
+   test_transaction_proof_adversarial.py::TransactionSameModulusDiscriminationTests,
+   where the cheat's Protocol 1 proofs verify and only the f_0 range gate
+   refuses.
 
 The CLI demo shows both cheats rejected; at transaction level the
 fail-fast (layer 1) fires first. Layer 2 is what protects a verifier
@@ -77,10 +81,15 @@ which re-checks:
 are exposed (`binary_failures`, `conservation_gates`) so a rejection
 says which check failed rather than just returning false.
 
-## Adversarial coverage (10 tests)
+## Adversarial coverage (12 tests)
 
 `tests/test_transaction_proof_adversarial.py` — each case is an attack
 that must be caught by recomputation, not by trusted flags:
+
+- same-modulus discrimination (q=12289, k=14): an honest transaction is
+  accepted while a mod-q cheat (+8192 +8192 -4095 = q) has valid
+  Protocol 1 proofs and loses only the P5 f_0 range gate
+  (`conservation_gates == (False, True, True, False)`)
 
 - swapped Protocol 1 proofs (proof[1] := proof[0]) -> rejected, failure
   index reported
@@ -92,7 +101,7 @@ that must be caught by recomputation, not by trusted flags:
   empty inputs -> dimensions_ok false
 - honest tx -> accepted, all four conservation gates true
 
-## Verified (5 prover tests + 10 adversarial + CLI demo)
+## Verified (5 prover tests + 12 adversarial + CLI demo)
 
 - Honest conserved tx (+10 +6 -16): accepted; shared_commitments_ok,
   binary_ok (3 Protocol 1 proofs), conservation_ok all True; P5 accepted

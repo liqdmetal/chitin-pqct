@@ -103,7 +103,7 @@
 - `pqct.transaction_proof.verify_transaction` is a WITNESS-FREE verifier
   for the composed proof: it recomputes every acceptance flag from public
   data (commitments, both proof sets, statement, key, signs) instead of
-  trusting the prover's self-computed `*_ok` fields. 10 adversarial tests
+  trusting the prover's self-computed `*_ok` fields. 12 adversarial tests
   (swapped proofs, swapped/perturbed commitments, forged flags, flipped
   signs, dimension attacks) all rejected; honest tx accepted.
 - `Protocol1DistributionParameters(auto_tail=True)` now derives each
