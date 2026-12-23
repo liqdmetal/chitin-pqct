@@ -452,3 +452,5 @@ Cannot be claimed:
     mutants against the discovered slice with the control green (15 killed /
     1 survived, score 0.938). The item now names `binary_protocol1_ring` and
     `recovery` among the 54 modules that still have no campaign.
+    `tests/test_mutation_survivors_encoding.py` has since killed the survivor;
+    the score is from before that file existed.
