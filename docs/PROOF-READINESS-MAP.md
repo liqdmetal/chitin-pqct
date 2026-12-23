@@ -442,3 +442,8 @@ Cannot be claimed:
     Done 2026-12-23, after this review: `tools/mutate_challenge.py` measures 12
     mutants against the discovered slice with the control green (6 killed /
     6 survived, score 0.500); `encoding` is the only remaining named module.
+13. The three campaigns above left 19 surviving mutants.
+    Done 2026-12-23, after this review: `tests/test_mutation_survivors_challenge.py`,
+    `tests/test_mutation_survivors_gaussian.py` and
+    `tests/test_mutation_survivors_matrix_generation.py` kill all 19. The scores
+    in items 10 to 12 are from before those files existed.
