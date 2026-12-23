@@ -33,13 +33,14 @@ no DERO integration, no consensus changes.
 
 ## Reproduce
 
-Direct test dependencies are pinned in `requirements-test.txt`; transitive ones
-are not. From a fresh clone with full git history (the anchor census walks the
-reachable commits), run:
+Test dependencies are pinned with hashes, direct and transitive, in
+`requirements-test.lock` (generated from `requirements-test.txt`; the command is
+in the file header). From a fresh clone with full git history (the anchor census
+walks the reachable commits), run:
 
 ```text
-uv run --python 3.12 --no-project --with-requirements requirements-test.txt python -m pytest tests/ -q
-uv run --python 3.12 --no-project --with-requirements requirements-test.txt python tools/stack_check.py
+uv run --python 3.12 --no-project --with-requirements requirements-test.lock python -m pytest tests/ -q
+uv run --python 3.12 --no-project --with-requirements requirements-test.lock python tools/stack_check.py
 ```
 
 **Fresh-clone check (2026-12-22).** The pre-fix control sources are carried as

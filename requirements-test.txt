@@ -1,6 +1,9 @@
 # Direct test dependencies, pinned. Not package dependencies: pyproject.toml
-# declares none by design. Resolved 2026-12-22 by uv 0.12.13; transitive
-# packages are not pinned here.
+# declares none by design. Resolved 2026-12-22 by uv 0.12.13. The full
+# transitive closure, with hashes, is requirements-test.lock; regenerate it
+# after editing this file with:
+#   uv pip compile --universal --generate-hashes --python-version 3.11 \
+#       requirements-test.txt -o requirements-test.lock
 pytest==9.2.0
 pqcrypto==1.0.0
 cryptography==51.0.1

@@ -39,6 +39,7 @@ jobs:
       - name: Run tests
         # The project declares zero dependencies by design (research
         # reference model), so the test requirements — pytest, pqcrypto
-        # (authorization, recovery) and cryptography (recovery) — are pinned
-        # in requirements-test.txt and layered in ephemerally at run time.
-        run: uv run --python ${{ matrix.python-version }} --with-requirements requirements-test.txt pytest
+        # (authorization, recovery) and cryptography (recovery) — are fully
+        # pinned with hashes in requirements-test.lock and layered in
+        # ephemerally at run time.
+        run: uv run --python ${{ matrix.python-version }} --with-requirements requirements-test.lock pytest

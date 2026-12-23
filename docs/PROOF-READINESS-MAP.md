@@ -401,7 +401,7 @@ Cannot be claimed:
 6. Record PDF and source hashes, a test log at the review commit, and pinned
    test dependencies.
    Partly done 2026-12-22, after this review: source hashes are in
-   docs/REVIEW_PACKAGE.md and direct test dependencies in requirements-test.txt.
-   The suite now passes from a fresh clone; a log for the commit carrying these
-   fixes is docs/test-log-2026-12-22.txt. Still open: transitive packages are
-   not pinned, and no test log exists for the original review commit.
+   docs/REVIEW_PACKAGE.md and the full test dependency closure is pinned with
+   hashes in requirements-test.lock. The suite passes from a fresh clone; a log
+   for the commit carrying these fixes is docs/test-log-2026-12-22.txt. Still
+   open: no test log exists for the original review commit.
