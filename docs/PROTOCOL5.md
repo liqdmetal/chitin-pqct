@@ -37,19 +37,28 @@ as a commitment-level, rejection-gated, verifier-private protocol run.
 ## Verified discrimination (13 tests, `tests/test_protocol5.py`)
 
 The soundness crux: a transaction that balances mod q but NOT over the
-integers must be rejected. Test fixture (q=17, k=5):
+integers must be rejected. The two halves are tested at DIFFERENT moduli:
 
 ```text
-honest  +10 +6 -16 = 0 over Z:      conserved=True, prover accepted
-                                     attempt 1, all 4 verifier gates pass
-cheat   +16 +16 -15 = 17 = q (mod q == 0, over Z == 17):
+honest  +10 +6 -16 = 0 over Z  (q=12289, k=5):
+                                     conserved=True, prover accepts,
+                                     all 4 verifier gates pass
+cheat   +16 +16 -15 = 17 = q   (q=17, k=5; mod q == 0, over Z == 17):
                                      conserved=False, weighted_sum=17=q,
                                      prover REFUSES accepted proof
 ```
 
-For the cheat, f_0 = -17*x reconstructs with coefficients +/-34, far
-outside q=17's centered range (-8,8], so the f_0-in-R_q gate kills it on
-every attempt (deterministic, not flaky -- verified the algebra).
+Correction (2026-12-22). This section used to place the honest case at q=17
+and say the f_0 gate kills the cheat "deterministically". Neither holds end to
+end. At q=17 the prover also exhausts its attempts on the HONEST transaction:
+every transcript reaching the verifier fails the f_0 range gate, honest or
+cheat alike, because the masked responses wrap mod 17 before f_0 is
+reconstructed. So the q=17 refusal is not, by itself, evidence that the gate
+tells a cheat from an honest transaction. The f_0 = -17*x algebra holds only
+when responses do not wrap; that case is tested for the integer helper in
+`pqct/linear_equation_transcript.py` (unit challenge, zero mask), where the
+honest columns pass and the overflow cheat is caught. No end-to-end fixture
+yet exhibits both an honest accept and a cheat refusal at the same modulus.
 
 Also tested: ring cycle-mask weighted-sum == 0, reproducibility from
 seed, Fiat-Shamir challenge derivation when verifier gets no explicit x,
@@ -58,9 +67,10 @@ tampered response tail rejected, sign_max/T3 helpers.
 ## What it does NOT do
 
 - Protocol 1 binary proofs (Pbin, steps 1/9) are NOT run here; this
-  proves conservation given committed bits. Composing the per-amount
-  binary proofs (balance_transcript) with this into one Protocol 5 run
-  is the follow-on.
+  proves conservation given committed bits. `pqct/transaction_proof.py`
+  now composes separate per-amount Protocol 1 proofs with this proof over
+  shared commitments; it is not a single merged Protocol 5 run, and no
+  soundness proof of the composition exists (`docs/TRANSACTION_PROOF.md`).
 - No soundness/SHVZK claim: Theorem 2's reduction is unimplemented and
   needs external cryptanalysis. Rejection stages use finite-support
   reference Gaussians, not the paper's exact D_3.

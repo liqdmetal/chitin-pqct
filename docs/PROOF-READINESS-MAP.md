@@ -383,6 +383,10 @@ Cannot be claimed:
    one each soundness sketch addresses.
 4. Add a Protocol 5 and composition entry to the obligations ledger with
    status open.
+   Done 2026-12-22, after this review: entry protocol5-composition-soundness
+   added, status OPEN; the gap itself is not closed. Sections 2e and 3
+   describe the ledger before it. The q=17 evidence this map repeats in
+   section 3 does not discriminate end to end (docs/PROTOCOL5.md).
 5. Fix the stale lines in security_budget.py:37 and the 6-sigma wording in
    shvzk_bound.py and fiat_shamir_framework.py (comment and string edits).
 6. Record PDF and source hashes, a test log at the review commit, and pinned

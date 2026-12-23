@@ -3,7 +3,10 @@
 Synthetic research demo only. Runs three scenarios and prints verdicts:
   1. honest conserved transaction   -> accepted
   2. non-conserved transaction      -> rejected (fail-fast + no P5 proof)
-  3. mod-q cheat (small q)          -> rejected (f_0 overflow gate)
+  3. mod-q cheat (small q)          -> rejected (prover exhausts attempts)
+
+Scenario 3 is not discrimination: at q=17 an honest transaction is refused
+too, because masked responses wrap mod q (docs/PROTOCOL5.md).
 
 No testnet, no real balances, no keys. Toy parameters.
 """

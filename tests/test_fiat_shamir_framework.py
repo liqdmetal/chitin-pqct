@@ -119,26 +119,61 @@ class ResidualBudgetTests(unittest.TestCase):
 class HonestyTests(unittest.TestCase):
     """A framework that overstates its own status is worse than none."""
 
-    def test_all_obligations_discharged_but_no_claim(self):
-        """Every obligation is now code-evidenced or computed. The framework
-        must STILL refuse to make a security claim: the residual is
-        negative under the tight 2-round QROM bound, and toy-parameter
-        machine checks do not transfer to the paper profile. Finishing the
-        checklist is not the same as being secure."""
-        framework = paper_framework()
-        self.assertFalse(framework.open_obligations)
-        status = framework.overall_status
-        self.assertIn("no Fiat-Shamir security claim", status)
-        self.assertIn("external cryptanalytic review", status)
-        self.assertIn("NEGATIVE", status)          # -3 bits at Q=2^64
-        self.assertIn("toy-parameter", status)
+    OPEN_NAMES = ("protocol5-composition-soundness",)
 
-    def test_every_obligation_discharged_by_name(self):
-        """8/8. Each one moved through a computed or machine-checked step;
+    def test_the_ledger_is_open_on_protocol5_and_the_composition(self):
+        """One obligation is undischarged: Protocol 5 and the composition.
+
+        MEASURED 2026-12-22: before this entry the ledger reported 8/8
+        discharged and docs/SECURITY_FRAMEWORKS.md spoke of a "zero-open
+        status", while docs/PROTOCOL5.md:64-65 said Theorem 2's reduction is
+        unimplemented, and docs/PROOF-READINESS-MAP.md section 3 recorded that
+        no extractor existed for Protocol 5. The ledger now
+        carries that gap as an OPEN entry, and overall_status says OPEN.
+        """
+        framework = paper_framework()
+        self.assertEqual(
+            [o.name for o in framework.open_obligations],
+            list(self.OPEN_NAMES),
+        )
+        status = framework.overall_status
+        self.assertIn("OPEN", status)
+        self.assertIn("no Fiat-Shamir security claim", status)
+
+    def test_the_open_entry_is_not_discharged_by_construction(self):
+        """The OPEN entry must not count as discharged and must say what it
+        is missing, naming the verifier and the composition entry point."""
+        obligation = next(
+            o for o in OBLIGATIONS
+            if o.name == "protocol5-composition-soundness"
+        )
+        self.assertEqual(obligation.status, Status.OPEN)
+        self.assertFalse(obligation.discharged)
+        self.assertIn("OPEN", obligation.evidence)
+        self.assertIn("verify_linear_equation", obligation.evidence)
+        self.assertIn("verify_public_transaction", obligation.evidence)
+        self.assertIn("Theorem 2", obligation.evidence)
+        self.assertIn("docs/TRANSACTION_PROOF.md", obligation.evidence)
+        # The q=17 end-to-end refusal must not be credited as discrimination.
+        self.assertIn("does NOT discriminate", obligation.evidence)
+
+    def test_the_shvzk_entry_states_its_protocol1_scope(self):
+        """The discharged SHVZK entry bounds Protocol 1 responses only; its
+        evidence must say so, so it is not read as covering Protocol 5."""
+        obligation = next(
+            o for o in OBLIGATIONS if o.name == "transcript-simulation-shvzk"
+        )
+        self.assertIn("Protocol 1 responses (g, z_g, z_b) only",
+                      obligation.evidence)
+        self.assertIn("Protocol 5", obligation.evidence)
+
+    def test_every_other_obligation_is_discharged_by_name(self):
+        """8 of 9. Each one moved through a computed or machine-checked step;
         the evidence field records which module."""
         framework = paper_framework()
-        self.assertEqual(len(framework.open_obligations), 0)
-        self.assertEqual(len(framework.discharged_obligations), len(OBLIGATIONS))
+        self.assertEqual(len(framework.open_obligations), 1)
+        self.assertEqual(len(framework.discharged_obligations), 8)
+        self.assertEqual(len(OBLIGATIONS), 9)
         names = {o.name for o in framework.discharged_obligations}
         for expected in (
             "special-soundness-3-transcripts",
@@ -151,6 +186,35 @@ class HonestyTests(unittest.TestCase):
             "statement-binding",
         ):
             self.assertIn(expected, names)
+
+    def test_the_closed_branch_still_refuses_a_security_claim(self):
+        """Pin the discharge-all wording, reachable only if the open entry is
+        closed. The framework must STILL refuse a security claim: the residual
+        is NEGATIVE under the tight 2-round QROM bound, and toy-parameter
+        machine checks do not transfer to the paper profile. Finishing the
+        checklist is not the same as being secure."""
+        from unittest import mock
+        from pqct import fiat_shamir_framework as module
+
+        closed = tuple(
+            module.Obligation(
+                name=o.name,
+                requirement=o.requirement,
+                status=(
+                    Status.COMPUTED if o.status is Status.OPEN else o.status
+                ),
+                evidence=o.evidence,
+            )
+            for o in module.OBLIGATIONS
+        )
+        with mock.patch.object(module, "OBLIGATIONS", closed):
+            framework = paper_framework()
+            self.assertFalse(framework.open_obligations)
+            status = framework.overall_status
+        self.assertIn("no Fiat-Shamir security claim", status)
+        self.assertIn("external cryptanalytic review", status)
+        self.assertIn("NEGATIVE", status)          # -3 bits at Q=2^64
+        self.assertIn("toy-parameter", status)
 
     def test_quantum_rewinding_is_routed_around_not_fixed(self):
         """Discharged via DFM'20 Cor.13 with all six hypotheses checked in
@@ -174,8 +238,9 @@ class HonestyTests(unittest.TestCase):
     def test_summary_carries_the_warning(self):
         summary = paper_framework().summary()
         self.assertIn("FRAMEWORK, not a proof", summary["warning"])
-        # 0/8 open now, so the status wording changed; what must survive is
-        # that it still refuses to be read as a security level.
+        # 1/9 open now (Protocol 5 and the composition), so the status reads
+        # OPEN; what must survive is that it still refuses to be read as a
+        # security level.
         self.assertIn("no Fiat-Shamir security claim", summary["overall_status"])
 
     def test_discharged_and_open_partition_the_obligations(self):

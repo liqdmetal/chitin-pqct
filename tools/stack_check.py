@@ -196,10 +196,11 @@ def step_security_frameworks(step: Step) -> None:
     fs_open = len(framework.open_obligations)
     # HONESTY GATE, revised. The old check required fs_open > 0 -- i.e. it
     # asserted the framework could never finish. That was wrong: obligations
-    # CAN all be discharged (they now are, 0/8 open), and the honest gate is
-    # that the framework's status still reflects the residual truthfully. A
-    # negative residual must read as no claim; a positive one may not be
-    # called a security level without external review.
+    # CAN be discharged (eight of the nine are; 1/9 open is the Protocol 5 and
+    # composition entry), and the honest gate is that the framework's status
+    # still reflects the residual truthfully. A negative residual must read as
+    # no claim; a positive one may not be called a security level without
+    # external review.
     status = framework.overall_status
     if fs_open > 0:
         ok_fs = "OPEN" in status

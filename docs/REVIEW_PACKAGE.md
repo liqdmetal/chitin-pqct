@@ -7,8 +7,9 @@ no DERO integration, no consensus changes.
 
 - Repository: `https://github.com/liqdmetal/chitin-pqct` (private).
 - Current local worktree must be checked before relying on this document.
-- The executable Fiat–Shamir ledger tracks eight obligations. Several have
-  executable evidence or computed bookkeeping, but the full special-soundness
+- The executable Fiat–Shamir ledger tracks nine obligations: eight have
+  executable evidence or computed bookkeeping, and one (Protocol 5 soundness
+  and the transaction composition) is open. The full special-soundness
   reduction and theorem-hypothesis transfer remain externally unverified; this
   is **not a cryptographic proof** and does not justify a security claim.
 - The project verdict remains `NO CLAIM`.

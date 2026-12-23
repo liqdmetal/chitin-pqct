@@ -27,7 +27,7 @@ each was already recorded elsewhere and is quoted by its owning document.
 | limitation | owner |
 |---|---|
 | The security arguments are **frameworks, not proofs**. | `docs/SECURITY_FRAMEWORKS.md` ("These are frameworks, not proofs.") |
-| The zero-open ledger status is **not a security claim** — the eight obligations are executable evidence gates, not a theorem prover. | `docs/SECURITY_FRAMEWORKS.md` ("Why the zero-open status is not a security claim") |
+| The ledger's status is **not a security claim** — eight of its nine obligations are executable evidence gates, not a theorem prover, and the ninth (soundness of Protocol 5 and of the transaction composition) is OPEN. | `docs/SECURITY_FRAMEWORKS.md` ("Why the ledger status is not a security claim") |
 | The scheme is a **research variant and is not a deployment recommendation**. | `docs/SECURITY_FRAMEWORKS.md` ("not a deployment recommendation") |
 | The security games are a **specification target, not a proof**. | `docs/SECURITY_GAMES.md` ("It is a specification target, not a proof.") |
 

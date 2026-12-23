@@ -249,6 +249,8 @@ def _shvzk_evidence() -> str:
     shipped = paper_profile_bound(float(sigma)).total_log2
     old = paper_profile_bound(6.0).total_log2
     return (
+        "SCOPE: Protocol 1 responses (g, z_g, z_b) only; Protocol 5 and "
+        "the composed transaction have no simulator or distance bound. "
         "pqct/shvzk_bound.py: full-transcript distance is BOUNDED, not "
         "sampled. Delta(Honest|acc, Sim|acc) <= sum over 15872 response "
         "coords of (Lemma-6 2^-100 + truncation); commitments add 0 by "
@@ -394,6 +396,37 @@ OBLIGATIONS = (
             "Challenge derivation is domain-separated and FS enforcement is "
             "the verifier default (pqct/binary_protocol1_ring.py, "
             "pqct/protocol5.py) after a real challenge-injection forgery."
+        ),
+    ),
+    Obligation(
+        name="protocol5-composition-soundness",
+        requirement=(
+            "From accepting Protocol 5 transcripts, extract a relaxed "
+            "opening of C = sum(lambda_i * B_i) satisfying the linear "
+            "relation over the integers, and show the composition over "
+            "shared commitments inherits it, including consistency with the "
+            "Protocol 1 relaxation factor."
+        ),
+        status=Status.OPEN,
+        evidence=(
+            "OPEN -- no extractor, special-soundness argument or Fiat-Shamir "
+            "argument exists for Protocol 5 or the composition. What exists: "
+            "the verifier pqct/protocol5.py verify_linear_equation (f_0 range "
+            "gate, commitment equation); end-to-end accept and tamper-reject "
+            "tests at q=12289 (tests/test_protocol5.py); the integer f_0 "
+            "reconstruction in pqct/linear_equation_transcript.py, with "
+            "honest-versus-overflow tests at q=17 on a unit challenge and zero "
+            "mask; and the composed witness-free verifier "
+            "pqct/transaction_proof.py verify_public_transaction. The "
+            "end-to-end q=17 cheat test does NOT discriminate: at q=17 the "
+            "prover exhausts its attempts on the honest transaction too. "
+            "docs/PROTOCOL5.md (Theorem 2's reduction is unimplemented) and "
+            "docs/TRANSACTION_PROOF.md (no soundness/SHVZK/Fiat-Shamir proof "
+            "of the composition) state the gap. SHVZK for Protocol 5 and for "
+            "the composed transaction is likewise unestablished: the "
+            "transcript-simulation-shvzk entry bounds Protocol 1 responses "
+            "only. Conservation rests on this obligation, and it depends on "
+            "the Protocol 1 obligations above."
         ),
     ),
 )
