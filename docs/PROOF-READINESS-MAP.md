@@ -400,8 +400,12 @@ Cannot be claimed:
    Done 2026-12-22, after this review.
 6. Record PDF and source hashes, a test log at the review commit, and pinned
    test dependencies.
-   Partly done 2026-12-22, after this review: source hashes are in
-   docs/REVIEW_PACKAGE.md and the full test dependency closure is pinned with
-   hashes in requirements-test.lock. The suite passes from a fresh clone; a log
-   for the commit carrying these fixes is docs/test-log-2026-12-22.txt. Still
-   open: no test log exists for the original review commit.
+   Done 2026-12-22, after this review, with one qualification: source hashes are
+   in docs/REVIEW_PACKAGE.md; the full test dependency closure is pinned with
+   hashes in requirements-test.lock; and docs/test-log-2026-12-22.txt records
+   clean-clone runs on the commits carrying these fixes (2340 passed, no skips;
+   stack check 7/7 green). No log was produced at the original review commit: a
+   clean checkout of that commit still carries the control tests that read
+   commits no ref reaches, and tests/test_replay_guard_scope_is_stated.py fails
+   there for that reason (confirmed 2026-12-22), so the fix commit's log is the
+   reproducible one.

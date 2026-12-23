@@ -16,3 +16,25 @@ Command:
 Result:
     2340 passed, 2 warnings, 289 subtests passed in 363.47s (0:06:03)
     exit status 0
+
+Second run -- commit 706fc03 (full dependency closure pinned with hashes)
+Tree: git clone --no-local, working tree clean before and after the run.
+Python: 3.12.14 (uv run --no-project --with-requirements requirements-test.lock)
+Lock: requirements-test.lock -- pytest 9.2.0, pqcrypto 1.0.0, cryptography 51.0.1,
+      cffi 2.1.1, pycparser 3.12, iniconfig 2.3.1, packaging 26.4,
+      pluggy 1.7.0, pygments 2.21.1, colorama 0.4.6 (win32)
+
+Command:
+    uv run --python 3.12 --no-project --with-requirements requirements-test.lock
+        python tools/stack_check.py
+
+Result:
+    STACK CHECK PASSED -- all 7 steps green
+      unit + adversarial tests: 2340 passed in 381.7s
+      compileall: clean
+      paper number reproduction: OK
+      M-SIS Eq.(2) criterion: OK
+      experimental testnet: blocks=2, attacks_succeeded=0
+      security frameworks stay honest: FS 1/9 open, claimable=False
+      claim audit: no forbidden claims in 172 file(s) read
+    exit status 0
