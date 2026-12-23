@@ -459,6 +459,10 @@ Cannot be claimed:
     Done 2026-12-23, after this review: `tools/mutate_binary_protocol1_ring.py`
     measures 28 mutants with the control green (9 killed / 19 survived, score
     0.321). The shipped module refuses all 19; no test in the slice noticed the
-    checks being removed. 53 modules still have no campaign.
+    checks being removed. 53 modules then still had no campaign.
     `tests/test_mutation_survivors_binary_protocol1_ring.py` has since killed
     all 19; the score is from before that file existed.
+16. `recovery`, the balance-recovery layer, had no mutation campaign.
+    Done 2026-12-23, after this review: `tools/mutate_recovery.py` measures 25
+    mutants with the control green (17 killed / 8 survived, score 0.680). The
+    shipped module refuses all eight. 52 modules still have no campaign.

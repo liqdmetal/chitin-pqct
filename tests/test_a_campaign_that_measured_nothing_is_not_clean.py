@@ -76,6 +76,7 @@ ALL_TOOLS = (
     "mutate_challenge",
     "mutate_encoding",
     "mutate_binary_protocol1_ring",
+    "mutate_recovery",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
