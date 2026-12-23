@@ -474,3 +474,8 @@ Cannot be claimed:
     was not (`wire_codec`'s matrix row cap) and is corrected. The ten
     `transaction_proof` survivors are closed; 39 survivors remain across seven
     other campaigns.
+18. Those 39 survivors.
+    Done 2026-12-23, after this review:
+    `tests/test_mutation_survivors_shape_guards.py` kills 28. The other 11
+    cannot change an answer: that file measures five, and the roadmap already
+    recorded six. No campaign has an open survivor that a caller could observe.
