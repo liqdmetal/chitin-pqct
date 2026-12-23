@@ -80,6 +80,7 @@ ALL_TOOLS = (
     "mutate_special_soundness",
     "mutate_protocol1_family",
     "mutate_zeta_grinding",
+    "mutate_security_budget",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

@@ -498,3 +498,10 @@ Cannot be claimed:
     survivors were the simulation's own bookkeeping, which an honest sampler
     never exercises. `tests/test_mutation_survivors_zeta_grinding.py` kills
     all 10. 49 modules still have no campaign.
+22. `security_budget`, the bit-security ledger, had no campaign. Done
+    2026-12-23, after this review: `tools/mutate_security_budget.py` measures
+    33 mutants with the control green (26 killed / 7 survived, score 0.788).
+    The survivors were the zero-residual boundary, the clamp on the ZK leak and
+    the high end of the range, none of which the shipped budget exercises.
+    `tests/test_mutation_survivors_security_budget.py` kills all 7. 48 modules
+    still have no campaign.

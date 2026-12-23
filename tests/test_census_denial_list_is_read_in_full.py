@@ -97,7 +97,7 @@ def test_the_denial_list_is_read_in_full():
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["fiat_shamir_framework", "security_budget"], (
+    assert names == ["fiat_shamir_framework", "protocol1_extraction"], (
         "the item names four un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check fewer modules while claiming to check the list."
@@ -114,8 +114,8 @@ def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     """
     line = _current_line()
     denied = C.denied_campaigns(line)
-    assert "security_budget" in denied, (
-        "security_budget is the LAST name the item states and the parser did "
+    assert "protocol1_extraction" in denied, (
+        "protocol1_extraction is the LAST name the item states and the parser did "
         "not read it, so a campaign appearing for it could not turn the arm red")
     assert len(denied) == 2, (
         "the parser read %r, so a campaign on any unread name would be "
@@ -199,7 +199,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
     current = pre.denied_campaigns(_current_line())
     # Two names again (2026-12-23), so the pre-fix parser's truncation to the
     # LAST name of a comma-and list is visible on the current document too.
-    assert current == ["security_budget"], (
+    assert current == ["protocol1_extraction"], (
         "the pre-fix parser read %r from the current item; it was expected to "
         "read only the LAST name in a comma-and list, which is the defect this "
         "change fixes. If it read all four, this control is not measuring the "
