@@ -35,7 +35,7 @@ byte -- so this fix cannot have changed what the sampler emits.
 
 WHAT THIS IS NOT: not a claim that `challenge.py` is covered. It has no
 adversarial mutation campaign at all, and the roadmap's denial list still names
-it among the modules that have none (`challenge`, `encoding`, `gaussian`).
+it among the modules that have none (`challenge`, `encoding`).
 Killing this one hang does not protect the sampler's
 magnitude or degree contract; that is a separate, still-open question.
 """

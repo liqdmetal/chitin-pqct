@@ -216,9 +216,9 @@ def test_control_a_clause_naming_every_campaign_is_accepted():
     disk = sorted(campaigns_on_disk())
     clause = (
         "the campaigns named here are a SAMPLE of the item, not its census -- "
-        "MEASURED 2026-12-23 against this tree, `tools/` holds FOURTEEN "
-        "`mutate_*.py` files, and a reader who stops here has read fourteen of "
-        "fourteen: " + ", ".join(f"`{c}`" for c in disk)
+        "MEASURED 2026-12-23 against this tree, `tools/` holds FIFTEEN "
+        "`mutate_*.py` files, and a reader who stops here has read fifteen of "
+        "fifteen: " + ", ".join(f"`{c}`" for c in disk)
     )
     assert stated_population(clause) == len(disk)
     assert len(named_campaigns(clause)) == len(disk)

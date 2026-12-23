@@ -78,7 +78,7 @@ ROW_RE = re.compile(r"(?P<mutants>\d+)\s+mutants?\b")
 
 #: Floor on the population. Thirteen campaigns exist; stating twelve would let one
 #: vanish from this pin without a red, which is the vacuity arm 1 exists to stop.
-MIN_POPULATION = 14
+MIN_POPULATION = 15
 
 
 def item_line(doc: str) -> str:
