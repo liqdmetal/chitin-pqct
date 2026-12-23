@@ -108,8 +108,9 @@ def test_authentication_failure_is_not_reported_as_malformed(keypair):
 # ------------------------------------------ re-pointing: the note id binds ---
 
 def test_payload_cannot_be_moved_onto_a_different_note(keypair):
-    """The AAD is the note id. Re-pointing must fail, or a receiver could be
-    handed the amount of a different note and never know."""
+    """Re-pointing must fail, or a receiver could be handed the amount of a
+    different note and never know. The derived key alone refuses this, so it
+    does not show the AAD is there; test_mutation_survivors_recovery.py does."""
     payload = R.seal(keypair.public, 500, NOTE_ID)
     with pytest.raises(R.AuthenticationFailed):
         R.open_payload(keypair.secret, payload, OTHER_NOTE_ID)

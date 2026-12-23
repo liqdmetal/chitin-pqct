@@ -213,8 +213,8 @@ def _derive(domain: bytes, shared_secret: bytes, note_id: bytes,
 
     The note identity is in the KDF input AND in the AEAD associated data. Both
     are deliberate: the KDF inclusion means two notes that somehow shared a KEM
-    secret still derive different keys, and the AEAD inclusion is what actually
-    rejects a payload moved onto a different note (measured in the tests).
+    secret still derive different keys, and the AEAD inclusion authenticates the
+    note itself. EITHER ONE ALONE rejects a payload moved onto a different note.
     """
     hasher = hashlib.shake_256()
     hasher.update(domain)

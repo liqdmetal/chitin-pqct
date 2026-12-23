@@ -466,3 +466,5 @@ Cannot be claimed:
     Done 2026-12-23, after this review: `tools/mutate_recovery.py` measures 25
     mutants with the control green (17 killed / 8 survived, score 0.680). The
     shipped module refuses all eight. 52 modules still have no campaign.
+    `tests/test_mutation_survivors_recovery.py` has since killed all eight; the
+    score is from before that file existed.

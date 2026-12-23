@@ -111,10 +111,13 @@ three cases: the payload cannot be trusted.
 
 ## The binding that is enforced here, and the one that is not
 
-**Enforced:** the payload is bound to its note. The note id is the AEAD
-associated data, so a payload moved onto a different note fails to open. Measured
-in three separate tests: moving the whole payload, taking only the body, and
-deriving under a different note id.
+**Enforced:** the payload is bound to its note, twice. The note id is an input to
+the key derivation and it is the AEAD associated data, and either one alone makes
+a payload moved onto a different note fail to open. Three tests in
+`tests/test_recovery.py` cover moving the whole payload, taking only the body,
+and deriving under a different note id. None of them can tell whether the
+associated data is there (measured 2026-12-23: all stay green without it), so
+`tests/test_mutation_survivors_recovery.py` checks it separately.
 
 **NOT enforced, and this module cannot enforce it:** the plaintext amount and the
 committed amount are two encodings of one value, and *nothing in this tree checks
