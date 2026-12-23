@@ -416,3 +416,10 @@ Cannot be claimed:
    requirements-test.lock, and README.md and TRANSACTION_BOUNDARIES_V2.md give
    the locked pytest and stack_check commands. pyproject deliberately declares
    no dependencies, so uv.lock still covers only the project itself.
+8. Reconcile the stale lattice-estimate status page.
+   Done 2026-12-23, after this review: docs/VERIFIED_LATTICE_ESTIMATE.md still
+   said the estimator could not run, while docs/HARD_BLOCKER_PROGRESS.md,
+   docs/MSIS_HARDNESS.md and docs/estimate-evidence.txt record a completed
+   run with the erf workaround (83-113 bits inf-norm). The old section is now
+   marked superseded history, and the missing estimator version/commit pin is
+   stated rather than left implied.

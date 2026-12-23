@@ -84,10 +84,26 @@ A bug found and fixed while doing this: `eq2_rhs` originally computed
 exceed `q`, so the `min` silently collapsed to `q` (5.63e14) instead of the
 paper's 4.10e14. The correct form uses `n*d` exactly once.
 
-## What still blocks a certified bit number
+## (superseded history) the Sage/gmpy2 blocker
 
-The estimator itself does not yet run to completion in this environment. After
-fixing the two call-site errors above, it fails inside Sage:
+**SUPERSEDED 2026-12-23.** The estimator now runs to completion: the shipped
+`tools/sage_sis_estimate.py` patches `estimator.prob.gaussian_cdf` to stdlib
+`math.erf` before importing the estimator (the ERF WORKAROUND described in the
+tool's docstring). `docs/estimate-evidence.txt` records a completed run
+(`DONE`): the conservative inf-norm reading reports log2 ROP 82.9 / 112.9 /
+112.0 for ADPS16 / BDGL16 / MATZOV (83-113 bits), the direct-L2 contrast
+reports 107.5 / 138.8 / 135.8, and the conservative L2 reading is skipped
+because its bound exceeds q. `docs/HARD_BLOCKER_PROGRESS.md` and
+`docs/MSIS_HARDNESS.md` carry that reading. The estimator run is a dated,
+single scalar-bound approximation; `docs/estimate-evidence.txt` does not record
+the estimator revision or tool version, so it should be re-run rather than
+treated as a certified or reproducible version pin.
+
+The section below records the state BEFORE the erf workaround, kept as
+history:
+
+The estimator previously did not run to completion in this environment. After
+fixing the two call-site errors above, it failed inside Sage:
 
 ```
 TypeError: Cannot convert gmpy2.mpz to sage.rings.integer.Integer
@@ -123,9 +139,14 @@ CI image — not more call-site tinkering.
 - VERIFIED: my self-built estimator lacked a `beta >= q` ill-posedness guard
   that the verified tool enforces; added and test-pinned. That guard remains
   correct and worth keeping — it catches genuinely infeasible parameter sets.
-- OPEN: an actual bit-security figure from the verified tool (blocked on the
-  Sage/gmpy2 environment issue). No certified number is claimed, and no
-  128-bit claim is made anywhere.
+- VERIFIED: the real estimator produced an output file
+  (`docs/estimate-evidence.txt`, 83-113 bits on the conservative inf-norm
+  reading) once the erf workaround was applied.
+- OPEN: a certified bit-security figure. The estimator output uses a single
+  scalar bound and no estimator revision/commit is recorded beside it; the
+  mixed per-column HMC-binding instance and the delta-to-bits model choice
+  are still judgements for a lattice cryptographer. No certified number is
+  claimed, and no 128-bit claim is made anywhere.
 
 ## Boundary
 
