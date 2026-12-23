@@ -1,0 +1,3 @@
+# Pre-fix control snapshots must keep their exact bytes so their git blob
+# ids (which the controls verify) do not change with line-ending conversion.
+tests/fixtures/prefix/* -text

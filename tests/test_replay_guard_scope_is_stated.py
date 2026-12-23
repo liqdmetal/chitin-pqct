@@ -48,25 +48,27 @@ WHAT THIS PIN HOLDS:
 5. A bound guard still refuses a wrong chain with the same words as before.
 6. An empty chain id cannot be an envelope's own, so the sentinel is sound.
 
-NEGATIVE CONTROL by value: the pre-fix source is loaded out of git at the pinned
-commit and must accept three chains under one guard while publishing the bare
-`'accepted'` reason and having no `chain_scoped` attribute at all. A control
-that cannot do that is not looking at the pre-fix source, and it raises rather
-than skipping -- a control that skips measures nothing.
+NEGATIVE CONTROL by value: the pre-fix source is loaded from a frozen snapshot
+of the pinned commit's blob (tests/fixtures/prefix/, hash-checked by
+tests/prefix_snapshots.py) and must accept three chains under one guard while
+publishing the bare `'accepted'` reason and having no `chain_scoped` attribute
+at all. A control that cannot do that is not looking at the pre-fix source, and
+it raises rather than skipping -- a control that skips measures nothing.
 """
 import importlib.util
 import pathlib
-import subprocess
 import sys
 
 import pytest
 
 from pqct.tx_envelope import EnvelopeError, ReplayGuard, TransactionEnvelope
+from tests import prefix_snapshots
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-#: The commit under test was 9fedc07. A COMMIT is pinned, never a blob id:
-#: ``git show <blob>:<path>`` exits 128.
+#: The commit the snapshot was taken from. The commit itself is not reachable
+#: from any ref (so absent in a fresh clone); the snapshot's blob id is checked
+#: against the original by tests/prefix_snapshots.py.
 PRE_FIX_COMMIT = "9fedc07"
 PRE_FIX_PATH = "pqct/tx_envelope.py"
 
@@ -160,14 +162,11 @@ def test_an_envelope_cannot_carry_the_unscoped_sentinel():
 # --------------------------------------------------------------------------
 
 def _pre_fix_module(tmp_path):
-    blob = subprocess.run(
-        ["git", "show", "%s:%s" % (PRE_FIX_COMMIT, PRE_FIX_PATH)],
-        capture_output=True, text=True, cwd=ROOT)
-    if blob.returncode != 0 or not blob.stdout.strip():
+    source = prefix_snapshots.read_text(PRE_FIX_COMMIT, PRE_FIX_PATH)
+    if not source.strip():
         raise AssertionError(
-            "pre-fix source %s:%s is unavailable, so this control would "
-            "measure nothing: %s"
-            % (PRE_FIX_COMMIT, PRE_FIX_PATH, blob.stderr.strip()))
+            "pre-fix snapshot %s:%s is empty, so this control would "
+            "measure nothing" % (PRE_FIX_COMMIT, PRE_FIX_PATH))
     # The pre-fix source uses RELATIVE imports (`from .wire_codec import ...`),
     # so it must be exec'd as a member of the real package or it dies with
     # "attempted relative import with no known parent package" -- a packaging
@@ -175,7 +174,7 @@ def _pre_fix_module(tmp_path):
     # nothing. The name carries the package; `__package__` is set explicitly
     # because a file loaded from a path has no parent inferred.
     path = tmp_path / "_prefix_tx_envelope.py"
-    path.write_text(blob.stdout, encoding="utf-8", newline="\n")
+    path.write_text(source, encoding="utf-8", newline="\n")
     name = "pqct._prefix_tx_envelope"
     spec = importlib.util.spec_from_file_location(name, str(path))
     module = importlib.util.module_from_spec(spec)

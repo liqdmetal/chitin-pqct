@@ -42,17 +42,18 @@ CONTROLS, so none of the above is vacuous:
 """
 import ast
 import pathlib
-import subprocess
 import sys
 
 import pytest
+
+from tests import prefix_snapshots
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 PQCT = REPO_ROOT / "pqct"
 DOC = REPO_ROOT / "docs" / "CONSTANT_TIME_BOUNDARY.md"
 
-#: The pre-fix COMMIT, not a blob sha: `git show <blob>:<path>` exits 128, so a
-#: blob pin leaves the control SKIPPED and a control that skips is not a control.
+#: The pre-fix COMMIT. Its blob is carried as a frozen snapshot under
+#: tests/fixtures/prefix/ because no branch, tag or remote reaches the commit.
 PRE_FIX_COMMIT = "265733b"
 
 #: The delegation surface as the document's §2 table states it. A tuple of
@@ -655,17 +656,14 @@ def test_control_the_pre_fix_document_had_no_aead_section():
     """CONTROL BY VALUE. The pre-fix doc must FAIL the question this pins.
 
     Not a proof that the doc changed -- a proof that the DOCUMENT AS IT WAS
-    cannot satisfy the new arms. Pinned to the pre-fix COMMIT, never a blob sha:
-    `git show <blob>:<path>` exits 128 and a skipped control measures nothing.
+    cannot satisfy the new arms. The pre-fix bytes are a frozen snapshot of the
+    pinned commit's blob, hash-checked by tests/prefix_snapshots.py (no ref
+    reaches the commit, so ``git show`` fails in a fresh clone). A missing or
+    altered snapshot raises rather than skipping: a skipped control measures
+    nothing.
     """
-    out = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "show",
-         "%s:docs/CONSTANT_TIME_BOUNDARY.md" % PRE_FIX_COMMIT],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=60)
-    if out.returncode != 0:
-        pytest.skip("pre-fix commit %s not readable here" % PRE_FIX_COMMIT)
-    pre = out.stdout
+    pre = prefix_snapshots.read_text(
+        PRE_FIX_COMMIT, "docs/CONSTANT_TIME_BOUNDARY.md")
     assert pre.strip(), "the pre-fix document came back empty"
     # The claim it made, which was false.
     assert "all of the delegation" in pre, (

@@ -26,7 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Many tests read earlier commits and blobs as controls.
+          # The anchor census walks every commit reachable from the refs, so
+          # a shallow checkout would report reachable anchors as outstanding.
           fetch-depth: 0
       - name: Install uv
         uses: astral-sh/setup-uv@v5

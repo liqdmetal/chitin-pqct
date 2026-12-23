@@ -720,10 +720,11 @@ def missing_tracked_docs():
 def _tracked_markdown_outside_docs():
     """Tracked markdown the ``docs/`` walk cannot reach, or None if git failed.
 
-    Tracked-ness is the whole point: ``.scratch/`` holds a markdown file
-    carrying ``nonce-replay guard``, and it is gitignored, so a plain tree walk
-    would report an offence in a file no reader of this repository receives.
-    The rule is about shipped prose, so the set is git's, not the filesystem's.
+    Tracked-ness is the whole point: a markdown file under gitignored
+    ``.scratch/`` can carry a replay-protection claim, and it is not tracked,
+    so a plain tree walk would report an offence in a file no reader of this
+    repository receives. The rule is about shipped prose, so the set is git's,
+    not the filesystem's.
     """
     everything = _all_tracked_markdown()
     if everything is None:
@@ -977,35 +978,63 @@ class _DocCoverageControls(unittest.TestCase):
     def test_untracked_markdown_is_excluded_by_tracked_ness(self):
         """Exclusion must be git's answer, not the filesystem's.
 
-        ``.scratch/`` holds a markdown file carrying ``nonce-replay guard``.
-        It is gitignored, so no reader of this repository receives it, and
-        policing it would make the guard red over a file the rule does not
-        govern. This control proves the file really does carry the phrase -- so
-        the exclusion is a decision about what ships, not a blind spot.
+        A markdown file under gitignored ``.scratch/`` carrying a
+        replay-protection claim is not tracked, so no reader of this repository
+        receives it, and policing it would make the guard red over a file the
+        rule does not govern. This control writes that file itself and removes
+        it afterwards, so it does not depend on an untracked file that exists
+        only in the author's checkout; it proves the sentence really is an
+        offence, that git ignores and does not track the file, and that the
+        census leaves it unread.
         """
-        rel = '.scratch/PQCT-ADVANCE-COMPLETION-20261110.md'
-        path = os.path.join(ROOT, '.scratch', 'PQCT-ADVANCE-COMPLETION-20261110.md')
-        if not os.path.exists(path):
-            self.fail('%s is gone, so this control can no longer show that '
-                      'untracked prose is excluded deliberately rather than '
-                      'missed. Point it at another gitignored markdown file '
-                      'that still carries a replay-protection phrase.' % rel)
-        tracked = _all_tracked_markdown()
-        self.assertIsNotNone(tracked, 'git ls-files *.md failed')
-        self.assertNotIn(
-            rel, tracked,
-            '%s is now tracked, so it is real shipped prose and the census '
-            'MUST read it. Remove this exclusion argument.' % rel)
-        with open(path, encoding='utf-8', errors='replace') as fh:
-            text = fh.read()
-        phrases = [s for s in SENTENCE.split(text.replace('\n', ' '))
-                   if any(p in s.lower() for p in PHRASES)]
-        self.assertNotEqual(
-            phrases, [],
-            '%s no longer carries a replay-protection phrase, so it no longer '
-            'demonstrates that the census excludes a file it COULD have '
-            'flagged. A control whose subject went quiet is not a control.'
-            % rel)
+        rel = '.scratch/nonce-census-untracked-probe.md'
+        path = os.path.join(ROOT, *rel.split('/'))
+        sentence = ('The envelope nonce provides replay protection for every '
+                    'transaction.')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('# untracked probe\n\n%s\n' % sentence)
+        try:
+            self.assertTrue(
+                _doc_is_offence(sentence),
+                'the probe sentence is not an offence, so excluding the file '
+                'would show nothing')
+            proc = subprocess.run(
+                ['git', '-C', ROOT, 'check-ignore', '-q', rel])
+            self.assertEqual(
+                proc.returncode, 0,
+                '%s is no longer gitignored, so it would reach a reader' % rel)
+            tracked = _all_tracked_markdown()
+            self.assertIsNotNone(tracked, 'git ls-files *.md failed')
+            self.assertNotIn(
+                rel, tracked,
+                '%s is now tracked, so it is real shipped prose and the census '
+                'MUST read it. Remove this exclusion argument.' % rel)
+            proc = subprocess.run(
+                ['git', '-C', ROOT, 'ls-files', '--error-unmatch', rel],
+                capture_output=True, text=True)
+            self.assertNotEqual(
+                proc.returncode, 0,
+                '%s is tracked even though it is not in git ls-files *.md' % rel)
+            read = {_doc_rel(p) for p in _doc_paths()}
+            self.assertNotIn(
+                rel, read,
+                'the census read untracked %s; the scope is the filesystem, '
+                'not the tracked set' % rel)
+            _files, _paras, _sents, offenders = _doc_census()
+            self.assertNotIn(
+                rel, {row[0] for row in offenders},
+                'the untracked file produced an offence, so the census is '
+                'policing prose no reader receives')
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            try:
+                os.rmdir(os.path.dirname(path))
+            except OSError:
+                pass
 
 
 def _fstring_shape():

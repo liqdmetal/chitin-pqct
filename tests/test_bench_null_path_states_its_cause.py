@@ -57,10 +57,11 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
+
+from tests import prefix_snapshots
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, 'tools', 'bench_protocol1.py')
@@ -96,24 +97,26 @@ def _run_main(module, argv):
 #: fix, so a HEAD-based loader imports the repaired module and every control
 #: asserts the defect's ABSENCE as though it were its presence. That is exactly
 #: what happened 2026-12-03: three controls in this file went red the moment the
-#: fix was committed, and the fault was the pin, not the guards.
+#: fix was committed, and the fault was the pin, not the guards. The blob is
+#: carried as a frozen snapshot under tests/fixtures/prefix/ because no ref
+#: reaches this commit, so ``git show`` fails in a fresh clone.
 PRE_FIX_REF = '74c5c5e9f21a1b246433e51471cd3b231004b928'
 
 
 def _load_pre_fix():
-    """Import tools/bench_protocol1.py as it exists at HEAD, under a new name.
+    """Import tools/bench_protocol1.py as it stood at PRE_FIX_REF, new name.
 
-    ``git show HEAD:tools/bench_protocol1.py`` is the committed source, so this
-    reads the code the guards are supposed to reject without touching the
-    worktree. Returns None when git cannot answer, so the calling test can say
-    the control did not run instead of passing silently.
+    The source is a frozen snapshot of the pinned commit's blob, verified
+    against its blob id (tests/prefix_snapshots.py -- the commit is reachable
+    from no ref, so ``git show`` fails in a fresh clone), so this reads the
+    code the guards must reject without touching the worktree. Returns None
+    when the snapshot cannot be loaded, so the calling test can say the control
+    did not run instead of passing silently.
     """
     try:
-        source = subprocess.run(
-            ['git', '-C', ROOT, 'show', PRE_FIX_REF + ':tools/bench_protocol1.py'],
-            capture_output=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
+        source = prefix_snapshots.read_bytes(
+            PRE_FIX_REF, 'tools/bench_protocol1.py')
+    except (OSError, AssertionError):
         return None
 
     workdir = tempfile.mkdtemp(prefix='chitin-bench-prefix-')
@@ -185,7 +188,10 @@ class _NegativeControl(_PreFix):
 
     def setUp(self):
         if self.pre_fix is None:
-            self.skipTest('git show HEAD:tools/bench_protocol1.py unavailable')
+            self.fail(
+                'the pre-fix snapshot could not be loaded, so these negative '
+                'controls did not run and the guards in this file are '
+                'UNPROVEN, not passing.')
 
     def test_pre_fix_zero_repeats_reports_a_cause_for_a_run_it_never_ran(self):
         """The defect itself, on the module the guards reject.

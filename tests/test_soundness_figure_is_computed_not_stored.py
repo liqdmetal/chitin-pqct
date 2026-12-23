@@ -48,20 +48,24 @@ WHAT THIS PIN HOLDS
 6.  An AST census: neither module may carry a ``256.04`` float default again. A
     guard that only measured today's two sites would let a third one in.
 
-The negative control loads the pre-fix source out of git BY VALUE and drives the
-real function with the cited producer replaced, requiring the pre-fix figure to
-stay put. A control that died of an import error would measure nothing, so it
-raises rather than skipping when the pinned commit is unavailable.
+The negative control loads the pre-fix source BY VALUE from a frozen snapshot
+of the pinned commit's blob (tests/fixtures/prefix/, hash-checked by
+tests/prefix_snapshots.py -- the commit itself is reachable from no ref, so
+``git show`` fails in a fresh clone) and drives the real function with the cited
+producer replaced, requiring the pre-fix figure to stay put. A control that died
+of an import error would measure nothing, so it raises rather than skipping when
+the snapshot is unavailable.
 """
 import ast
 import importlib.util
 import io
 import math
 import pathlib
-import subprocess
 import sys
 
 import pytest
+
+from tests import prefix_snapshots
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" if (ROOT / "src").is_dir() else "."))
@@ -75,7 +79,9 @@ QROM_FILE = "pqct/multiround_qrom.py"
 FSF_FILE = "pqct/fiat_shamir_framework.py"
 
 #: A LITERAL commit sha -- never HEAD~1, which re-resolves as commits land and
-#: would turn this control red for a reason unrelated to the defect.
+#: would turn this control red for a reason unrelated to the defect. The blob
+#: is carried as a frozen snapshot under tests/fixtures/prefix/ because no ref
+#: reaches this commit.
 PRE_FIX_COMMIT = "9fedc07"
 
 #: The figure every consumer already quotes. Recorded here so the pin states what
@@ -231,23 +237,14 @@ def test_the_census_can_actually_see_a_float_default():
 # By-value negative control on the pre-fix source.
 # ---------------------------------------------------------------------------
 def _pre_fix_source(path):
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(ROOT), "show", "%s:%s" % (PRE_FIX_COMMIT, path)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0 or not out.stdout.strip():
-        return None
-    return out.stdout
+    return prefix_snapshots.read_text(PRE_FIX_COMMIT, path)
 
 
 def _load_pre_fix_budget():
     source = _pre_fix_source(BUDGET_FILE)
-    if source is None:
+    if source is None or not source.strip():
         raise AssertionError(
-            "pre-fix source %s:%s is unreadable here, so this control would "
+            "pre-fix snapshot %s:%s is unreadable here, so this control would "
             "measure nothing" % (PRE_FIX_COMMIT, BUDGET_FILE))
     spec = importlib.util.spec_from_loader("_budget_pre_fix", loader=None)
     module = importlib.util.module_from_spec(spec)

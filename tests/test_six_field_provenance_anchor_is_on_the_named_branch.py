@@ -144,16 +144,27 @@ def anchor_problems(text):
                 '`%s` is not an ancestor of refs/heads/%s (merge-base '
                 '--is-ancestor exited %d), so no checkout of that branch '
                 'contains the tree the sentence names' % (sha, branch, rc))
-        rc, refs = _git('for-each-ref', '--contains', sha,
-                        '--format=%(refname)')
-        if rc != 0:
+        rc_kind, kind = _git('cat-file', '-t', sha)
+        if rc_kind == 0 and kind.strip() == 'commit':
+            rc, refs = _git('for-each-ref', '--contains', sha,
+                            '--format=%(refname)')
+            if rc != 0:
+                problems.append(
+                    '`for-each-ref --contains %s` failed (rc=%d), so reachability '
+                    'was not measured' % (sha, rc))
+            elif not refs.strip():
+                problems.append(
+                    'no ref contains `%s`, so the anchor survives only in '
+                    'unreferenced history' % sha)
+        else:
+            # The object is absent (a fresh clone has no unreferenced
+            # commits) or is not a commit: no ref can contain it, so it is
+            # not reachable evidence.
+            why = ('the object is not present in this clone'
+                   if rc_kind != 0 else 'the object is not a commit')
             problems.append(
-                '`for-each-ref --contains %s` failed (rc=%d), so reachability '
-                'was not measured' % (sha, rc))
-        elif not refs.strip():
-            problems.append(
-                'no ref contains `%s`, so the anchor survives only in '
-                'unreferenced history' % sha)
+                'no ref contains `%s`: %s, so the anchor survives only in '
+                'unreferenced history' % (sha, why))
         return problems
 
     para = _provenance(text)

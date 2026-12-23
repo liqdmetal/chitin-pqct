@@ -177,14 +177,21 @@ def anchors(text, reachable):
             shas = [m.group(1) for m in BACKTICKED.finditer(joined)]
             basis = 'provenance'
         for sha in shas:
-            rc, full = _git('rev-parse', '--verify', '-q', sha + '^{commit}')
-            # A sha that is not a commit (a blob id, a truncated tree) is not a
-            # measurement anchor, and judging it would redden on a control's
-            # own subject. It is skipped by TYPE, never by reachability.
-            if rc != 0:
+            # Type-check the OBJECT, not the commit peel: `rev-parse
+            # ^{commit}` fails both for a blob id and for an object this
+            # clone simply does not have. A blob or tree is not a measurement
+            # anchor and is skipped by TYPE; an object that is absent is
+            # judged as NOT reachable so the guard still bites in a fresh
+            # clone, which is exactly the tree a reader is in.
+            rc_kind, kind = _git('cat-file', '-t', sha)
+            if rc_kind == 0 and kind.strip() != 'commit':
                 continue
-            # An unresolvable sha is NOT reachable. Skipping it would make this
-            # predicate blind in exactly the tree a reader is in.
+            full = ''
+            if rc_kind == 0:
+                rc, full = _git('rev-parse', '--verify', '-q',
+                                sha + '^{commit}')
+                if rc != 0:
+                    continue
             ok = full.strip() in reachable
             found.append({
                 'sha': sha,

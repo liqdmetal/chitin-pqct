@@ -39,9 +39,12 @@ Two collapses, both measured on this machine:
 WHAT IS PINNED
 --------------
 Guards fail on the pre-fix module; controls pass on both trees. The negative
-control imports ``tools/bench_protocol1.py`` as it exists at HEAD under a
-different package name, so the guards are run against code where the defect is
-present and must go red rather than merely assert the fix.
+control loads ``tools/bench_protocol1.py`` as it stood at the pinned pre-fix
+commit from a frozen snapshot (tests/fixtures/prefix/, hash-checked by
+tests/prefix_snapshots.py -- that commit is reachable from no ref, so
+``git show`` fails in a fresh clone) under a different package name, so the
+guards are run against code where the defect is present and must go red rather
+than merely assert the fix.
 
     python -m pytest tests/test_bench_ram_and_wire_bytes.py -q
 """
@@ -52,10 +55,11 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
+
+from tests import prefix_snapshots
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, 'tools', 'bench_protocol1.py')
@@ -70,7 +74,8 @@ PRE_MODULE_NAME = 'bench_protocol1_ram_prefix'
 #: the fix, so a HEAD-based loader would import the repaired module and the
 #: negative control would assert the defect's ABSENCE as its presence -- which
 #: is precisely how the sibling guard in test_bench_null_path_states_its_cause
-#: went red on 2026-12-03 when its own fix landed.
+#: went red on 2026-12-03 when its own fix landed. The blob is carried as a
+#: frozen snapshot under tests/fixtures/prefix/ (no ref reaches this commit).
 PRE_FIX_REF = '96399aa'
 
 
@@ -113,19 +118,18 @@ def _run_main(module, argv):
 
 
 def _load_pre_fix():
-    """Import tools/bench_protocol1.py as it exists at HEAD, under a new name.
+    """Import tools/bench_protocol1.py as it stood at PRE_FIX_REF, new name.
 
-    ``git show HEAD:tools/bench_protocol1.py`` is the committed source, so this
-    reads the code the guards must reject without touching the worktree.
-    Returns None when git cannot answer, so a control can say it did not run
-    instead of passing silently.
+    The source is a frozen snapshot of the pinned commit's blob, verified
+    against its blob id, so this reads the code the guards must reject without
+    touching the worktree or needing the unreachable commit. Returns None when
+    the snapshot cannot be loaded, so a control can say it did not run instead
+    of passing silently.
     """
     try:
-        source = subprocess.run(
-            ['git', '-C', ROOT, 'show', PRE_FIX_REF + ':tools/bench_protocol1.py'],
-            capture_output=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
+        source = prefix_snapshots.read_bytes(
+            PRE_FIX_REF, 'tools/bench_protocol1.py')
+    except (OSError, AssertionError):
         return None
 
     workdir = tempfile.mkdtemp(prefix='chitin-bench-ram-prefix-')

@@ -46,7 +46,6 @@ handed a smaller number.
 
 import itertools
 import math
-import subprocess
 import sys
 from pathlib import Path
 
@@ -55,6 +54,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
+
+from tests import prefix_snapshots                              # noqa: E402
 
 from pqct.challenge import sample_sparse_challenge          # noqa: E402
 from pqct.fiat_shamir_framework import (                    # noqa: E402
@@ -67,6 +68,8 @@ from pqct.ring_commitment import ToyParameters              # noqa: E402
 
 PRE_FIX_REV = "a41a70f"
 PRE_FIX_PATH = "pqct/fiat_shamir_framework.py"
+#: The blob is carried as a frozen snapshot under tests/fixtures/prefix/
+#: because no branch, tag or remote reaches the commit it was taken from.
 
 #: The paper profile, in the ARGUMENT ORDER of challenge_space_size:
 #: (weight, coefficient_bound, degree) = (w, p, d) = (56, 8, 64).
@@ -199,14 +202,13 @@ def test_bad_parameters_are_refused_by_both_populations():
 def _load_pre_fix_challenge_space_size():
     """The pre-fix ``challenge_space_size``, materialised from the pinned blob.
 
-    Execs the function's own source out of ``git show a41a70f:...`` so the
-    control runs the shipped pre-fix bytes rather than my reimplementation of
-    them.
+    Reads a frozen snapshot of ``a41a70f:pqct/fiat_shamir_framework.py``
+    (tests/fixtures/prefix/, hash-checked by tests/prefix_snapshots.py -- the
+    commit is reachable from no ref, so ``git show`` fails in a fresh clone) so
+    the control runs the shipped pre-fix bytes rather than my reimplementation
+    of them.
     """
-    blob = subprocess.run(
-        ["git", "show", "%s:%s" % (PRE_FIX_REV, PRE_FIX_PATH)],
-        cwd=str(REPO), capture_output=True, check=True,
-    ).stdout.decode("utf-8")
+    blob = prefix_snapshots.read_text(PRE_FIX_REV, PRE_FIX_PATH)
     start = blob.index("def challenge_space_size(")
     end = blob.index("def soundness_error_bits(", start)
     source = blob[start:end]

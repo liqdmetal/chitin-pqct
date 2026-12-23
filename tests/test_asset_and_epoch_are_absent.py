@@ -83,6 +83,8 @@ import importlib.util
 import pathlib
 import unittest
 
+from tests import prefix_snapshots
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PKG = ROOT / 'pqct'
 
@@ -466,7 +468,8 @@ class ImportCarrierControlTests(unittest.TestCase):
 #: The last commit before the carriers were widened. Pinned by sha, never read
 #: as ``HEAD``: committing this change moves HEAD onto the fixed tree, which
 #: would leave these controls nothing to fail on and turn them red for the
-#: wrong reason.
+#: wrong reason. Its blob is carried as a frozen snapshot under
+#: tests/fixtures/prefix/ because no ref reaches the commit.
 PREFIX_SHA = '7faca6c6c3f864d553e22885705d9c0923e282fd'
 
 
@@ -474,19 +477,18 @@ def _prefix_module():
     """Load the census from the PRE-FIX sha into its own directory.
 
     Outside the repo so ``sys.path`` cannot resolve back to the fixed file.
-    The pinned tree is verified to BE pre-fix before use: if a rewrite or a bad
-    sha moved it onto the fixed side, every arm below would go red claiming the
-    hole is present, which is the one failure this pin exists to keep loud.
+    The pre-fix source is a frozen snapshot of the pinned commit's blob,
+    hash-checked by tests/prefix_snapshots.py (the commit is reachable from no
+    ref, so ``git show`` fails in a fresh clone). The pinned source is verified
+    to BE pre-fix before use: if a rewrite or a bad sha moved it onto the fixed
+    side, every arm below would go red claiming the hole is present, which is
+    the one failure this pin exists to keep loud.
     """
     import pathlib
-    import subprocess
     import tempfile
 
-    here = pathlib.Path(__file__).resolve().parent.parent
-    src = subprocess.run(
-        ['git', '-C', str(here), 'show',
-         PREFIX_SHA + ':tests/test_asset_and_epoch_are_absent.py'],
-        capture_output=True, text=True, check=True).stdout
+    src = prefix_snapshots.read_text(
+        PREFIX_SHA, 'tests/test_asset_and_epoch_are_absent.py')
     assert '_visible_tree' not in src, (
         'PREFIX_SHA %s already carries the widened carriers, so it is not the '
         'pre-fix tree' % PREFIX_SHA[:12])

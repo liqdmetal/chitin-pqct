@@ -54,6 +54,9 @@ sys.path.insert(0, ROOT)
 
 CENSUS_MODULE = 'test_nonce_is_not_described_as_replay_protection'
 PRE_FIX_REV = 'e8ea0ca'
+#: The blob is carried as a frozen snapshot under tests/fixtures/prefix/
+#: because no branch, tag or remote reaches the commit it was taken from.
+from tests import prefix_snapshots  # noqa: E402
 
 
 def _load_census_module(name):
@@ -170,10 +173,8 @@ class TheControlIsThePreFixCensus(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        src = subprocess.run(
-            ['git', '-C', ROOT, 'show',
-             '%s:tests/%s.py' % (PRE_FIX_REV, CENSUS_MODULE)],
-            capture_output=True, text=True, check=True).stdout
+        src = prefix_snapshots.read_text(
+            PRE_FIX_REV, 'tests/%s.py' % CENSUS_MODULE)
         assert 'missing_tracked_docs' not in src, (
             'the pinned revision already carries the fix, so this control '
             'measures nothing')

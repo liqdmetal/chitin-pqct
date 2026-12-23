@@ -80,7 +80,6 @@ cannot be told from the other population's AND must lack ``population``,
 import importlib.util
 import math
 import pathlib
-import subprocess
 import sys
 
 import pytest
@@ -89,14 +88,15 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT))
 
+from tests import prefix_snapshots  # noqa: E402
 from pqct import forking_bound as fb  # noqa: E402
 from pqct import fiat_shamir_framework as fs  # noqa: E402
 
 PREFIX_FILE = "pqct/forking_bound.py"
 
-#: The pre-fix COMMIT, never a blob sha: ``git show <blob>:<path>`` exits 128,
-#: so a blob pin leaves the control SKIPPED and a control that skips is not a
-#: control. ``f1ec3fb`` is HEAD before this fix.
+#: The pre-fix COMMIT. Its blob is carried as a frozen snapshot under
+#: tests/fixtures/prefix/, hash-checked by tests/prefix_snapshots.py, because
+#: no ref reaches this commit and ``git show`` fails in a fresh clone.
 PRE_FIX_COMMIT = "f1ec3fb"
 
 PAPER_BITS = 254.45844770660392      # forking_report().soundness_bits, unchanged
@@ -225,23 +225,17 @@ def test_the_shipped_population_labels_are_exactly_the_two():
 # By-value negative control on the pre-fix source.
 # ---------------------------------------------------------------------------
 def _pre_fix_source():
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(ROOT), "show",
-             "%s:%s" % (PRE_FIX_COMMIT, PREFIX_FILE)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0 or not out.stdout.strip():
-        return None
-    return out.stdout
+    """The pre-fix bytes, from a hash-checked frozen snapshot of the blob.
+
+    No ref reaches PRE_FIX_COMMIT, so ``git show`` fails in a fresh clone; the
+    snapshot under tests/fixtures/prefix/ travels with the clone and raises if
+    its bytes no longer hash to the recorded pre-fix blob.
+    """
+    return prefix_snapshots.read_text(PRE_FIX_COMMIT, PREFIX_FILE)
 
 
 def _load_pre_fix():
     source = _pre_fix_source()
-    if source is None:
-        return None
     spec = importlib.util.spec_from_loader("_forking_pre_fix", loader=None)
     module = importlib.util.module_from_spec(spec)
     module.__file__ = str(ROOT / PREFIX_FILE)
@@ -259,8 +253,6 @@ def _load_pre_fix():
 
 def test_control_pre_fix_cannot_distinguish_the_two_populations():
     pre = _load_pre_fix()
-    if pre is None:
-        pytest.skip("pre-fix commit %s not readable here" % PRE_FIX_COMMIT)
     report = pre.forking_report()
     # The defect by value: one report, and no way to ask for or learn the other.
     assert not hasattr(report.shape, "population"), (
@@ -273,8 +265,6 @@ def test_control_pre_fix_cannot_distinguish_the_two_populations():
 
 def test_control_pre_fix_builder_takes_no_population():
     pre = _load_pre_fix()
-    if pre is None:
-        pytest.skip("pre-fix commit %s not readable here" % PRE_FIX_COMMIT)
     with pytest.raises(TypeError):
         pre.chitin_tree(population="sampler")
     # And the fixed tree does take it -- so the control is not testing a name
@@ -285,8 +275,6 @@ def test_control_pre_fix_builder_takes_no_population():
 
 def test_control_pre_fix_source_lacks_the_vocabulary():
     source = _pre_fix_source()
-    if source is None:
-        pytest.skip("pre-fix commit %s not readable here" % PRE_FIX_COMMIT)
     for absent in ("CHALLENGE_POPULATIONS", "population_note",
                    "challenge_population"):
         assert absent not in source, "the pre-fix source already carries %r" % (
