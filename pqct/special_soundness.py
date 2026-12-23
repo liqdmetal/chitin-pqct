@@ -1,4 +1,9 @@
-"""3-special-soundness of the 1-round (statement-bound zeta) variant.
+"""3-special-soundness in x at a FIXED zeta (argued for the 1-round variant).
+
+SCOPE. The checks below run the shipped verifier with zeta fixed to 1 and the
+Fiat-Shamir check off; no statement-bound zeta is derived. They cover the x
+layer of the shipped two-challenge protocol, not its zeta layer. See "Protocol 1
+round structure" in docs/SECURITY_FRAMEWORKS.md.
 
 WHAT MUST BE SHOWN
 ------------------

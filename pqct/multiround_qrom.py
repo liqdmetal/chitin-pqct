@@ -20,10 +20,10 @@ SECOND (E, F, G). So the interactive protocol is
     V -> P : x                            (challenge 2)
     P -> V : responses g, z_g, z_b        (third message)
 
-which is a FIVE-MOVE, TWO-CHALLENGE protocol. The paper's Protocol 1 as
-printed (steps 5-11) shows only x, because the zeta-power aggregation is
-presented as a fixed amortisation weight rather than a verifier move. Once
-zeta is derived by hashing -- and the prover CHOOSES the bit commitments, so
+which is a FIVE-MOVE, TWO-CHALLENGE protocol. The paper prints the same
+structure: step 1 of its Protocol 1 is the verifier sending zeta, and x comes
+later. (Corrected 2026-12-22: this passage said the paper shows only x, from
+reading steps 5-11 without step 1.) Once zeta is derived by hashing -- and the prover CHOOSES the bit commitments, so
 it can grind them -- zeta is adaptively influenced and must be treated as a
 genuine Fiat-Shamir round.
 

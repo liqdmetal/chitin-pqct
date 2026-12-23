@@ -2,6 +2,16 @@
 
 **Review status:** internal pre-university review, not an external audit.
 
+> **Scope and date (note added 2026-12-22).** This review is dated 2026-09-07 in
+> `docs/EXPERIMENT_LOG.md` and entered the repository in its first commit
+> (ac6cd04, 2026-09-08). It covers only the ten modules, one specification and
+> the paper extraction listed below. It did not cover the ring-valued Protocol 1
+> modules already present in that commit, or anything added since, including
+> Protocol 5, the transaction composition, the node, authorization and recovery.
+> IR-003 was revised on 2026-12-08, and IR-005 and IR-006 carry dated notes. The
+> other findings are as first written. Do not read this as a review of the
+> current system.
+
 ## Scope reviewed
 
 - `pqct/parameterization.py`
@@ -86,9 +96,36 @@ The prover harness now rejects a mismatched public bit commitment at its API bou
 
 That check is not a zero-knowledge proof: the verifier cannot establish the relation from a proof alone because the full non-homomorphic Protocol 1 transcript, exact rejection sampling, and extraction argument are not implemented. `E/F/G` objects, response equations, and mutation checks exist; the full relaxed-opening extraction argument and all paper norm distributions remain unverified.
 
+**Note, 2026-12-22.** The finding above describes `pqct/binary_hmc.py`, the
+module in scope, and still holds for it. It is not an inventory of the
+repository. Separate modules hold a ring-valued Protocol 1 whose verifier uses
+public data only (`pqct/binary_protocol1_ring.py`), a prover with two rejection
+stages (`pqct/protocol1_sampled.py`), and three-transcript extraction oracles
+(`pqct/protocol1_extraction.py`, `pqct/three_transcript_extraction.py`). All but
+the last were already in the first commit, outside this review's scope. The
+verifier has refused caller-supplied challenges by default only since
+2026-09-09.
+
+**Still open:** the samplers are finite-support references, not the paper's
+exact laws. The extraction oracles recover relaxed values on toy parameters and
+are not a proof of knowledge soundness. "Not proof-complete" stands.
+
 ### IR-006 — No balance-recovery encryption
 
 HMC hides a message under assumptions; it does not give the account owner a practical decryptable balance. Recovery encryption, key rotation, nonce/state semantics, and authorization remain outside this experiment.
+
+**Note, 2026-12-22.** The absence recorded above is out of date. Reference code
+now exists for recovery encryption (`pqct/recovery.py`, ML-KEM-768 with
+ChaCha20-Poly1305, added 2026-12-06) and for spend authorization
+(`pqct/authorization.py`, ML-DSA-65, added 2026-09-09). The single-process
+`pqct/experimental_node.py` checks those signatures and refuses a repeated txid
+or an already spent note.
+
+**Still open:** no transaction or node code calls the recovery layer. Nothing
+checks that the encrypted amount equals the committed amount, so a sender can
+make them differ (`docs/BALANCE_RECOVERY.md`). Key rotation is unspecified. The
+nonce is bound into the statement, but its uniqueness is enforced by nothing
+(`docs/BINDING_SPEC.md`). None of this code was covered by this review.
 
 ### IR-007 — No production parameter estimate
 

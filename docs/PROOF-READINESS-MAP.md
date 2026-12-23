@@ -377,10 +377,18 @@ Cannot be claimed:
 
 1. Mark docs/BLOCKER_STATUS.md as superseded by HARD_BLOCKER_PROGRESS.md, or
    update it.
+   Done 2026-12-22, after this review, with a dated per-gate note. Line
+   numbers and contents this map cites for that file describe it before then.
 2. Add a scope-and-date banner to INDEPENDENT_REVIEW.md and correct IR-005 and
    IR-006.
+   Done 2026-12-22, after this review, as dated notes; the original findings
+   are unedited. Line numbers this map cites for that file predate the notes.
 3. State in one place which Protocol 1 round structure is shipped and which
    one each soundness sketch addresses.
+   Done 2026-12-22, after this review: "Protocol 1 round structure" in
+   docs/SECURITY_FRAMEWORKS.md. Section 2e calls the sketch and the shipped
+   protocol different objects; more exactly, the sketch covers the x layer of
+   the shipped protocol at a fixed zeta.
 4. Add a Protocol 5 and composition entry to the obligations ledger with
    status open.
    Done 2026-12-22, after this review: entry protocol5-composition-soundness
@@ -389,5 +397,10 @@ Cannot be claimed:
    section 3 does not discriminate end to end (docs/PROTOCOL5.md).
 5. Fix the stale lines in security_budget.py:37 and the 6-sigma wording in
    shvzk_bound.py and fiat_shamir_framework.py (comment and string edits).
+   Done 2026-12-22, after this review.
 6. Record PDF and source hashes, a test log at the review commit, and pinned
    test dependencies.
+   Partly done 2026-12-22, after this review: source hashes are in
+   docs/REVIEW_PACKAGE.md and direct test dependencies in requirements-test.txt.
+   Still open: transitive packages are not pinned, and no test log is recorded,
+   because the suite does not pass from a fresh clone (docs/REVIEW_PACKAGE.md).
