@@ -77,6 +77,7 @@ ALL_TOOLS = (
     "mutate_encoding",
     "mutate_binary_protocol1_ring",
     "mutate_recovery",
+    "mutate_special_soundness",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

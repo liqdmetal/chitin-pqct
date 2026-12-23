@@ -479,3 +479,9 @@ Cannot be claimed:
     `tests/test_mutation_survivors_shape_guards.py` kills 28. The other 11
     cannot change an answer: that file measures five, and the roadmap already
     recorded six. No campaign has an open survivor that a caller could observe.
+19. `special_soundness`, the harness behind hypothesis H6, had no campaign.
+    Done 2026-12-23, after this review: `tools/mutate_special_soundness.py`
+    measures 21 mutants with the control green (19 killed / 2 survived, score
+    0.905). Both survivors were the collision rule and are now killed by
+    `tests/test_mutation_survivors_special_soundness.py`. 51 modules still have
+    no campaign.
