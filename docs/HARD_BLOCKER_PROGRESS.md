@@ -69,12 +69,13 @@
   docs/LINEAR_EQUATION_TRANSCRIPT.md.
 - `pqct.protocol5` is the end-to-end Protocol 5 prover/verifier: ring
   cycle mask, T3/T2' formulas, per-profile tails, two rejection stages
-  with abort/retry, verifier never sees c or r_c. Tested: the
-  mod-q cheat (+16+16-15=17=q at q=17) cannot produce an accepted
-  proof; honest conserved transactions prove and verify at q=12289. The
-  two halves use different moduli, and at q=17 the honest transaction is
-  refused too, so this is not end-to-end discrimination (docs/PROTOCOL5.md). See
-  docs/PROTOCOL5.md. Also fixed a real perf trap: FiniteDiscreteGaussian
+  with abort/retry, verifier never sees c or r_c. Tested at q=12289, k=14:
+  the mod-q cheat (+8192+8192-4095 = 12289 = q) cannot produce an accepted
+  proof, a deterministic cheat transcript fails the f_0 range gate, and an
+  honest conserved transaction proves and verifies at the same modulus.
+  The older q=17 cheat test (+16+16-15=17=q) still refuses, but q=17 refuses
+  honest transactions too and is not evidence of discrimination
+  (docs/PROTOCOL5.md). Also fixed a real perf trap: FiniteDiscreteGaussian
   weights are now cached (tail~940 was recomputing ~240k Decimal exp()
   per sample, timing out 512-attempt runs).
 - `pqct.transaction_proof` composes Protocol 1 (binary) + Protocol 5

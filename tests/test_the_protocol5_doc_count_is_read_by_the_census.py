@@ -112,7 +112,7 @@ def test_control_a_mutated_count_is_attributed_with_the_new_number() -> None:
     """COUNTER-ARM. The census reads whatever number the sentence states."""
     census = _census()
     text = DOC.read_text(encoding="utf-8", errors="replace")
-    mutated = text.replace("## Verified discrimination (13 tests",
+    mutated = text.replace("## Verified discrimination (15 tests",
                            "## Verified discrimination (99 tests", 1)
     assert mutated != text, "the mutation anchor is gone from PROTOCOL5.md"
     attributed, _excluded = census.classify(mutated)

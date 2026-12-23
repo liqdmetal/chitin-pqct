@@ -34,10 +34,11 @@ as a commitment-level, rejection-gated, verifier-private protocol run.
   f/z norms, x*C + D = Com((f_0,f_1..); z). Per-gate booleans exposed
   so failures are diagnosable, not just a bool.
 
-## Verified discrimination (13 tests, `tests/test_protocol5.py`)
+## Verified discrimination (15 tests, `tests/test_protocol5.py`)
 
 The soundness crux: a transaction that balances mod q but NOT over the
-integers must be rejected. The two halves are tested at DIFFERENT moduli:
+integers must be rejected. The original two halves were tested at DIFFERENT
+moduli:
 
 ```text
 honest  +10 +6 -16 = 0 over Z  (q=12289, k=5):
@@ -57,8 +58,17 @@ reconstructed. So the q=17 refusal is not, by itself, evidence that the gate
 tells a cheat from an honest transaction. The f_0 = -17*x algebra holds only
 when responses do not wrap; that case is tested for the integer helper in
 `pqct/linear_equation_transcript.py` (unit challenge, zero mask), where the
-honest columns pass and the overflow cheat is caught. No end-to-end fixture
-yet exhibits both an honest accept and a cheat refusal at the same modulus.
+honest columns pass and the overflow cheat is caught.
+
+Same-modulus discrimination now has a fixture (2026-12-23), at q=12289 and
+k=14 (`Protocol5SameModulusDiscriminationTests`): the honest transaction
+(+5+7-12) proves and passes all four verifier gates, while the mod-q cheat
+(+8192+8192-4095) has weighted_sum = 12289 = q and the prover refuses it
+within 32 attempts. A deterministic cheat transcript at that modulus fails
+the f_0 range gate (`f0_in_range=False`) while its f and z norms pass; the
+commitment equation is not evaluated because the gate refuses first. The
+q=17 case above remains a prover-refusal check only and is not evidence of
+discrimination.
 
 Also tested: ring cycle-mask weighted-sum == 0, reproducibility from
 seed, Fiat-Shamir challenge derivation when verifier gets no explicit x,

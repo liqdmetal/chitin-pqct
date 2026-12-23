@@ -45,7 +45,8 @@ transcript".
    and rejects unless f_0 lies in R_q's centered range. This catches a
    mod-q cheat (sum 2^j c_j == q, i.e. 0 mod q but nonzero over Z)
    WITHOUT the witness. This is the real soundness backstop, tested in
-   test_protocol5.py::Protocol5CheatTests.
+   test_protocol5.py::Protocol5SameModulusDiscriminationTests (honest
+   accept and cheat refusal both at q=12289, k=14).
 
 The CLI demo shows both cheats rejected; at transaction level the
 fail-fast (layer 1) fires first. Layer 2 is what protects a verifier

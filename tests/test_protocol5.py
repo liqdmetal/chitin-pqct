@@ -2,14 +2,17 @@ import unittest
 from decimal import Decimal
 
 from pqct.balance_composition import SignedAmount
+from pqct.balance_composition import build_balance_columns, decompose_unsigned
 from pqct.matrix_generation import generate_hmc_key
-from pqct.protocol5 import Protocol5Error, Protocol5Parameters
+from pqct.protocol1_sampling import XofByteSource, sample_box_ring_vector
+from pqct.protocol5 import Protocol5Error, Protocol5Parameters, Protocol5Proof
 from pqct.protocol5 import compute_sign_max, compute_t3
+from pqct.protocol5 import derive_protocol5_challenge
 from pqct.protocol5 import derive_ring_cycle_mask
 from pqct.protocol5 import protocol5_params_for_lambdas
 from pqct.protocol5 import prove_linear_equation, ring_cycle_mask_weighted_sum_is_zero
 from pqct.protocol5 import verify_linear_equation
-from pqct.ring_commitment import ToyParameters
+from pqct.ring_commitment import RingElement, ToyParameters
 
 
 class RingCycleMaskTests(unittest.TestCase):
@@ -235,6 +238,116 @@ class Protocol5CheatTests(unittest.TestCase):
         )
         self.assertEqual(cols.weighted_sum, self.params.q)
         self.assertFalse(cols.conserved)
+
+
+class Protocol5SameModulusDiscriminationTests(unittest.TestCase):
+    """Honest accept and mod-q cheat refusal at ONE modulus, q=12289."""
+
+    def setUp(self):
+        self.params = ToyParameters(n=8, q=12289, k=1)
+        self.k, self.m = 14, 1
+        self.seed = b"p5-e2e-k14"
+        self.key = generate_hmc_key(self.seed + b"|key", self.params, self.m, self.k)
+        self.honest = (
+            SignedAmount(5, 1), SignedAmount(7, 1), SignedAmount(12, -1),
+        )
+        # 8192 + 8192 - 4095 = 12289 == q: zero mod q, nonzero over Z, and
+        # both 8192 and 4095 fit k=14 bits so the cheat is not out of range.
+        self.cheat = (
+            SignedAmount(8192, 1), SignedAmount(8192, 1), SignedAmount(4095, -1),
+        )
+
+    def _p5_for(self, amounts):
+        return protocol5_params_for_lambdas(
+            tuple(amount.sign for amount in amounts),
+            p=2, w=4, k=self.k, B=1, m=self.m, d=8,
+            phi2=Decimal("4"), phi3=Decimal("4"),
+        )
+
+    def _prove(self, amounts, max_attempts=32):
+        return prove_linear_equation(
+            seed=self.seed, statement=b"e2e-statement", key=self.key,
+            amounts=amounts, bit_width=self.k, p5=self._p5_for(amounts),
+            phi2=Decimal("4"), phi3=Decimal("4"), max_attempts=max_attempts,
+        )
+
+    def test_same_modulus_accepts_honest_and_refuses_the_cheat(self):
+        """Both outcomes at q=12289, k=14: this is end-to-end discrimination."""
+        honest = self._prove(self.honest)
+        self.assertTrue(honest.conserved)
+        verification = verify_linear_equation(
+            statement=b"e2e-statement", key_c=self.key,
+            bit_commitments=honest.bit_commitments, lambdas=honest.lambdas,
+            proof=honest.proof, p5=self._p5_for(self.honest),
+        )
+        self.assertTrue(verification.accepted)
+        self.assertTrue(all((
+            verification.f0_in_range, verification.f_norms_ok,
+            verification.z_norm_ok, verification.commitment_equation_ok,
+        )))
+        cols = build_balance_columns(self.cheat, self.k)
+        self.assertEqual(cols.weighted_sum, self.params.q)
+        self.assertFalse(cols.conserved)
+        with self.assertRaises(Protocol5Error):
+            self._prove(self.cheat, max_attempts=32)
+
+    def test_cheat_transcript_is_refused_by_the_f0_range_gate(self):
+        """A cheat transcript for the same modulus fails f_0's range gate.
+
+        Built with the zero mask and zero D randomness so the transcript is
+        deterministic: every other verifier gate that can be read without the
+        witness still passes, and f0_in_range is the one that refuses.
+        """
+        cols = build_balance_columns(self.cheat, self.k)
+        lambdas = tuple(amount.sign for amount in self.cheat)
+        p5 = self._p5_for(self.cheat)
+        openings = []
+        commitments = []
+        for index, amount in enumerate(self.cheat):
+            opening = sample_box_ring_vector(
+                XofByteSource(self.seed + b"|cheat-rb|" + index.to_bytes(4, "big")),
+                self.params, self.m, p5.B,
+            )
+            bits = tuple(
+                RingElement.from_coeffs(
+                    (bit,) + (0,) * (self.params.n - 1), self.params,
+                )
+                for bit in decompose_unsigned(amount.value, self.k)
+            )
+            openings.append(opening)
+            commitments.append(self.key.commit(bits, opening))
+        r_c = tuple(RingElement.zero(self.params) for _ in range(self.m))
+        for lam, opening in zip(lambdas, openings):
+            r_c = tuple(
+                total.add(value.scalar_mul(lam))
+                for total, value in zip(r_c, opening)
+            )
+        zeros = tuple(RingElement.zero(self.params) for _ in range(self.m))
+        zero_message = tuple(
+            RingElement.zero(self.params) for _ in range(self.k)
+        )
+        commitment_d = self.key.commit(zero_message, zeros)
+        x = derive_protocol5_challenge(
+            b"e2e-statement", self.params, p5, tuple(commitments), commitment_d,
+        )
+        c_elements = tuple(
+            RingElement.from_coeffs(
+                (value,) + (0,) * (self.params.n - 1), self.params,
+            )
+            for value in cols.columns
+        )
+        f_tail = tuple(x.mul(c_element) for c_element in c_elements[1:])
+        z = tuple(x.mul(rc) for rc in r_c)
+        proof = Protocol5Proof(commitment_d, f_tail, z)
+        verification = verify_linear_equation(
+            statement=b"e2e-statement", key_c=self.key,
+            bit_commitments=tuple(commitments), lambdas=lambdas,
+            proof=proof, p5=p5, challenge_x=x,
+        )
+        self.assertFalse(verification.accepted)
+        self.assertFalse(verification.f0_in_range)
+        self.assertTrue(verification.f_norms_ok)
+        self.assertTrue(verification.z_norm_ok)
 
 
 if __name__ == "__main__":
