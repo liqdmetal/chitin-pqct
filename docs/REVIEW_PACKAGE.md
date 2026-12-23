@@ -34,19 +34,21 @@ no DERO integration, no consensus changes.
 ## Reproduce
 
 Direct test dependencies are pinned in `requirements-test.txt`; transitive ones
-are not. From a checkout with full git history, run:
+are not. From a fresh clone with full git history (the anchor census walks the
+reachable commits), run:
 
 ```text
 uv run --python 3.12 --no-project --with-requirements requirements-test.txt python -m pytest tests/ -q
 uv run --python 3.12 --no-project --with-requirements requirements-test.txt python tools/stack_check.py
 ```
 
-**Known gap (2026-12-22): the suite does not pass from a fresh clone.** Some
-control tests read earlier commits and blobs that no branch or tag contains, and
-one reads an untracked scratch file, so their subjects exist only in the author's
-local repository. Those tests fail or error elsewhere, and `tools/stack_check.py`
-fails with them. The failures are missing test subjects, not refuted claims, but
-until they are repaired a reviewer cannot reproduce a passing run.
+**Fresh-clone check (2026-12-22).** The pre-fix control sources are carried as
+hash-checked snapshots under `tests/fixtures/prefix/` (see
+`tests/prefix_snapshots.py`) and the untracked-prose control creates its own
+gitignored probe, so the suite reads no commit or file that exists only in an
+author's checkout. A `git clone --no-local` of the branch ran the test command
+above to green with no skips; `docs/test-log-2026-12-22.txt` records the command,
+environment and result counts of that run.
 
 The stack check is an honesty gate: it rejects prohibited security language,
 requires the paper-number reproduction, runs the synthetic testnet, and

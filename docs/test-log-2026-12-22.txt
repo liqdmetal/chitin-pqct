@@ -1,0 +1,18 @@
+Chitin test log -- 2026-12-22
+
+Commit: 7eaad6c (branch research/rust-vectors)
+Tree: git clone --no-local, so no unreachable local objects or untracked files
+      are present (git cat-file -t returns "Not a valid object name" for
+      9fedc07, 96399aa, f1ec3fb and 265733b, the commits the pre-fix controls
+      used to read). Working tree clean before and after the run.
+Python: 3.12.14 (uv run --no-project --with-requirements requirements-test.txt)
+Direct test dependencies: pytest 9.2.0, pqcrypto 1.0.0, cryptography 51.0.1
+      (requirements-test.txt; transitive packages not pinned)
+
+Command:
+    uv run --python 3.12 --no-project --with-requirements requirements-test.txt
+        python -m pytest tests/ -q -ra -p no:cacheprovider
+
+Result:
+    2340 passed, 2 warnings, 289 subtests passed in 363.47s (0:06:03)
+    exit status 0
