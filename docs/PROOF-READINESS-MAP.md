@@ -447,3 +447,8 @@ Cannot be claimed:
     `tests/test_mutation_survivors_gaussian.py` and
     `tests/test_mutation_survivors_matrix_generation.py` kill all 19. The scores
     in items 10 to 12 are from before those files existed.
+14. The mutation campaign item named `encoding` as un-campaigned.
+    Done 2026-12-23, after this review: `tools/mutate_encoding.py` measures 16
+    mutants against the discovered slice with the control green (15 killed /
+    1 survived, score 0.938). The item now names `binary_protocol1_ring` and
+    `recovery` among the 54 modules that still have no campaign.

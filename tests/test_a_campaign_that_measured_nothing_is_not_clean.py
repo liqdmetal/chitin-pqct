@@ -74,6 +74,7 @@ ALL_TOOLS = (
     "mutate_matrix_generation",
     "mutate_gaussian",
     "mutate_challenge",
+    "mutate_encoding",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

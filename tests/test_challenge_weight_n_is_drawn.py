@@ -35,7 +35,7 @@ byte -- so this fix cannot have changed what the sampler emits.
 
 WHAT THIS IS NOT: not a claim that `challenge.py` is covered. It now has
 `tools/mutate_challenge.py` (measured 6 killed / 6 survived), and the roadmap's
-denial list names only `encoding` as un-campaigned.
+denial list no longer names it as un-campaigned.
 Killing this one hang does not protect the sampler's
 magnitude or degree contract; that is a separate, still-open question.
 """

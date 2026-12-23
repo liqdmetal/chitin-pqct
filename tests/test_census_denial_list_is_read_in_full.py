@@ -97,7 +97,7 @@ def test_the_denial_list_is_read_in_full():
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["encoding"], (
+    assert names == ["binary_protocol1_ring", "recovery"], (
         "the item names four un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check fewer modules while claiming to check the list."
@@ -114,10 +114,10 @@ def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     """
     line = _current_line()
     denied = C.denied_campaigns(line)
-    assert "encoding" in denied, (
-        "encoding is the LAST name the item states and the parser did "
+    assert "recovery" in denied, (
+        "recovery is the LAST name the item states and the parser did "
         "not read it, so a campaign appearing for it could not turn the arm red")
-    assert len(denied) == 1, (
+    assert len(denied) == 2, (
         "the parser read %r, so a campaign on any unread name would be "
         "invisible to this arm" % (denied,))
     # The arm's own predicate, evaluated the way the arm evaluates it.
@@ -197,7 +197,9 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
     pre = _pre_fix_module()
 
     current = pre.denied_campaigns(_current_line())
-    assert current == ["encoding"], (
+    # Two names again (2026-12-23), so the pre-fix parser's truncation to the
+    # LAST name of a comma-and list is visible on the current document too.
+    assert current == ["recovery"], (
         "the pre-fix parser read %r from the current item; it was expected to "
         "read only the LAST name in a comma-and list, which is the defect this "
         "change fixes. If it read all four, this control is not measuring the "
@@ -213,7 +215,7 @@ def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
         "truncated to one there too" % (on_pre,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 1
+    assert len(C.denied_campaigns(_current_line())) == 2
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
