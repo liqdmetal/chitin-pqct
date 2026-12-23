@@ -428,3 +428,9 @@ Cannot be claimed:
    for licensing reasons; their pins remain in docs/REVIEW_PACKAGE.md and the
    upstream audit in docs/REFERENCE_AUDIT.md. The PRESENT rows are the state at
    the reviewed commit 9c6e824, kept as the snapshot they are.
+10. The mutation campaign item named four un-campaigned modules
+    (`challenge`, `encoding`, `gaussian`, `matrix_generation`).
+    Partly done 2026-12-23, after this review: `tools/mutate_matrix_generation.py`
+    measures 14 mutants against the discovered 31-file slice with the control
+    green (8 killed / 6 survived, score 0.571); the three remaining modules are
+    still named as un-campaigned.

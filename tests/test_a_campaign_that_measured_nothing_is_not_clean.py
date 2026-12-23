@@ -71,6 +71,7 @@ ALL_TOOLS = (
     "mutate_balance_transcript", "mutate_balance_composition",
     "mutate_protocol5", "mutate_public_transaction", "mutate_hmc",
     "mutate_parameters", "mutate_ring_commitment", "mutate_protocol1_sampling",
+    "mutate_matrix_generation",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

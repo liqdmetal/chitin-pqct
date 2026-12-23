@@ -2,8 +2,9 @@
 
 WHY THIS FILE EXISTS
 --------------------
-`pqct/matrix_generation.py` is one of four modules `docs/ROADMAP.md` names as
-having NO mutation campaign, and it has no known-answer vector either, so the
+`pqct/matrix_generation.py` was one of the modules `docs/ROADMAP.md` named as
+having NO mutation campaign (it now has `tools/mutate_matrix_generation.py`),
+and it has no known-answer vector either, so the
 one thing a wire format must satisfy -- that what the writer emits the reader
 accepts -- was asserted by nobody.
 
@@ -196,13 +197,16 @@ def test_a_legal_profile_above_n_64_is_still_refused_only_by_the_ceiling():
 # ---------------------------------------------------------------------------
 
 def _load_prefix():
-    if not (ROOT / '.git').exists():
-        raise AssertionError(f'not a git checkout: {ROOT}')
-    source = subprocess.run(
+    proc = subprocess.run(
         ['git', 'cat-file', 'blob', PRE_FIX_BLOB],
         cwd=str(ROOT), capture_output=True, text=True, encoding='utf-8',
-        check=True,
-    ).stdout
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f'cannot read pinned blob {PRE_FIX_BLOB}: {proc.stderr.strip()}'
+        )
+    source = proc.stdout
     assert source.strip(), (
         'the pinned pre-fix blob is empty -- the control would measure nothing')
     name = 'pqct._matrix_generation_pinned_prefix'

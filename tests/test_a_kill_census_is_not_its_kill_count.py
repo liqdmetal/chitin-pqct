@@ -115,7 +115,8 @@ PRE_FIX_BLOB = "90fcd14cfb1360e2fd1ebce6400002a08dbb70c8"
 
 #: The campaigns the item carries. A COUNT, not a floor: a parser that silently
 #: stops matching rows below this number reports green over a smaller population.
-CAMPAIGN_POPULATION = 13
+CAMPAIGN_POPULATION = 14
+PRE_FIX_CAMPAIGN_POPULATION = 13
 
 TOOL_RE = re.compile(r"`tools/(mutate_[a-z0-9_]+)\.py`")
 
@@ -476,10 +477,10 @@ class TheControlIsByValueOnThePreFixRoadmap(unittest.TestCase):
     def test_the_control_parses_the_old_document_before_judging_it(self):
         """A control that fails by ABSENCE is not a control."""
         self.assertEqual(
-            len(self.rows), CAMPAIGN_POPULATION,
+            len(self.rows), PRE_FIX_CAMPAIGN_POPULATION,
             "the pre-fix document yielded %d campaign rows, not %d, so the "
             "arms below would be judging an incomplete parse: %s"
-            % (len(self.rows), CAMPAIGN_POPULATION, sorted(self.rows)))
+            % (len(self.rows), PRE_FIX_CAMPAIGN_POPULATION, sorted(self.rows)))
         row = self.rows["mutate_protocol5"]
         self.assertEqual(
             (row["members"], row["killed"], row["survived"]), (20, 12, 8),

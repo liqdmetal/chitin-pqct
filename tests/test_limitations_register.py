@@ -86,7 +86,7 @@ ANCHORS = [
     # existed: 0 occurrences of "test surface", "coverage", "not covered" or
     # "undefended" in the register, while ROADMAP carries 61 "campaign" and 22
     # "mutation" mentions and four explicit no-campaign denials.
-    ("ROADMAP.md", "`challenge`, `encoding`, `gaussian` and `matrix_generation` "
+    ("ROADMAP.md", "`challenge`, `encoding` and `gaussian` "
                     "have no campaign at all"),
     ("ROADMAP.md", "a campaign whose control fails reports a perfect score in "
                     "exactly the direction that hides a stale instrument"),

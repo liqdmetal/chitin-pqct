@@ -24,8 +24,8 @@ claim an instrument can check:
 
         git ls-files -- pqct/*.py                     72
         (that listing, excluding pqct/__init__.py)    71
-        git ls-files -- tools/mutate_*.py             13
-        modules with no campaign                      58   = 71 - 13
+        git ls-files -- tools/mutate_*.py             14
+        modules with no campaign                      57   = 71 - 14
 
     So the item names FOUR of the FIFTY-EIGHT modules it denies a campaign, and
     the word standing in for the other fifty-four is "numerous". A reader asking
@@ -178,7 +178,8 @@ def stated_population(line):
 
 #: The four names the denial list keeps. A snapshot, not a derived count, so a
 #: parser that under-reads cannot satisfy it by agreeing with itself.
-NAMED = ["challenge", "encoding", "gaussian", "matrix_generation"]
+NAMED = ["challenge", "encoding", "gaussian"]
+PRE_FIX_NAMED = ["challenge", "encoding", "gaussian", "matrix_generation"]
 
 
 def denied_names(line):
@@ -295,7 +296,7 @@ def test_control_the_pre_fix_item_states_no_population():
         "the pre-fix item no longer carries the word this defect turns on, so "
         "the control is not measuring the defect")
     named = denied_names(line)
-    assert named == NAMED, (
+    assert named == PRE_FIX_NAMED, (
         "the pre-fix item named %r, so the control is not measuring the same "
         "denial list" % (named,))
     assert len(uncampaigned()) > len(named), (
@@ -423,8 +424,8 @@ def test_control_the_pre_fix_block_cannot_reproduce_its_figure():
     # disagreed. An earlier draft of this control asserted the ARITHMETIC was
     # wrong, and it failed on its own premise -- exactly the shape the module's
     # own prose warns about, a control that measures the wrong thing.
-    assert pre["mods"] - pre["camps"] == len(uncampaigned()), (
-        "the pre-fix ARITHMETIC no longer reconciles against today's tree "
+    assert pre["mods"] - pre["camps"] == pre["uncamp"], (
+        "the pre-fix ARITHMETIC does not reconcile its own stated figures "
         "(%d - %d vs %d), so this control is measuring a different defect "
         "than the unreproducible-command one it names"
-        % (pre["mods"], pre["camps"], len(uncampaigned())))
+        % (pre["mods"], pre["camps"], pre["uncamp"]))
