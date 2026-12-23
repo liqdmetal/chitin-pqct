@@ -75,6 +75,7 @@ ALL_TOOLS = (
     "mutate_gaussian",
     "mutate_challenge",
     "mutate_encoding",
+    "mutate_binary_protocol1_ring",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

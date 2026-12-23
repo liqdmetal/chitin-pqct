@@ -450,7 +450,13 @@ Cannot be claimed:
 14. The mutation campaign item named `encoding` as un-campaigned.
     Done 2026-12-23, after this review: `tools/mutate_encoding.py` measures 16
     mutants against the discovered slice with the control green (15 killed /
-    1 survived, score 0.938). The item now names `binary_protocol1_ring` and
-    `recovery` among the 54 modules that still have no campaign.
+    1 survived, score 0.938). The item then named `binary_protocol1_ring` and
+    `recovery` among the 54 modules that still had no campaign.
     `tests/test_mutation_survivors_encoding.py` has since killed the survivor;
     the score is from before that file existed.
+15. `binary_protocol1_ring`, the shipped Protocol 1 prover and verifier, had no
+    mutation campaign.
+    Done 2026-12-23, after this review: `tools/mutate_binary_protocol1_ring.py`
+    measures 28 mutants with the control green (9 killed / 19 survived, score
+    0.321). The shipped module refuses all 19; no test in the slice noticed the
+    checks being removed. 53 modules still have no campaign.
