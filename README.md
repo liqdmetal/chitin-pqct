@@ -79,7 +79,8 @@ From Git Bash:
 
 ```bash
 cd <repo>
-python -m unittest discover -s tests -v
+uv run --python 3.12 --no-project --with-requirements requirements-test.lock python -m pytest tests/ -q
+uv run --python 3.12 --no-project --with-requirements requirements-test.lock python tools/stack_check.py
 ```
 
 ## Work sequence

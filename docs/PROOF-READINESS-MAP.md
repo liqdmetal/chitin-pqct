@@ -407,5 +407,12 @@ Cannot be claimed:
    stack check 7/7 green). No log was produced at the original review commit: a
    clean checkout of that commit still carries the control tests that read
    commits no ref reaches, and tests/test_replay_guard_scope_is_stated.py fails
-   there for that reason (confirmed 2026-12-22), so the fix commit's log is the
-   reproducible one.
+   there for that reason (confirmed 2026-12-22), so the fix commit's log is
+   the reproducible one.
+7. Pin the build: `requirements.txt` stated only lower bounds and the
+   documented reproduce command was unittest-based.
+   Done 2026-12-23, after this review: requirements.txt pins the exact runtime
+   versions (pqcrypto==1.0.0, cryptography==51.0.1) matching
+   requirements-test.lock, and README.md and TRANSACTION_BOUNDARIES_V2.md give
+   the locked pytest and stack_check commands. pyproject deliberately declares
+   no dependencies, so uv.lock still covers only the project itself.

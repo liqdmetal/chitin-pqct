@@ -1,2 +1,4 @@
-pqcrypto>=1.0.0
-cryptography>=51.0.1
+# Runtime dependencies, pinned to the versions exercised by tests and CI.
+# The full test closure with hashes is in requirements-test.lock.
+pqcrypto==1.0.0
+cryptography==51.0.1

@@ -107,7 +107,9 @@ modulus says nothing about its security or whether the full parameter set is val
 
 ## Verification
 
-Run `python -m unittest discover -s tests -q`, then `python tools/stack_check.py`
+Run `uv run --python 3.12 --no-project --with-requirements requirements-test.lock
+python -m pytest tests/ -q`, then `uv run --python 3.12 --no-project
+--with-requirements requirements-test.lock python tools/stack_check.py`
 in an environment with the project's test dependencies. `tools/run_testnet.py`
 now transmits complete public proof and signature bytes through the in-process
 node API, checks ownership/provenance/unproved outputs/proof corruption/replay/
