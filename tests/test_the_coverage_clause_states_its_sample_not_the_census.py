@@ -91,7 +91,7 @@ NUMBER_WORDS = {
     "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
     "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
     "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
-    "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-one": 21,
 }
 
 
@@ -132,7 +132,7 @@ def campaigns_on_disk() -> set[str]:
 
 
 def stated_population(clause: str) -> int:
-    m = re.search(r"`tools/`\s+holds\s+([A-Za-z]+)\s+`mutate_", clause)
+    m = re.search(r"`tools/`\s+holds\s+([A-Za-z]+(?:-[A-Za-z]+)?)\s+`mutate_", clause)
     assert m, "the clause states no population for `tools/`"
     word = m.group(1).lower()
     assert word in NUMBER_WORDS, f"population stated as {word!r}, not a number word"
@@ -144,7 +144,7 @@ def named_campaigns(clause: str) -> set[str]:
 
 
 def stated_read_fraction(clause: str) -> tuple[int, int]:
-    m = re.search(r"has read ([a-z]+) of ([a-z]+)", clause)
+    m = re.search(r"has read ([a-z]+(?:-[a-z]+)?) of ([a-z]+(?:-[a-z]+)?)", clause)
     assert m, "the clause states no 'has read X of Y' fraction"
     a, b = m.group(1).lower(), m.group(2).lower()
     assert a in NUMBER_WORDS and b in NUMBER_WORDS, f"fraction {a}/{b} is not numeric"
@@ -217,9 +217,9 @@ def test_control_a_clause_naming_every_campaign_is_accepted():
     disk = sorted(campaigns_on_disk())
     clause = (
         "the campaigns named here are a SAMPLE of the item, not its census -- "
-        "MEASURED 2026-12-23 against this tree, `tools/` holds TWENTY "
-        "`mutate_*.py` files, and a reader who stops here has read twenty of "
-        "twenty: " + ", ".join(f"`{c}`" for c in disk)
+        "MEASURED 2026-12-23 against this tree, `tools/` holds TWENTY-ONE "
+        "`mutate_*.py` files, and a reader who stops here has read twenty-one of "
+        "twenty-one: " + ", ".join(f"`{c}`" for c in disk)
     )
     assert stated_population(clause) == len(disk)
     assert len(named_campaigns(clause)) == len(disk)

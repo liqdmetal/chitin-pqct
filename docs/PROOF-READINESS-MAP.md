@@ -485,3 +485,10 @@ Cannot be claimed:
     0.905). Both survivors were the collision rule and are now killed by
     `tests/test_mutation_survivors_special_soundness.py`. 51 modules still have
     no campaign.
+20. `protocol1_family`, the rewinding harness for the Protocol 1 extractor, had
+    no campaign. Done 2026-12-23, after this review:
+    `tools/mutate_protocol1_family.py` measures 28 mutants with the control
+    green (4 killed / 24 survived, score 0.143). Every wraparound mutant
+    survived because the one boundary test was refused at the shape gate before
+    the audit ran. `tests/test_mutation_survivors_protocol1_family.py` kills all
+    24. 50 modules still have no campaign.

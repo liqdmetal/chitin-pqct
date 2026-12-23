@@ -97,7 +97,7 @@ def test_the_denial_list_is_read_in_full():
     """
     line = _current_line()
     names = C.denied_campaigns(line)
-    assert names == ["protocol1_family", "zeta_grinding"], (
+    assert names == ["security_budget", "zeta_grinding"], (
         "the item names four un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check fewer modules while claiming to check the list."
