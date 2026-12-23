@@ -73,7 +73,7 @@ claims nothing about the matrices -- it checks the body LENGTH only.
 What is STILL open, unchanged: the bytes themselves. `encode()` continues to
 publish `params.k` beside `ring_rows`, so a reader that trusts `k` alone
 still computes the wrong shape, and the constructor check that would forbid
-the contradiction is still the 68-site wire change deferred below. The
+the contradiction is still the 69-site wire change deferred below. The
 decoder makes the contradiction OBSERVABLE, which is a different thing from
 making it impossible.
 
@@ -107,13 +107,13 @@ making it impossible.
 The narrowest honest fix is a constructor check: refuse an `HMCKey` whose
 `params.k` is not equal to `ring_rows`, or stop publishing `params.k` in the
 params header. Both change serialized bytes, because `HMCKey` is constructed at
-**68 call sites** — 56 in `tests/`, 8 in `tools/`, 4 in `pqct/`, across 34
+**69 call sites** — 57 in `tests/`, 8 in `tools/`, 4 in `pqct/`, across 35
 distinct files. That figure is a dated measurement, not a constant: this
 section originally said "54 `HMCKey(` sites" and 54 was a true count of the
 `tests/` + `pqct/` slice at `6f0bc05`, the commit that wrote it — but the
 sentence named "the fixtures", which is `tests/` alone (50 then), and it said
 nothing about the slice, so the number could not be re-checked against the
-claim it was making. Re-measured 2026-11-29 over the whole tree, and the count
+claim it was making. Re-measured 2026-12-23 over the whole tree, and the count
 is now pinned by `tests/test_hmckey_site_count.py` rather than retyped here.
 So it is a deliberate API decision rather than a cleanup — and
 this repo is at the `research/rust-vectors` boundary where a wire change needs

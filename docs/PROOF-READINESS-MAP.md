@@ -460,3 +460,5 @@ Cannot be claimed:
     measures 28 mutants with the control green (9 killed / 19 survived, score
     0.321). The shipped module refuses all 19; no test in the slice noticed the
     checks being removed. 53 modules still have no campaign.
+    `tests/test_mutation_survivors_binary_protocol1_ring.py` has since killed
+    all 19; the score is from before that file existed.

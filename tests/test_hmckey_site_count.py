@@ -19,6 +19,14 @@ landed with one `HMCKey(` fixture of its own:
 
 That is a REAL addition, not drift: the hmc boundary pin constructs its own
 key, so the deferred wire change grew by one site and one file.
+
+RE-MEASURED 2026-12-23, after
+`tests/test_mutation_survivors_binary_protocol1_ring.py` landed with one
+`HMCKey(` fixture of its own, again a real addition:
+
+    HMCKey( call sites   69      57 in tests/, 8 in tools/, 4 in pqct/
+    distinct files       35
+
     HMCKey class defs     1      pqct/hmc.py:81  (excluded, it is the class)
 
 The same census at 2026-11-29, when this pin was written, was 66 sites across
@@ -194,7 +202,7 @@ def test_the_census_read_the_whole_tree():
 def test_the_call_site_total_matches_the_measured_figure():
     """THE GUARD. Pre-fix this compares 64 against a stated 54."""
     result = census()
-    assert result["total"] == 68, (
+    assert result["total"] == 69, (
         "the tree now constructs HMCKey at %d call sites, and this figure is "
         "what says how large the deferred wire change is. Raise the number in "
         "the test AND in docs/RING_PARAMETER_K.md together, with the date, or "
@@ -205,7 +213,7 @@ def test_the_call_site_total_matches_the_measured_figure():
 def test_the_per_directory_breakdown_matches():
     """A total with no denominator is the defect this file exists to fix."""
     result = census()
-    assert result["by_dir"] == {"tests": 56, "tools": 8, "pqct": 4}, (
+    assert result["by_dir"] == {"tests": 57, "tools": 8, "pqct": 4}, (
         "the slice breakdown moved; the deferred wire change is sized by "
         "where these sites live, not only by how many there are: %r"
         % (result["by_dir"],))
@@ -213,8 +221,8 @@ def test_the_per_directory_breakdown_matches():
 
 def test_the_distinct_file_count_matches():
     result = census()
-    assert len(result["files_with_sites"]) == 34, (
-        "HMCKey is constructed in %d distinct file(s) (measured 34); the "
+    assert len(result["files_with_sites"]) == 35, (
+        "HMCKey is constructed in %d distinct file(s) (measured 35); the "
         "re-pinning cost of a wire change is per-file as well as per-site"
         % (len(result["files_with_sites"]),))
 
@@ -250,7 +258,7 @@ def test_the_document_states_the_slice() -> None:
 
 def test_the_document_names_the_distinct_file_count():
     text = _doc_text()
-    assert re.search(r"34\s*\ndistinct files|34 distinct files", text), (
+    assert re.search(r"35\s*\ndistinct files|35 distinct files", text), (
         "the document no longer states the number of distinct files holding "
         "an HMCKey construction")
 
