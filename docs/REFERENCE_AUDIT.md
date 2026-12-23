@@ -6,7 +6,7 @@
 
 ## Verification performed
 
-- Cloned the public repository at the current default branch.
+- Cloned the public repository at its default branch. The commit was not recorded at the time; the vendored tree (git tree c75b7e1b80b7fb6ce6e75a49c2df0b3eb895f1ba) was later matched to upstream commit 4975ff403b33c1782df3e591403c8fbcf695235e (2023-01-10).
 - Confirmed the repository README explicitly labels the code a **toy implementation** and says not to use it in production.
 - Confirmed the checkout is clean and tracks `origin/master`.
 - Read the balance-proof and linear-equation implementation paths.

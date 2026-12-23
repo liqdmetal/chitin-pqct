@@ -25,16 +25,19 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Many tests read earlier commits and blobs as controls.
+          fetch-depth: 0
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
-          # Validate the lockfile instead of silently re-resolving it; the
-          # suite is research code where exact dependency versions matter.
+          # uv.lock covers only the project itself; the direct test
+          # dependencies are pinned in requirements-test.txt.
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - name: Run tests
         # The project declares zero dependencies by design (research
-        # reference model), so the test-only requirements — pytest and the
-        # pqcrypto backend the authorization tests exercise — are layered in
-        # ephemerally at run time instead of being pinned in pyproject.
-        run: uv run --python ${{ matrix.python-version }} --with pytest --with pqcrypto pytest
+        # reference model), so the test requirements — pytest, pqcrypto
+        # (authorization, recovery) and cryptography (recovery) — are pinned
+        # in requirements-test.txt and layered in ephemerally at run time.
+        run: uv run --python ${{ matrix.python-version }} --with-requirements requirements-test.txt pytest

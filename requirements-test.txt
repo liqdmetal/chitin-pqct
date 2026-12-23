@@ -1,0 +1,6 @@
+# Direct test dependencies, pinned. Not package dependencies: pyproject.toml
+# declares none by design. Resolved 2026-12-22 by uv 0.12.13; transitive
+# packages are not pinned here.
+pytest==9.2.0
+pqcrypto==1.0.0
+cryptography==51.0.1

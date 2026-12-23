@@ -33,16 +33,36 @@ no DERO integration, no consensus changes.
 
 ## Reproduce
 
-From a clean checkout, use the repository's pinned Python environment and run:
+Direct test dependencies are pinned in `requirements-test.txt`; transitive ones
+are not. From a checkout with full git history, run:
 
 ```text
-python -m pytest tests/ -q
-python tools/stack_check.py
+uv run --python 3.12 --no-project --with-requirements requirements-test.txt python -m pytest tests/ -q
+uv run --python 3.12 --no-project --with-requirements requirements-test.txt python tools/stack_check.py
 ```
+
+**Known gap (2026-12-22): the suite does not pass from a fresh clone.** Some
+control tests read earlier commits and blobs that no branch or tag contains, and
+one reads an untracked scratch file, so their subjects exist only in the author's
+local repository. Those tests fail or error elsewhere, and `tools/stack_check.py`
+fails with them. The failures are missing test subjects, not refuted claims, but
+until they are repaired a reviewer cannot reproduce a passing run.
 
 The stack check is an honesty gate: it rejects prohibited security language,
 requires the paper-number reproduction, runs the synthetic testnet, and
 requires the final verdict to remain non-claimable.
+
+## Source pins
+
+| material | identifier |
+|---|---|
+| Gao et al., ePrint 2021/1674, the PDF consulted (943,511 bytes) | sha256 71953d3c58be5432e5f48efa1772be1b4bb896d7a5b643645b821a3a3defb11e |
+| text extraction of that PDF, with LF endings (126,963 bytes) | sha256 71a9b23ab725e7df9e9cc8e7108b9cb8126494dc039125f2607d7db1edda567d |
+| GoldSaintEagle/RingCT_Implementation | upstream commit 4975ff403b33c1782df3e591403c8fbcf695235e, tree c75b7e1b80b7fb6ce6e75a49c2df0b3eb895f1ba |
+
+The PDF hash identifies the copy used here; it has not been compared with the
+file ePrint serves. A Windows checkout may rewrite the text file with CRLF
+endings, which changes its hash. The copies may not be present in every branch.
 
 ## Questions for an external cryptographer
 
