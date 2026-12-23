@@ -20,8 +20,6 @@ import sys
 # when this script is run directly from tools/.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-getcontext().prec = 60
-
 PHI1 = Decimal(15)
 PHI2 = Decimal(15)
 B = Decimal(1)
@@ -90,6 +88,8 @@ def eq2_rhs(s: int) -> Decimal:
 
 
 if __name__ == "__main__":
+    # Not at import: the context belongs to whoever imports this module.
+    getcontext().prec = 60
     print("paper's printed targets (S=2): 2*gamma_bin ~ 2.86e14, min{q,...} ~ 4.10e14")
     print()
     print("UNREDUCED Theorem 1 bound (phi=15):", f"{gamma_bin_theorem1(S):.4e}")

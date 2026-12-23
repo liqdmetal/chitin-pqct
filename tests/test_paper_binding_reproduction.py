@@ -1,5 +1,6 @@
 import sys
 import os
+import subprocess
 import unittest
 from decimal import Decimal
 
@@ -9,6 +10,20 @@ from tools.reproduce_paper_binding import (
     PHI1, PHI2, B, D, W, P, N_MOD, M, K, S, Q, DELTA,
     b_amor, b_bin, eq2_rhs, gamma_bin_reduced, gamma_bin_theorem1, kappa,
 )
+
+
+class ImportSideEffectTests(unittest.TestCase):
+    def test_importing_the_tool_leaves_the_callers_precision_alone(self):
+        """`pqct.gaussian` sets 80 digits when it is imported. This tool used to
+        set 60 at import, so whichever test file loaded it second changed the
+        figures of every later test in the process."""
+        code = ("import decimal, pqct.gaussian; before = decimal.getcontext().prec; "
+                "import tools.reproduce_paper_binding; "
+                "print(before, decimal.getcontext().prec)")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        done = subprocess.run([sys.executable, "-c", code], cwd=root,
+                              capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout.split(), ["80", "80"])
 
 
 class PaperBindingReproductionTests(unittest.TestCase):
