@@ -505,3 +505,10 @@ Cannot be claimed:
     the high end of the range, none of which the shipped budget exercises.
     `tests/test_mutation_survivors_security_budget.py` kills all 7. 48 modules
     still have no campaign.
+23. `protocol1_extraction`, the Protocol 1 extractor, had no campaign. Done
+    2026-12-23, after this review: `tools/mutate_protocol1_extraction.py`
+    measures 35 mutants with the control green (10 killed / 25 survived, score
+    0.286). The tests naming the module compared the extractor with itself and
+    did not open the extracted commitments.
+    `tests/test_mutation_survivors_protocol1_extraction.py` opens every one and
+    kills all 25. 47 modules still have no campaign.

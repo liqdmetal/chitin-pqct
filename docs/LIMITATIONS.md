@@ -39,7 +39,7 @@ were never one thing. Three are NOT bound, and one of those cannot be:
 | field | state | why |
 |---|---|---|
 | account | **NOT BOUND** | no account identifier exists; `account_count` is `len(config.signs)`, a count of +1/-1 role markers naming nobody |
-| asset | **NOT BOUND** | neither word occurs in any module under `pqct/`; two assets over one ring share every commitment domain. Closing it is a wire and profile change across 73 construction sites |
+| asset | **NOT BOUND** | neither word occurs in any module under `pqct/`; two assets over one ring share every commitment domain. Closing it is a wire and profile change across 75 construction sites |
 | epoch | **NOT BOUND** | a transaction is epoch-free |
 | next state | **NOT BOUND, and cannot be** | computed by the node AFTER acceptance, so a sender cannot bind a value that does not exist until after the event it describes |
 
@@ -67,7 +67,7 @@ made, **nothing may describe the envelope nonce as replay protection.**
 | Toy parameters are used throughout the transcripts: **not a security claim**. | `docs/BALANCE_TRANSCRIPT.md` |
 | The reference Gaussian sampler's correctness is **thread-local, not global**: `_uniform_unit` returns `1 - 2^-256`, which stays below 1.0 only at `decimal` precision >= 78 (`PRECISION_WHERE_UNIT_STAYS_BELOW_ONE`), and `decimal` contexts are THREAD-LOCAL — a pool worker starts at the default 28 digits, where the draw rounds to exactly 1.0 and the clamp fires (measured real +13 against mutant -13 at prec 28 and 60, silent at 78 and 80). A sampler that is correct in the thread that imported it and biased in a pool worker is a live hazard, not a curiosity. | `docs/ROADMAP.md` |
 | The rejection loop in `_uniform_bounded` **loops rather than raises** on a degenerate stream: a source whose counter does not advance makes it redraw the same candidate forever, measured twice as a 600 s timeout. So the code's response to a degenerate stream is to LOOP rather than to raise, which is a fact about the shipped sampler and not only about the mutant, and a caller has no way to bound it. | `docs/ROADMAP.md` |
-| The test surface is **not covered** for two modules that have **no mutation campaign at all**: `fiat_shamir_framework` and `protocol1_extraction` have no campaign at all. A module nobody has campaigned is not a module checked and found sound — it is one nobody has measured, and the roadmap states the denial so it stays checkable. | `docs/ROADMAP.md` |
+| The test surface is **not covered** for two modules that have **no mutation campaign at all**: `authorization` and `fiat_shamir_framework` have no campaign at all. A module nobody has campaigned is not a module checked and found sound — it is one nobody has measured, and the roadmap states the denial so it stays checkable. | `docs/ROADMAP.md` |
 | A mutation score is **not a coverage claim**, and a score whose control failed is **void**: a campaign whose control fails reports a perfect score in exactly the direction that hides a stale instrument. The published scores (0.269, 0.381, 0.417, 0.588, 0.636) measure how much of each module is **undefended**, not how much is defended, and `protocol1_sampling`'s 0.269 is itself **stale** — taken over a slice that did not contain the pins added since. | `docs/ROADMAP.md` |
 
 The secret-COMPARISON layer is the one part that is hardened here (both keypair
