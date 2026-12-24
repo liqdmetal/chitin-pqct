@@ -564,3 +564,11 @@ Cannot be claimed:
     could drop the key from its hash or come out as zero.
     `tests/test_mutation_survivors_reduced_transcript.py` kills all 33. 40
     modules still have no campaign.
+31. `rejection_sampling`, the rejection-sampling reference mechanics, had no
+    campaign. Done 2026-12-24, after this review:
+    `tools/mutate_rejection_sampling.py` measures 23 mutants with the control
+    green (9 killed / 14 survived, score 0.391). The ratio's arithmetic was
+    pinned; no test ever turned a candidate away, so `accept_candidate` could
+    accept everything.
+    `tests/test_mutation_survivors_rejection_sampling.py` kills all 14. 39
+    modules still have no campaign.
