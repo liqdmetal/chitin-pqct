@@ -512,3 +512,11 @@ Cannot be claimed:
     did not open the extracted commitments.
     `tests/test_mutation_survivors_protocol1_extraction.py` opens every one and
     kills all 25. 47 modules still have no campaign.
+24. `authorization`, the spend-authorization layer, had no campaign. Done
+    2026-12-24, after this review: `tools/mutate_authorization.py` measures 57
+    mutants with the control green (33 killed / 24 survived, score 0.579). The
+    tests naming the module did not pin the hashed bytes, so domains, length
+    prefixes and set labels could be dropped, and they never asked the
+    registry about a note already spent.
+    `tests/test_mutation_survivors_authorization.py` kills all 24. 46 modules
+    still have no campaign.

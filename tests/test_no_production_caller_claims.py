@@ -129,11 +129,21 @@ DOCUMENTED_PRODUCTION_SITES = {
 #: control that must see the pre-fix blob answer with the bare phrase. Again NO
 #: call was added to production code: the production figure for this name is
 #: still zero and is asserted by its own arm above.
+#:
+#: `authorize_spend` moved 13 -> 14, `address_for` 1 -> 2 and
+#: `authorization_message` 9 -> 13 on 2026-12-24, and the delta is recorded for
+#: the same reason. tests/test_mutation_survivors_authorization.py, which closes
+#: the survivors of the `authorization` mutation campaign, adds exactly these
+#: calls: one `authorize_spend` (an output that was already spent), one
+#: `address_for` (the address against a second implementation), and four
+#: `authorization_message` (one in the loop against a second implementation,
+#: two in the statement re-grouping arm, one to build the message the spent-
+#: output arm signs). NO call was added to production code.
 DOCUMENTED_TEST_CALLERS = {
     "check_and_record": 29,
-    "authorize_spend": 13,
-    "address_for": 1,
-    "authorization_message": 9,
+    "authorize_spend": 14,
+    "address_for": 2,
+    "authorization_message": 13,
 }
 
 #: `address_for`'s own documentation says it is reachable only from

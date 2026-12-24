@@ -82,6 +82,7 @@ ALL_TOOLS = (
     "mutate_zeta_grinding",
     "mutate_security_budget",
     "mutate_protocol1_extraction",
+    "mutate_authorization",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
