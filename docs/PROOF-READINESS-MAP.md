@@ -547,3 +547,12 @@ Cannot be claimed:
     died: three formula terms and fifteen published or pass-through lines.
     `tests/test_mutation_survivors_qrom_bound.py` kills all 18. 42 modules
     still have no campaign.
+29. `quantum_rewinding`, the six Corollary 13 hypothesis checks, had no
+    campaign. Done 2026-12-24, after this review:
+    `tools/mutate_quantum_rewinding.py` measures 20 mutants with the control
+    green (2 killed / 18 survived, score 0.1, the lowest recorded so far). The
+    tests naming the module ran the checks only where all six hold, so a
+    check replaced by the constant True passed.
+    `tests/test_mutation_survivors_quantum_rewinding.py` shows each check a
+    case where it must fail and kills all 18. H5 cannot return False for any
+    number: it holds or raises. 41 modules still have no campaign.
