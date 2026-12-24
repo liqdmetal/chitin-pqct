@@ -534,3 +534,10 @@ Cannot be claimed:
     with the fields they are rounded from.
     `tests/test_mutation_survivors_forking_bound.py` kills all 14. 44 modules
     still have no campaign.
+27. `multiround_qrom`, the multi-round Fiat-Shamir analysis, had no campaign.
+    Done 2026-12-24, after this review: `tools/mutate_multiround_qrom.py`
+    measures 35 mutants with the control green (21 killed / 14 survived, score
+    0.6). Eleven survivors were lines of the comparison's summary that no test
+    compared block by block.
+    `tests/test_mutation_survivors_multiround_qrom.py` kills all 14. 43
+    modules still have no campaign.

@@ -85,6 +85,7 @@ ALL_TOOLS = (
     "mutate_authorization",
     "mutate_fiat_shamir_framework",
     "mutate_forking_bound",
+    "mutate_multiround_qrom",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
