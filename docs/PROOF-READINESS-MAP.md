@@ -527,3 +527,10 @@ Cannot be claimed:
     in `summary()`, whose figures no test compared with the properties.
     `tests/test_mutation_survivors_fiat_shamir_framework.py` kills all 14.
     45 modules still have no campaign.
+26. `forking_bound`, the forking-lemma bound, had no campaign. Done
+    2026-12-24, after this review: `tools/mutate_forking_bound.py` measures 40
+    mutants with the control green (26 killed / 14 survived, score 0.65).
+    Nine survivors were published lines of the report that no test compared
+    with the fields they are rounded from.
+    `tests/test_mutation_survivors_forking_bound.py` kills all 14. 44 modules
+    still have no campaign.

@@ -84,6 +84,7 @@ ALL_TOOLS = (
     "mutate_protocol1_extraction",
     "mutate_authorization",
     "mutate_fiat_shamir_framework",
+    "mutate_forking_bound",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
