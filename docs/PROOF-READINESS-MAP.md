@@ -556,3 +556,11 @@ Cannot be claimed:
     `tests/test_mutation_survivors_quantum_rewinding.py` shows each check a
     case where it must fail and kills all 18. H5 cannot return False for any
     number: it holds or raises. 41 modules still have no campaign.
+30. `reduced_transcript`, the toy reduced-transcript harness, had no
+    campaign. Done 2026-12-24, after this review:
+    `tools/mutate_reduced_transcript.py` measures 40 mutants with the control
+    green (7 killed / 33 survived, score 0.175). The tests naming the module
+    tripped no gate and never compared the challenge with anything, so it
+    could drop the key from its hash or come out as zero.
+    `tests/test_mutation_survivors_reduced_transcript.py` kills all 33. 40
+    modules still have no campaign.

@@ -88,6 +88,7 @@ ALL_TOOLS = (
     "mutate_multiround_qrom",
     "mutate_qrom_bound",
     "mutate_quantum_rewinding",
+    "mutate_reduced_transcript",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
