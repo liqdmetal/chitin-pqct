@@ -90,6 +90,7 @@ ALL_TOOLS = (
     "mutate_quantum_rewinding",
     "mutate_reduced_transcript",
     "mutate_rejection_sampling",
+    "mutate_relaxation_binding",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

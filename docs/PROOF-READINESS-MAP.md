@@ -572,3 +572,12 @@ Cannot be claimed:
     accept everything.
     `tests/test_mutation_survivors_rejection_sampling.py` kills all 14. 39
     modules still have no campaign.
+32. `relaxation_binding`, the relaxation-binding accounting, had no campaign.
+    Done 2026-12-24, after this review:
+    `tools/mutate_relaxation_binding.py` measures 38 mutants with the control
+    green (12 killed / 26 survived, score 0.316). The tests naming the module
+    assert inequalities with room to spare, so the collision norm could be
+    measured over the wrong vector.
+    `tests/test_mutation_survivors_relaxation_binding.py` uses hand-written
+    equalities and kills all 26. `factors_match` is an identity in p and does
+    not read gamma_bin. 38 modules still have no campaign.

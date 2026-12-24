@@ -91,7 +91,7 @@ NUMBER_WORDS = {
     "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
     "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
     "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
-    "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-one": 21, "twenty-two": 22, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27, "twenty-eight": 28, "twenty-nine": 29, "thirty": 30, "thirty-one": 31, "thirty-two": 32,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-one": 21, "twenty-two": 22, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27, "twenty-eight": 28, "twenty-nine": 29, "thirty": 30, "thirty-one": 31, "thirty-two": 32, "thirty-three": 33,
 }
 
 
@@ -217,9 +217,9 @@ def test_control_a_clause_naming_every_campaign_is_accepted():
     disk = sorted(campaigns_on_disk())
     clause = (
         "the campaigns named here are a SAMPLE of the item, not its census -- "
-        "MEASURED 2026-12-23 against this tree, `tools/` holds THIRTY-TWO "
-        "`mutate_*.py` files, and a reader who stops here has read thirty-two of "
-        "thirty-two: " + ", ".join(f"`{c}`" for c in disk)
+        "MEASURED 2026-12-23 against this tree, `tools/` holds THIRTY-THREE "
+        "`mutate_*.py` files, and a reader who stops here has read thirty-three of "
+        "thirty-three: " + ", ".join(f"`{c}`" for c in disk)
     )
     assert stated_population(clause) == len(disk)
     assert len(named_campaigns(clause)) == len(disk)
