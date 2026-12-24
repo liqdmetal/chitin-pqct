@@ -541,3 +541,9 @@ Cannot be claimed:
     compared block by block.
     `tests/test_mutation_survivors_multiround_qrom.py` kills all 14. 43
     modules still have no campaign.
+28. `qrom_bound`, the QROM bound, had no campaign. Done 2026-12-24, after
+    this review: `tools/mutate_qrom_bound.py` measures 35 mutants with the
+    control green (17 killed / 18 survived, score 0.486). More survived than
+    died: three formula terms and fifteen published or pass-through lines.
+    `tests/test_mutation_survivors_qrom_bound.py` kills all 18. 42 modules
+    still have no campaign.
