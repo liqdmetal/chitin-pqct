@@ -520,3 +520,10 @@ Cannot be claimed:
     registry about a note already spent.
     `tests/test_mutation_survivors_authorization.py` kills all 24. 46 modules
     still have no campaign.
+25. `fiat_shamir_framework`, the Fiat-Shamir obligation ledger, had no
+    campaign. Done 2026-12-24, after this review:
+    `tools/mutate_fiat_shamir_framework.py` measures 50 mutants with the
+    control green (36 killed / 14 survived, score 0.72). Seven survivors were
+    in `summary()`, whose figures no test compared with the properties.
+    `tests/test_mutation_survivors_fiat_shamir_framework.py` kills all 14.
+    45 modules still have no campaign.
