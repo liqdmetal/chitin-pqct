@@ -91,6 +91,7 @@ ALL_TOOLS = (
     "mutate_reduced_transcript",
     "mutate_rejection_sampling",
     "mutate_relaxation_binding",
+    "mutate_ring_challenge",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

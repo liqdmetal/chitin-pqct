@@ -581,3 +581,13 @@ Cannot be claimed:
     `tests/test_mutation_survivors_relaxation_binding.py` uses hand-written
     equalities and kills all 26. `factors_match` is an identity in p and does
     not read gamma_bin. 38 modules still have no campaign.
+33. `ring_challenge`, the ring challenge derivation, had no campaign. Done
+    2026-12-24, after this review: `tools/mutate_ring_challenge.py` measures
+    21 mutants with the control green (9 killed / 12 survived, score 0.429).
+    The challenge could stop binding its domain, the only path by which a
+    Protocol 1 profile's `challenge_domain` reaches it, and neither the slice
+    nor the wider set of files exercising Protocol 1 and the transaction
+    proof noticed (measured; see the roadmap).
+    `tests/test_mutation_survivors_ring_challenge.py` checks the seed against
+    a second implementation and kills all 12. 37 modules still have no
+    campaign.
