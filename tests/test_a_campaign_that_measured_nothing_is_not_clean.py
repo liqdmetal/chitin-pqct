@@ -104,6 +104,10 @@ ALL_TOOLS = (
     "mutate_two_transcript_extraction",
     "mutate_zeta_cancellation",
     "mutate_binary_hmc",
+    "mutate_binary_protocol1",
+    "mutate_binary_relation",
+    "mutate_cancellation_bound",
+    "mutate_cycle_masking",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

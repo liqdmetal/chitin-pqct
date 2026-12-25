@@ -671,3 +671,26 @@ Cannot be claimed:
     unseen, and its aggregate gives B_0 weight 0.
     `tests/test_mutation_survivors_binary_hmc.py` kills all 36. 25 modules still have
     no campaign.
+46. `binary_protocol1`, the literal Protocol-1-shaped binary proof
+    reference, had no campaign. Done 2026-12-24:
+    `tools/mutate_binary_protocol1.py` measures 45 mutants with the control green
+    (4 killed / 41 survived, score 0.089). `verify_protocol1` cannot return True: it sums ring
+    elements with the builtin `sum`, and the TypeError reads as a rejection.
+    `tests/test_mutation_survivors_binary_protocol1.py` kills all 41.
+47. `binary_relation`, the arithmetic boundary of the partially
+    amortized binary proof, had no campaign. Done 2026-12-24:
+    `tools/mutate_binary_relation.py` measures 45 mutants with the control green
+    (20 killed / 25 survived, score 0.444). Every input gate could be loosened unseen, and
+    the batch recomputes its own mask commitment, which then cancels.
+    `tests/test_mutation_survivors_binary_relation.py` kills all 25.
+48. `cancellation_bound`, the shortest-cancellation bound, had no campaign. Done 2026-12-24:
+    `tools/mutate_cancellation_bound.py` measures 45 mutants with the control green
+    (14 killed / 31 survived, score 0.311). The heuristic could drop its pi unseen, and the
+    degeneracy check can flag only zeta = 0 for odd q.
+    `tests/test_mutation_survivors_cancellation_bound.py` kills all 31.
+49. `cycle_masking`, cycle masking, had no campaign. Done 2026-12-24:
+    `tools/mutate_cycle_masking.py` measures 45 mutants with the control green
+    (12 killed / 33 survived, score 0.267). The masked response could subtract the mask unseen,
+    and the zero check calls (0.5, 0.25) exactly zero.
+    `tests/test_mutation_survivors_cycle_masking.py` kills all 33. 21 modules still have
+    no campaign.
