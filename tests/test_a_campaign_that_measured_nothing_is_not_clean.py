@@ -108,6 +108,10 @@ ALL_TOOLS = (
     "mutate_binary_relation",
     "mutate_cancellation_bound",
     "mutate_cycle_masking",
+    "mutate_experimental_node",
+    "mutate_goodness_of_fit",
+    "mutate_hmc_binding_experiment",
+    "mutate_hmc_binding_reduction",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
