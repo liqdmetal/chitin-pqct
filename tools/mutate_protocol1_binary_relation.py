@@ -175,7 +175,7 @@ MUTANTS = (
     ("constant_term_sign_kept",
      "    term_const = _scale_int(term_const, -1)",
      "    term_const = _scale_int(term_const, 1)",
-     "the constant term is not negated before it is subtracted"),
+     "the constant term is not negated before it is added, so each row carries +t^2 + s (the sign the module had before 2026-12-25)"),
     ("row_x_not_squared",
      "                _mul_int(_mul_int(x_int, x_int), term_quad),",
      "                _mul_int(x_int, term_quad),",

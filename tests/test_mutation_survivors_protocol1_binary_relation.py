@@ -7,7 +7,7 @@ is the constant 3, whose y_zeta is never zero and whose y is always x0 - x1. The
 compared with any value. The eq.(44) row flags are read only where all of
 them hold, and no flag is pinned transcript by transcript except the third
 mod-q flag of the non-binary case, so a row that multiplies u by x instead of
-x^2, a constant term whose sign differs from the module's, a reversed row tuple or an `any` in
+x^2, a constant term of the other sign, a reversed row tuple or an `any` in
 place of an `all` goes unseen; so does a product that wraps with X^n = +1.
 `quadratic_unknown_is_zero` is read only where b_hat is zero as well, and
 `fully_consistent` is only seen false where eq.(45) also fails, so dropping
@@ -33,19 +33,19 @@ parameters) and recognised by its message. The extractor is fed stand-in
 proofs that carry only `responses_g`, so the bit difference is a
 hand-written vector, with two proofs and with three.
 
-KNOWN DEFECT, PINNED HERE AS CHARACTERISATION, NOT AS CORRECT BEHAVIOUR.
-The module's eq.(44) rows carry the constant term with the wrong sign: with
+FIXED 2026-12-25: THE EQ.(44) CONSTANT TERM. Until then the module's
+eq.(44) rows carried the constant term with the wrong sign: with
 y = y_zeta = 1 the true identity y*h - x*e - s is
-x^2*b*(1-b) + x*(t*(1-2b) - e) - t^2 - s, and the module evaluates
+x^2*b*(1-b) + x*(t*(1-2b) - e) - t^2 - s, and the module evaluated
 ... + t^2 + s. The two agree only when y*t^2 + s = 0, which every honest
-binary witness satisfies, so honest fixtures cannot see it. `reference`
-below copies the module's sign, and the tests that perturb e, s or the mask
-(the row flags of `test_one_transcript_only_holds_after_perturbing_e_and_s`,
-`test_one_integer_row_only_holds_after_perturbing_e_and_s`,
-`test_wrong_mask_breaks_only_the_integer_rows` and `UnitScalingRows`) pin
-the rows the module computes today. Correcting the sign in the module is
-expected to turn those assertions red; they must then be rewritten to the
-true identity, not the module reverted.
+binary witness satisfies, so honest fixtures could not see it, and this file
+first pinned the wrong sign as characterisation. It now pins the true
+identity: `reference` subtracts the constant, and `RowsAreTheEq41Residual`
+checks every row flag against y*y_zeta^2*(y*h - x*e - s) computed directly
+over the integers from g, on the tampered witnesses where the old sign and
+eq.(41) disagreed (e + d with s - x0*d: eq.(41) holds at x0 only, and now so
+does the row at x0; s + x0*d: eq.(41) fails everywhere, and now so does
+every row).
 """
 
 import unittest
@@ -96,10 +96,8 @@ ZERO = (0,) * N
 
 
 def reference(xs, gs, y, yz, b, t, e, s, row, column):
-    """A second implementation of the oracle. It follows the paper except in
-    the eq.(44) constant term, where it copies the module's sign (see the
-    module docstring of this file): it characterises the module, it does not
-    certify it."""
+    """A second implementation of the oracle, following the paper, including
+    the eq.(44) constant term, which the true identity SUBTRACTS."""
     X = [cen(x.coeffs) for x in xs]
     G = [cen(g.coeffs) for g in gs]
     Yv, YZ, B, T, E, S = (cen(v.coeffs) for v in (y, yz, b, t, e, s))
@@ -116,9 +114,9 @@ def reference(xs, gs, y, yz, b, t, e, s, row, column):
     yz2 = nmul(YZ, YZ)
     lin = nadd(nmul(Yv, nmul(th, nadd(YY, nneg(nadd(bh, bh))))),
                nneg(nmul(yz2, nmul(Yv, E))))
-    # The module's sign: the true identity subtracts this constant.
+    # The true identity subtracts this constant.
     const = nadd(nmul(nmul(Yv, Yv), nmul(th, th)), nmul(yz2, nmul(Yv, S)))
-    rows = tuple(nadd(nadd(nmul(nmul(xk, xk), u), nmul(xk, lin)), const) == ZERO
+    rows = tuple(nadd(nadd(nmul(nmul(xk, xk), u), nmul(xk, lin)), nneg(const)) == ZERO
                  for xk in X)
     d = lambda i, j: nadd(X[i], nneg(X[j]))
     D = nmul(nmul(d(0, 1), d(0, 2)), d(1, 2))
@@ -206,27 +204,31 @@ class OracleAgainstReference(unittest.TestCase):
         self.assertFalse(got.fully_consistent)
 
     def test_one_transcript_only_holds_after_perturbing_e_and_s(self):
-        # e' = e + d, s' = s - x0*d keeps eq.(41) exact at transcript 0 only.
+        # e' = e + d, s' = s - x0*d keeps eq.(41) exact at transcript 0 only,
+        # and the integer row at x0 (y*y_zeta^2 times the same residual)
+        # holds with it. Before 2026-12-25 the rows read (False, False, False).
         args = honest(0)
         d = el(P, 1, 0, 0, 0, 0, 0, 0, -1)
         args[6] = args[6].add(d)
         args[7] = args[7].sub(X0.mul(d))
         got = self.check(args)
         self.assertEqual(got.equation_41_mod_q_ok, (True, False, False))
-        self.assertEqual(got.equation_44_rows_ok, (False, False, False))
+        self.assertEqual(got.equation_44_rows_ok, (True, False, False))
         self.assertTrue(got.equation_45_holds)
         self.assertFalse(got.fully_consistent)
 
-    def test_one_integer_row_only_holds_after_perturbing_e_and_s(self):
-        # With b = 0 a row reads y*y_zeta^2*(x*(y*t - e) + y*t^2 + s), so
-        # e' = e + d, s' = s + x0*d zeroes row 0 only.
+    def test_s_plus_x0_d_breaks_every_row_as_it_breaks_eq41(self):
+        # With b = 0 a row reads y*y_zeta^2*(x*(y*t - e) - y*t^2 - s), so
+        # e' = e + d, s' = s + x0*d leaves the residual -2*x0*d at x0: no row
+        # vanishes, matching eq.(41). Before 2026-12-25 (the constant added
+        # with the wrong sign) row 0 read True here.
         args = honest(0)
         d = el(P, 1, 0, 0, 0, 0, 0, 0, -1)
         args[6] = args[6].add(d)
         args[7] = args[7].add(X0.mul(d))
         got = self.check(args)
         self.assertEqual(got.equation_41_mod_q_ok, (False, False, False))
-        self.assertEqual(got.equation_44_rows_ok, (True, False, False))
+        self.assertEqual(got.equation_44_rows_ok, (False, False, False))
         self.assertTrue(got.equation_45_holds)
         self.assertFalse(got.fully_consistent)
 
@@ -274,7 +276,7 @@ class OracleAgainstReference(unittest.TestCase):
 
 class UnitScalingRows(unittest.TestCase):
     """y = y_zeta = 1 (x1 = x0 - 1), so b_hat = b, t_hat = t and a row is
-    x^2*b*(1-b) + x*(t*(1-2b) - e) + t^2 + s, in plain integers."""
+    x^2*b*(1-b) + x*(t*(1-2b) - e) - t^2 - s, in plain integers."""
 
     XS = (el(P, 5, 1, 0, 2), el(P, 4, 1, 0, 2), el(P, -3, 0, 1))
     ONE = el(P, 1)
@@ -285,12 +287,13 @@ class UnitScalingRows(unittest.TestCase):
         return [self.XS, gs, self.ONE, self.ONE, b, t, e, s]
 
     def test_mask_moved_so_only_row_zero_vanishes(self):
-        # b = 0: honest e = t, s = -t^2.  With t' = -x0 - t the row is
-        # (t'-t)*(x + t' + t), which vanishes at x0 only.
+        # b = 0: honest e = t, s = -t^2.  With t' = x0 - t the row is
+        # x*(t' - t) - t'^2 + t^2 = (t'-t)*(x - t' - t), which vanishes at
+        # x0 only.
         t = el(P, 1, 0, -1)
         e, s = t, t.mul(t).scalar_mul(-1)
         args = self.args(0, t, e, s)
-        args[5] = self.XS[0].add(t).scalar_mul(-1)
+        args[5] = self.XS[0].sub(t)
         got = run(args, 2, 2)
         self.assertEqual(got, reference(*args, 2, 2))
         self.assertEqual(got.equation_41_mod_q_ok, (True, True, True))
@@ -299,19 +302,87 @@ class UnitScalingRows(unittest.TestCase):
         self.assertFalse(got.fully_consistent)
 
     def test_non_binary_row_zero_cancelled_through_s(self):
-        # b = 2: u = 2*(1-2) = -2, a row is -2x^2 + x*(-3t - e) + t^2 + s.
+        # b = 2: u = 2*(1-2) = -2, a row is -2x^2 + x*(-3t - e) - t^2 - s.
         # Choose s so that the row at x0 is exactly zero.
         t = el(P, 1, 0, -1)
         e = el(P, 0, 2, 0, 0, 0, 0, 1)
         x0, tt, ee = cen(self.XS[0].coeffs), cen(t.coeffs), cen(e.coeffs)
         lin = nadd(nmul(tt, (-3,) + (0,) * 7), nneg(ee))
-        part = nadd(nadd(nmul(nmul(x0, x0), (-2,) + (0,) * 7), nmul(x0, lin)), nmul(tt, tt))
-        s = el(P, *nneg(part))
+        part = nadd(nadd(nmul(nmul(x0, x0), (-2,) + (0,) * 7), nmul(x0, lin)),
+                    nneg(nmul(tt, tt)))
+        s = el(P, *part)
         got = run(self.args(2, t, e, s))
         self.assertEqual(got, reference(*self.args(2, t, e, s), 0, 0))
         self.assertEqual(got.quadratic_unknown, (-2, 0, 0, 0, 0, 0, 0, 0))
         self.assertEqual(got.equation_44_rows_ok, (True, False, False))
         self.assertFalse(got.equation_45_holds)
+
+
+class RowsAreTheEq41Residual(unittest.TestCase):
+    """Each eq.(44) row is y*y_zeta^2 * (y*h_k - x_k*e - s) over the
+    integers, with h_k = g_k*(x_k - g_k) read from the responses themselves
+    (G = y*y_zeta*g = x*b_hat + y*t_hat gives G*(x*Y - G) =
+    x^2*b_hat*(Y - b_hat) + x*y*t_hat*(Y - 2*b_hat) - y^2*t_hat^2, and
+    G*(x*Y - G) = y*y_zeta^2*(y*h)). So where g_k = x_k*b + t holds exactly
+    and nothing wraps mod q, a row vanishes exactly when that residual does,
+    and the row flags agree with eq.(41) transcript by transcript. With the
+    constant added the other way (the module before 2026-12-25) they did not:
+    s - x0*d gave eq.(41) (T,F,F) and rows (F,F,F), s + x0*d gave eq.(41)
+    (F,F,F) and rows (T,F,F)."""
+
+    D = el(P, 1, 0, 0, 0, 0, 0, 0, -1)
+
+    def residual_rows(self, args):
+        xs, gs, y, yz, _b, _t, e, s = args
+        Yv, YZ, E, S = (cen(v.coeffs) for v in (y, yz, e, s))
+        scale = nmul(Yv, nmul(YZ, YZ))
+        flags = []
+        for x, g in zip(xs, gs):
+            xk, gk = cen(x.coeffs), cen(g.coeffs)
+            h = nmul(gk, nadd(xk, nneg(gk)))
+            res = nadd(nadd(nmul(Yv, h), nneg(nmul(xk, E))), nneg(S))
+            flags.append(nmul(scale, res) == ZERO)
+        return tuple(flags)
+
+    def tampered(self):
+        cases = {"honest_0": honest(0), "honest_1": honest(1)}
+        for bit in (0, 1):
+            minus = honest(bit)
+            minus[6] = minus[6].add(self.D)
+            minus[7] = minus[7].sub(X0.mul(self.D))
+            cases[f"e_plus_d_s_minus_x0d_bit{bit}"] = minus
+            plus = honest(bit)
+            plus[6] = plus[6].add(self.D)
+            plus[7] = plus[7].add(X0.mul(self.D))
+            cases[f"e_plus_d_s_plus_x0d_bit{bit}"] = plus
+            at_x1 = honest(bit)
+            at_x1[6] = at_x1[6].add(self.D)
+            at_x1[7] = at_x1[7].sub(X1.mul(self.D))
+            cases[f"e_plus_d_s_minus_x1d_bit{bit}"] = at_x1
+        return cases
+
+    def test_rows_match_the_residual_and_eq41_on_tampered_witnesses(self):
+        for name, args in self.tampered().items():
+            with self.subTest(case=name):
+                got = run(args)
+                self.assertEqual(got.equation_44_rows_ok, self.residual_rows(args))
+                self.assertEqual(got.equation_44_rows_ok, got.equation_41_mod_q_ok)
+
+    def test_the_two_tamperings_that_exposed_the_old_sign(self):
+        cases = self.tampered()
+        minus = run(cases["e_plus_d_s_minus_x0d_bit0"])
+        self.assertEqual(minus.equation_41_mod_q_ok, (True, False, False))
+        self.assertEqual(minus.equation_44_rows_ok, (True, False, False))
+        plus = run(cases["e_plus_d_s_plus_x0d_bit0"])
+        self.assertEqual(plus.equation_41_mod_q_ok, (False, False, False))
+        self.assertEqual(plus.equation_44_rows_ok, (False, False, False))
+
+    def test_honest_witnesses_still_pass_every_row(self):
+        for bit in (0, 1):
+            with self.subTest(bit=bit):
+                got = run(honest(bit))
+                self.assertEqual(got.equation_44_rows_ok, (True, True, True))
+                self.assertTrue(got.fully_consistent)
 
 
 class OracleGates(unittest.TestCase):

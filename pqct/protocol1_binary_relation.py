@@ -298,10 +298,19 @@ def verify_binary_relation_equations_38_45(
     )  # y^2*t_hat^2 + y_zeta^2*y*s_hat
     term_const = _scale_int(term_const, -1)
 
+    # Each row is y*y_zeta^2 * (y*h - x*e_hat - s_hat) over the integers:
+    # with G = y*y_zeta*g = x*b_hat + y*t_hat,
+    #   G*(x*Y - G) = x^2*b_hat*(Y - b_hat) + x*y*t_hat*(Y - 2*b_hat)
+    #                 - y^2*t_hat^2
+    # and G*(x*Y - G) = y*y_zeta^2 * (y*h), so the row is
+    #   x^2*term_quad + x*term_lin - (y^2*t_hat^2 + y_zeta^2*y*s_hat),
+    # i.e. term_const (already negated above) is ADDED. Until 2026-12-25 the
+    # negated constant was subtracted, so the rows carried +t^2 + s instead
+    # of -t^2 - s; honest witnesses (s = -y*t^2) could not show it.
     equation_44_rows_ok = []
     x_ints = tuple(_centered(x_k) for x_k in xs)
     for x_int in x_ints:
-        row_value = _sub_int(
+        row_value = _add_int(
             _add_int(
                 _mul_int(_mul_int(x_int, x_int), term_quad),
                 _mul_int(x_int, term_lin),
