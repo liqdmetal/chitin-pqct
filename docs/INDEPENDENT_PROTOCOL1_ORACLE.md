@@ -15,7 +15,10 @@ It independently implements:
 - `z_g = x r_e + r_f`;
 - `z_{b,i} = x r_{b,i} + r_{t,i}`;
 - `z_b = Σ ζ^i z_{b,i}`;
-- both public verifier equations.
+- both public verifier equations;
+- the key contract (fixed 2026-12-25): both equations are linear only under one
+  key, so `key_f` must equal `key_e` and `key_g` must equal `base_key`; the
+  builder refuses other keys and the verifier returns False for them.
 
 ## Boundary
 

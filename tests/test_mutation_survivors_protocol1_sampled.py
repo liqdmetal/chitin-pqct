@@ -52,8 +52,9 @@ witness against its commitments and the vector count once, before the
 loop, and the distribution once for p and w, and names each defect in a
 `SampledProtocol1Error`; inside the loop it retries only the three response
 norm failures and a rejection, and raises any other prover refusal at once;
-and it refuses a budget that is not an int, or is a bool. Each test in that
-class fails on the module as it stood at fcb83c1.
+and it refuses a budget that is not an int, or is a bool. Every test in that
+class except `test_each_norm_failure_is_retried` (which already passed) fails
+on the module as it stood at fcb83c1.
 """
 
 import unittest

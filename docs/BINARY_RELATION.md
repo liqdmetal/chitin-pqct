@@ -74,25 +74,37 @@ Full derivation:
 
 Not a soundness proof. No production, testnet, or mainnet use.
 
-## Measured defects in the oracle (2026-12-25, module unchanged)
+## Measured defects in the oracle (2026-12-25; the eq.(44) sign was fixed the same day, the rest is unchanged)
 
 Found by the mutation campaign on `pqct/protocol1_binary_relation.py` and
 re-measured with an independent probe on the test rig. "What is implemented"
 above says the oracle "checks the paper's claimed identities hold"; for the
 eq.(42)-(44) rows that is NOT true in general:
 
-- **The eq.(44) rows carry the constant term with the wrong sign.** With
+- **FIXED 2026-12-25: the eq.(44) rows carried the constant term with the
+  wrong sign.** With
   `y = y_zeta = 1` (so `b_hat = b`, `t_hat = t`), substituting
   `g = x*b + t` into `y*h - x*e^ - s^` with `h = g*(x - g)` gives
-  `x^2*b*(1-b) + x*(t*(1-2b) - e^) - t^2 - s^`. The module negates the
-  constant and then subtracts it, so it evaluates `... + t^2 + s^`. The two
+  `x^2*b*(1-b) + x*(t*(1-2b) - e^) - t^2 - s^`. The module negated the
+  constant and then subtracted it, so it evaluated `... + t^2 + s^`. The two
   agree only when `y*t_hat^2 + s^ = 0`, which every honest binary witness
-  satisfies (`s^ = -t^2`), so the honest tests cannot see it. Measured:
-  with `e^ + d` and `s^ - x0*d`, eq.(41) holds exactly at `x0` and the row
-  at `x0` reports False; with `s^ + x0*d`, eq.(41) fails at `x0` and the row
-  at `x0` reports True. The campaign's killer tests pin the current sign
-  as characterisation and say so; correcting the module will turn them red
-  on purpose.
+  satisfies (`s^ = -t^2`), so the honest tests could not see it. Measured
+  before the fix: with `e^ + d` and `s^ - x0*d`, eq.(41) holds exactly at
+  `x0` and the row at `x0` reported False; with `s^ + x0*d`, eq.(41) fails
+  at `x0` and the row at `x0` reported True. The campaign's killer tests
+  first pinned that sign as characterisation and said so. The fix adds the
+  negated constant instead of subtracting it, so each row is
+  `y*y_zeta^2*(y*h - x*e^ - s^)` over the integers: with
+  `G = y*y_zeta*g = x*b_hat + y*t_hat`,
+  `G*(x*Y - G) = x^2*b_hat*(Y - b_hat) + x*y*t_hat*(Y - 2*b_hat) - y^2*t_hat^2`
+  and `G*(x*Y - G) = y*y_zeta^2*(y*h)`. On the same tampered witnesses the
+  rows now read (True, False, False) and (False, False, False), matching
+  eq.(41) transcript by transcript, and honest witnesses still pass every
+  row. `tests/test_mutation_survivors_protocol1_binary_relation.py` pins the
+  true identity (`RowsAreTheEq41Residual` checks every row flag against that
+  residual computed from `g`, and its `reference` subtracts the constant)
+  and fails against the old module; the mutant `constant_term_sign_kept` now
+  re-creates the old sign and is killed.
 - **The rows run on centred mod-q representatives.** When an honest
   witness's true integer values pass q/2 the centred values wrap, every row
   fails and `fully_consistent` is False although eq.(41) holds at all three

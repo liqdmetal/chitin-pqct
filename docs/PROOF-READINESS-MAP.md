@@ -560,8 +560,11 @@ Cannot be claimed:
     tests naming the module ran the checks only where all six hold, so a
     check replaced by the constant True passed.
     `tests/test_mutation_survivors_quantum_rewinding.py` shows each check a
-    case where it must fail and kills all 18. H5 cannot return False for any
-    number: it holds or raises. 41 modules still have no campaign.
+    case where it must fail and kills all 18. H5 could not return False for any
+    number: it held or raised. Fixed 2026-12-25: H5 now returns False,
+    without raising, for any count that is not an integer of at least 1,
+    pinned by `H5QueryBound` in the same test file. 41 modules still have
+    no campaign.
 30. `reduced_transcript`, the toy reduced-transcript harness, had no
     campaign. Done 2026-12-24, after this review:
     `tools/mutate_reduced_transcript.py` measures 40 mutants with the control
@@ -585,8 +588,11 @@ Cannot be claimed:
     assert inequalities with room to spare, so the collision norm could be
     measured over the wrong vector.
     `tests/test_mutation_survivors_relaxation_binding.py` uses hand-written
-    equalities and kills all 26. `factors_match` is an identity in p and does
-    not read gamma_bin. 38 modules still have no campaign.
+    equalities and kills all 26. `factors_match` was an identity in p and did
+    not read gamma_bin; FIXED 2026-12-25, it now reads the leading factor out
+    of `gamma_bin_reduced` and compares it with (2p)^2 from the structural
+    bound, pinned False by `tests/test_relaxation_binding.py`. 38 modules
+    still have no campaign.
 33. `ring_challenge`, the ring challenge derivation, had no campaign. Done
     2026-12-24, after this review: `tools/mutate_ring_challenge.py` measures
     21 mutants with the control green (9 killed / 12 survived, score 0.429).
@@ -781,14 +787,15 @@ Cannot be claimed:
 63. `protocol1_binary_relation`, the binary-relation extraction and the
     equations (38)-(45) oracle, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_binary_relation.py` measures 45 mutants with the control green
-    (20 killed / 25 survived, score 0.444). The eq.(44) rows carry the constant term with the
-    wrong sign, hidden by every honest binary witness.
+    (20 killed / 25 survived, score 0.444). The eq.(44) rows carried the constant term with the
+    wrong sign, hidden by every honest binary witness; FIXED 2026-12-25 (rows are now
+    y*y_zeta^2*(y*h - x*e - s) and agree with eq.(41) on tampered witnesses while no coefficient wraps mod q).
     `tests/test_mutation_survivors_protocol1_binary_relation.py` kills all 25.
 64. `protocol1_independent_oracle`, the structurally independent Protocol 1
     equation oracle, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_independent_oracle.py` measures 45 mutants with the control green
-    (18 killed / 27 survived, score 0.400). The verifier never reads key_f, and a transcript
-    built with distinct keys fails its own verifier.
+    (18 killed / 27 survived, score 0.400). The verifier never read key_f, and a transcript
+    built with distinct keys failed its own verifier. FIXED 2026-12-25: key_f must equal key_e and key_g must equal base_key; the builder refuses and the verifier rejects other keys, pinned by `KeyContract` in that survivors file.
     `tests/test_mutation_survivors_protocol1_independent_oracle.py` kills all 27.
 65. `protocol1_integer_trace`, the unreduced integer trace of Protocol 1
     expressions, had no campaign. Done 2026-12-25:
@@ -824,7 +831,7 @@ Cannot be claimed:
 70. `protocol1_sampled`, the sampled abort-and-retry Protocol 1
     wrapper, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_sampled.py` measures 45 mutants with the control green
-    (9 killed / 36 survived, score 0.200). A witness defect is retried until the budget runs out,
+    (9 killed / 36 survived, score 0.200). A witness defect was retried until the budget ran out (fixed 2026-12-25),
     and the verifier could be skipped unseen.
     `tests/test_mutation_survivors_protocol1_sampled.py` kills all 36. Every module in
     `pqct/` now has a campaign; a campaign is not coverage of every behaviour.

@@ -28,7 +28,9 @@ KEY CONTRACT (fixed 2026-12-25). Both equations are linear only under one key,
 so key_f must equal key_e and key_g must equal base_key. Before the fix the
 verifier never read key_f and read base_key only for q, and the builder built
 transcripts under distinct E, F and G keys that failed its own verifier. The
-`KeyContract` tests pin the fixed behaviour; each fails on the old module.
+`KeyContract` tests pin the fixed behaviour; all but
+`test_verify_rejects_key_g_differing_from_base_key` fail on the old module
+(the old G equation already rejected that one).
 """
 
 import unittest
@@ -262,7 +264,9 @@ class VerifierEquations(unittest.TestCase):
 class KeyContract(unittest.TestCase):
     """key_f must equal key_e and key_g must equal base_key (fixed 2026-12-25).
 
-    Each test here fails on the module before the fix: the verifier ignored
+    All but test_verify_rejects_key_g_differing_from_base_key fail on the
+    module before the fix (the old G equation already rejected a wrong G
+    key): the verifier ignored
     key_f and read base_key only for q, the builder accepted distinct keys,
     and a short t-mask row escaped as IndexError.
     """
