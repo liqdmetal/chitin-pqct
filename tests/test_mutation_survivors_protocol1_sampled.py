@@ -39,9 +39,25 @@ non-square fixture (one vector, two bits, randomness width three) separates
 the dimensions, and the same fixture with a key_f that differs from key_e
 reaches the verifier refusal without a mock. Every refusal is tripped by its
 own message.
+
+FIXED 2026-12-25 (`WitnessDefectsAreNamedTests` below): the wrapper used to
+catch every `RingProtocol1Error` from the equation prover and retry it, so a
+deterministic witness defect such as commitments given in reverse order spent
+the whole default budget and was reported as "no accepted Protocol 1
+transcript in 128 deterministic attempts"; `max_attempts=True` was accepted
+as a budget of one and reported "in True deterministic attempts", 2.5
+escaped as a raw `TypeError`, and a sampling failure such as p = 0 escaped
+as a raw `SamplingError`. The wrapper now checks the key shapes, the
+witness against its commitments and the vector count once, before the
+loop, and the distribution once for p and w, and names each defect in a
+`SampledProtocol1Error`; inside the loop it retries only the three response
+norm failures and a rejection, and raises any other prover refusal at once;
+and it refuses a budget that is not an int, or is a bool. Each test in that
+class fails on the module as it stood at fcb83c1.
 """
 
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 from hashlib import shake_256
 from unittest import mock
@@ -84,6 +100,10 @@ PAPER = RingProtocol1Parameters.from_paper_bounds(
 TIGHT = RingProtocol1Parameters(2, 1, 10, PAPER.zg_bound, PAPER.zb_bound)
 # A g bound of one half admits only g = 0, which no attempt produces.
 NONE_PASS = RingProtocol1Parameters(2, 1, Decimal("0.5"), PAPER.zg_bound, PAPER.zb_bound)
+# Attempt 1 of b"sampled-seed" has |z_g| about 12.9 and |z_b| about 36.2,
+# attempt 2 about 10.7 and 22.2: each bound below fails attempt 1 alone.
+TIGHT_ZG = RingProtocol1Parameters(2, 1, PAPER.g_bound, 11, PAPER.zb_bound)
+TIGHT_ZB = RingProtocol1Parameters(2, 1, PAPER.g_bound, PAPER.zg_bound, 30)
 
 
 def el(*coeffs, params=P8):
@@ -351,6 +371,87 @@ class WrapperGateTests(unittest.TestCase):
                      bits=(sq.bits[0], (el(2), el(0))))
         self.refused("^opening width differs from HMC randomness width$",
                      openings=(sq.openings[0], (el(3), el(0))))
+
+
+class WitnessDefectsAreNamedTests(unittest.TestCase):
+    """Deterministic defects are named once; only norm failures and rejections retry."""
+
+    def setUp(self):
+        self.sq = Square()
+
+    def test_reversed_commitments_are_named_without_spending_the_budget(self):
+        reversed_commitments = tuple(reversed(self.sq.commitments))
+        with self.assertRaisesRegex(
+                SampledProtocol1Error,
+                "^Protocol 1 witness refused: bit commitment 0 does not match witness$"):
+            run_with(self.sq, commitments=reversed_commitments)
+        calls = []
+        with mock.patch.object(M, "sample_protocol1_masks",
+                               side_effect=lambda *a, **k: calls.append(1)):
+            with self.assertRaises(SampledProtocol1Error):
+                run_with(self.sq, commitments=reversed_commitments)
+        self.assertEqual(calls, [])
+
+    def test_mismatched_key_shapes_are_named(self):
+        sq = self.sq
+        wide = generate_hmc_key(b"wide-e", P8, 2, 4, ring_rows=1)
+        with self.assertRaisesRegex(
+                SampledProtocol1Error,
+                "^Protocol 1 witness refused: all Protocol 1 commitment keys must "
+                "share ring, row, and randomness shapes$"):
+            prove_protocol1_ring_sampled(
+                b"sampled-seed", STATEMENT, sq.keys[0], wide, sq.keys[2], sq.keys[3],
+                sq.commitments, sq.bits, sq.openings, 1, 2, DIST, PAPER)
+
+    def test_too_many_vectors_is_named(self):
+        with self.assertRaisesRegex(
+                SampledProtocol1Error,
+                "^Protocol 1 witness refused: unsupported vector count$"):
+            run(self.sq, params=replace(PAPER, max_vectors=1))
+
+    def test_other_prover_refusal_is_raised_on_the_first_attempt(self):
+        # key_e with the right shape but message width 3 instead of S*width = 2
+        ns = NonSquare()
+        base, _, f, g = ns.keys
+        e3 = generate_hmc_key(b"ns-e3", P8, 3, 3, ring_rows=1)
+        calls = []
+        real = M.sample_protocol1_masks
+
+        def counted(*args, **kwargs):
+            calls.append(1)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(M, "sample_protocol1_masks", side_effect=counted):
+            with self.assertRaisesRegex(
+                    SampledProtocol1Error,
+                    "^Protocol 1 prover refused: E/F message width must equal S "
+                    "times bit width$"):
+                prove_protocol1_ring_sampled(
+                    b"ns-seed", STATEMENT, base, e3, f, g, ns.commitments, ns.bits,
+                    ns.openings, 1, 2, DIST, NS_PARAMS)
+        self.assertEqual(calls, [1])
+
+    def test_each_norm_failure_is_retried(self):
+        for params in (TIGHT, TIGHT_ZG, TIGHT_ZB):
+            with self.subTest(params=params):
+                got = run(self.sq, params=params, max_attempts=8)
+                self.assertEqual(got.attempts, 2)
+                self.assertEqual(got, reference(self.sq, b"sampled-seed", 1, 2, params, 8))
+
+    def test_budget_must_be_an_int_and_not_a_bool(self):
+        for budget in (True, False, 2.5, 2.0, "2", None, Decimal(2)):
+            with self.subTest(budget=budget):
+                with self.assertRaisesRegex(SampledProtocol1Error,
+                                            "^max_attempts must be an int$"):
+                    run_with(self.sq, max_attempts=budget)
+
+    def test_sampling_failure_is_the_module_error(self):
+        for p, w in ((0, 2), (1, 0), (-1, 2)):
+            with self.subTest(p=p, w=w):
+                with self.assertRaisesRegex(
+                        SampledProtocol1Error,
+                        "^Protocol 1 sampling refused: p, w and k must be positive$"):
+                    run(self.sq, p=p, w=w)
 
 
 if __name__ == "__main__":

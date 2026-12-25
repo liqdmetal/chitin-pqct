@@ -18,6 +18,8 @@ from .binary_protocol1_ring import (
     RingProtocol1Error,
     RingProtocol1Parameters,
     RingProtocol1Proof,
+    _check_bits,
+    _check_key_shapes,
     _derive_x,
     _derive_zeta,
     prove_protocol1_ring,
@@ -39,6 +41,15 @@ from .ring_commitment import RingElement
 
 class SampledProtocol1Error(ValueError):
     """Sampling, rejection, or self-verification failure."""
+
+
+# The only prover refusals that depend on the sampled masks. Every other
+# RingProtocol1Error is a property of the inputs and is raised, not retried.
+_NORM_FAILURES = frozenset((
+    "g response norm exceeds bound",
+    "z_g response norm exceeds bound",
+    "z_b response norm exceeds bound",
+))
 
 
 def _attempt_source(seed: bytes, label: bytes, attempt: int) -> XofByteSource:
@@ -118,6 +129,8 @@ def prove_protocol1_ring_sampled(
     """
     if not seed or not statement:
         raise SampledProtocol1Error("seed and statement cannot be empty")
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int):
+        raise SampledProtocol1Error("max_attempts must be an int")
     if max_attempts <= 0:
         raise SampledProtocol1Error("max_attempts must be positive")
     bits_tuple = tuple(tuple(row) for row in bits)
@@ -132,6 +145,19 @@ def prove_protocol1_ring_sampled(
         raise SampledProtocol1Error("bit widths differ")
     bit_scalars = _bit_scalars(bits_tuple)
     opening_scalars = _opening_scalars(openings_tuple, base_key.randomness_width)
+    # Witness, commitment and key defects are deterministic: name them once
+    # here instead of retrying them as if they were norm failures.
+    try:
+        _check_key_shapes(base_key, key_e, key_f, key_g)
+        _check_bits(base_key, commitments_tuple, bits_tuple, openings_tuple)
+        if len(bits_tuple) > params.max_vectors:
+            raise RingProtocol1Error("unsupported vector count")
+    except RingProtocol1Error as error:
+        raise SampledProtocol1Error(f"Protocol 1 witness refused: {error}") from error
+    try:
+        distribution.profiles(p, w, width, base_key.randomness_width, base_key.params.n)
+    except SamplingError as error:
+        raise SampledProtocol1Error(f"Protocol 1 sampling refused: {error}") from error
     zeta = _derive_zeta(
         statement, base_key, key_e, key_f, key_g, commitments_tuple, params,
     )
@@ -164,7 +190,9 @@ def prove_protocol1_ring_sampled(
                 params,
                 zeta=zeta,
             )
-        except RingProtocol1Error:
+        except RingProtocol1Error as error:
+            if str(error) not in _NORM_FAILURES:
+                raise SampledProtocol1Error(f"Protocol 1 prover refused: {error}") from error
             continue
 
         x = _derive_x(

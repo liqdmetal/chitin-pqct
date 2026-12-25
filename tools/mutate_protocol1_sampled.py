@@ -175,9 +175,9 @@ MUTANTS = (
      "                masks.r_e,\n",
      "the prover commits r_f as r_e and r_e as r_f"),
     ("norm_failure_stops_search",
-     "        except RingProtocol1Error:\n"
+     "from error\n"
      "            continue",
-     "        except RingProtocol1Error:\n"
+     "from error\n"
      "            break",
      "an attempt whose responses exceed a norm bound ends the search instead of retrying"),
     ("x_derived_with_e_and_f_swapped",
