@@ -205,21 +205,55 @@ def collision_norm_from_relaxed_openings(
     )
 
 
+def _b_bin_radical(p: int, d: int, w: int, k: int, S: int,
+                   phi1: Decimal, phi2: Decimal, B: int, m: int) -> Decimal:
+    """The square root of paper eq. (21), the factor B_Bin carries after 4p^2:
+
+        sqrt(d^3 w^3 (p^2 k^3 S^3 phi1^4 + phi2^2 B^2 m^2 (S+1)))
+    """
+    phi1 = Decimal(phi1)
+    phi2 = Decimal(phi2)
+    return (
+        Decimal(d ** 3) * Decimal(w ** 3) * (
+            Decimal(p * p) * Decimal(k ** 3) * Decimal(S ** 3) * phi1 ** 4
+            + phi2 ** 2 * Decimal(B * B) * Decimal(m * m) * Decimal(S + 1)
+        )
+    ).sqrt()
+
+
+# Relative tolerance for reading the leading factor back out of gamma_bin.
+# Decimal carries 28 significant digits, so a genuine (2p)^2 agrees to ~1e-26.
+_LEADING_FACTOR_RTOL = Decimal("1e-12")
+
+
 def paper_scale_accounting(peak_p: int = 8, weight_w: int = 56) -> dict:
     """Does the paper's gamma_bin already include the relaxation inflation?
 
-    gamma_bin = 4*p^2 * sqrt(...). The 4p^2 is (2p)^2: two relaxation
-    factors. Confirm by comparing to what clearing two relaxations costs
-    structurally (each y has inf-norm <= 2p).
+    gamma_bin = max(B_Bin, B_Amor) with B_Bin = 4*p^2 * sqrt(...). The claim
+    is that the leading 4p^2 is (2p)^2: two relaxation factors.
+
+    Two INDEPENDENT figures are compared:
+      * the leading factor READ from the value gamma_bin_reduced returns,
+        i.e. gamma_bin divided by the radical of eq. (21);
+      * the cost of clearing two relaxations, the square of the structural
+        bound |y|_inf <= 2p (RelaxationBound.structural_inf_bound).
+
+    `factors_match` is False when gamma_bin is not (2p)^2 times that radical:
+    when the amortised branch B_Amor dominates the max (small p and w, e.g.
+    p=1, w=1), or when the paper bound's leading factor is anything else.
     """
     from .paper_bounds import gamma_bin_reduced
 
-    gb = gamma_bin_reduced(peak_p, 64, weight_w, 64, 2, Decimal(15), Decimal(15), 1, 60)
-    two_relaxations = (2 * peak_p) ** 2
+    profile = (64, weight_w, 64, 2, Decimal(15), Decimal(15), 1, 60)
+    gb = gamma_bin_reduced(peak_p, *profile)
+    leading = gb / _b_bin_radical(peak_p, *profile)
+    two_relaxations = RelaxationBound(peak_p, weight_w, 0, 0, 0).structural_inf_bound ** 2
     return {
-        "gamma_bin_leading_factor": 4 * peak_p * peak_p,
+        "gamma_bin_leading_factor": float(leading),
         "two_relaxation_factors_2p_squared": two_relaxations,
-        "factors_match": 4 * peak_p * peak_p == two_relaxations,
+        "factors_match": (
+            abs(leading - two_relaxations) <= _LEADING_FACTOR_RTOL * two_relaxations
+        ),
         "gamma_bin_reduced": float(gb),
         "interpretation": (
             "The 4p^2 leading gamma_bin IS (2p)^2 -- two relaxation factors, "

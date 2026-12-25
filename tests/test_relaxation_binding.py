@@ -10,6 +10,7 @@ special-soundness would not deliver a usable M-SIS solution.
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from pqct.relaxation_binding import (
     assessment,
@@ -45,16 +46,42 @@ class StructuralTests(unittest.TestCase):
 
 class PaperAccountingTests(unittest.TestCase):
     def test_gamma_bin_leading_factor_is_two_relaxations(self):
-        """4p^2 == (2p)^2. This is the whole discharge: the paper priced the
-        relaxation in already."""
+        """The leading factor READ from gamma_bin is (2p)^2 = 256 at p=8.
+        This is the whole discharge: the paper priced the relaxation in."""
         a = paper_scale_accounting(peak_p=8)
-        self.assertEqual(a["gamma_bin_leading_factor"], 256)
+        self.assertAlmostEqual(a["gamma_bin_leading_factor"], 256, places=9)
         self.assertEqual(a["two_relaxation_factors_2p_squared"], 256)
-        self.assertTrue(a["factors_match"])
+        self.assertIs(a["factors_match"], True)
 
-    def test_holds_for_any_peak(self):
+    def test_holds_for_the_paper_shaped_peaks(self):
         for p in (2, 4, 8, 16):
-            self.assertTrue(paper_scale_accounting(peak_p=p)["factors_match"])
+            self.assertIs(paper_scale_accounting(peak_p=p)["factors_match"], True)
+
+    def test_false_when_the_amortised_branch_is_gamma_bin(self):
+        """At p=1, w=1 gamma_bin = max(B_Bin, B_Amor) is B_Amor, so gamma_bin
+        does not carry 4p^2 as its leading factor and the check must say so.
+        (Fixed 2026-12-25: factors_match used to compare 4p^2 with (2p)^2,
+        both written in the function, and was True for every p.)"""
+        a = paper_scale_accounting(peak_p=1, weight_w=1)
+        self.assertIs(a["factors_match"], False)
+        self.assertEqual(a["two_relaxation_factors_2p_squared"], 4)
+        self.assertGreater(a["gamma_bin_leading_factor"], 4 * 1.5)
+
+    def test_false_when_gamma_bin_carries_a_different_leading_factor(self):
+        """A paper bound whose leading factor is 4p, not 4p^2, is caught: the
+        field reads the value gamma_bin_reduced returns."""
+        from pqct import paper_bounds
+
+        real = paper_bounds.gamma_bin_reduced
+
+        def four_p(p, *rest):
+            return real(p, *rest) / p
+
+        with mock.patch.object(paper_bounds, "gamma_bin_reduced", four_p):
+            a = paper_scale_accounting(peak_p=8)
+        self.assertIs(a["factors_match"], False)
+        self.assertAlmostEqual(a["gamma_bin_leading_factor"], 32, places=9)
+        self.assertEqual(a["two_relaxation_factors_2p_squared"], 256)
 
 
 class MechanicalCollisionTests(unittest.TestCase):
