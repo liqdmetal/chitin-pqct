@@ -100,6 +100,10 @@ ALL_TOOLS = (
     "mutate_simulator_rejection",
     "mutate_statistical_distance",
     "mutate_three_transcript_extraction",
+    "mutate_truncation_distance",
+    "mutate_two_transcript_extraction",
+    "mutate_zeta_cancellation",
+    "mutate_binary_hmc",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

@@ -647,3 +647,27 @@ Cannot be claimed:
     unread, and no author or review record survived for this module.
     `tests/test_mutation_survivors_three_transcript_extraction.py` kills all
     26. 29 modules still have no campaign.
+42. `truncation_distance`, the finite-support Gaussian's distance
+    from D_sigma, had no campaign. Done 2026-12-24:
+    `tools/mutate_truncation_distance.py` measures 45 mutants with the control green
+    (17 killed / 28 survived, score 0.378). The transcript total could take the largest profile
+    instead of the sum unseen, and the docstring's 11.5 sigma buys only
+    2^-99.26.
+    `tests/test_mutation_survivors_truncation_distance.py` kills all 28.
+43. `two_transcript_extraction`, two-transcript extraction, had no campaign. Done 2026-12-24:
+    `tools/mutate_two_transcript_extraction.py` measures 45 mutants with the control green
+    (16 killed / 29 survived, score 0.356). The extracted pair could be reversed and
+    `binary_ok` could always be True unseen.
+    `tests/test_mutation_survivors_two_transcript_extraction.py` kills all 29.
+44. `zeta_cancellation`, the attack on the non-adaptive zeta
+    proposal, had no campaign. Done 2026-12-24:
+    `tools/mutate_zeta_cancellation.py` measures 45 mutants with the control green
+    (20 killed / 25 survived, score 0.444). The verdict could stop depending on whether a
+    cancellation was found unseen, and `found_cancellation` is a constant.
+    `tests/test_mutation_survivors_zeta_cancellation.py` kills all 25.
+45. `binary_hmc`, the Protocol-1-shaped binary scaffold, had no campaign. Done 2026-12-24:
+    `tools/mutate_binary_hmc.py` measures 45 mutants with the control green
+    (9 killed / 36 survived, score 0.200). The verifier's final check could be the constant True
+    unseen, and its aggregate gives B_0 weight 0.
+    `tests/test_mutation_survivors_binary_hmc.py` kills all 36. 25 modules still have
+    no campaign.
