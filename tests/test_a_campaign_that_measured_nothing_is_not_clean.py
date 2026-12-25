@@ -120,6 +120,10 @@ ALL_TOOLS = (
     "mutate_nonadaptive_zeta",
     "mutate_paper_bounds",
     "mutate_parameter_validation",
+    "mutate_parameterization",
+    "mutate_protocol1_binary_relation",
+    "mutate_protocol1_independent_oracle",
+    "mutate_protocol1_integer_trace",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

@@ -182,9 +182,15 @@ What is missing, each with its own anchor:
 - The per-index unbatching of the zeta-aggregated equations (38) and (40) does
   not exist in the code: pqct/protocol1_binary_relation.py:82-88, :117-128;
   docs/BINARY_RELATION.md:47-60.
-- The step from "D*u = 0 in R" to "u = 0" is not justified, because the ring
-  has zero divisors: pqct/protocol1_binary_relation.py:105-113;
-  docs/HARD_BLOCKER_PROGRESS.md:41-44. The sketch at
+- The step to "u = 0" is not justified as the code frames it. R = Z[X]/(X^n+1)
+  with n a power of two (ToyParameters forces it) is an integral domain, so
+  "D*u = 0 in R" with distinct challenges does give u = 0; the open step is
+  getting "D*u = 0" in R rather than only in R_q, which has zero divisors,
+  i.e. showing no coefficient wraps mod q. The code's comment calls this a
+  zero-divisor gap in R: pqct/protocol1_binary_relation.py:105-113;
+  docs/HARD_BLOCKER_PROGRESS.md:41-44. Corrected 2026-12-25, with the
+  oracle's measured eq.(44) sign defect: docs/BINARY_RELATION.md, "Measured
+  defects in the oracle". The sketch at
   pqct/special_soundness.py:52-55 uses the conclusion without this step.
 - The argument is checked against five enumerated adversaries on an n=8 ring
   with an honest key, not quantified over all provers:
@@ -765,4 +771,29 @@ Cannot be claimed:
     (17 killed / 28 survived, score 0.378). The beta rounding could change unseen, and non-integer
     widths escape as raw `RangePolicyError`.
     `tests/test_mutation_survivors_parameter_validation.py` kills all 28. 9 modules still have
+    no campaign.
+62. `parameterization`, the research parameter candidates and
+    their review record, had no campaign. Done 2026-12-25:
+    `tools/mutate_parameterization.py` measures 45 mutants with the control green
+    (2 killed / 43 survived, score 0.044). Only the default label and the report status were
+    pinned, and a candidate labelled SECURE builds.
+    `tests/test_mutation_survivors_parameterization.py` kills all 43.
+63. `protocol1_binary_relation`, the binary-relation extraction and the
+    equations (38)-(45) oracle, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_binary_relation.py` measures 45 mutants with the control green
+    (20 killed / 25 survived, score 0.444). The eq.(44) rows carry the constant term with the
+    wrong sign, hidden by every honest binary witness.
+    `tests/test_mutation_survivors_protocol1_binary_relation.py` kills all 25.
+64. `protocol1_independent_oracle`, the structurally independent Protocol 1
+    equation oracle, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_independent_oracle.py` measures 45 mutants with the control green
+    (18 killed / 27 survived, score 0.400). The verifier never reads key_f, and a transcript
+    built with distinct keys fails its own verifier.
+    `tests/test_mutation_survivors_protocol1_independent_oracle.py` kills all 27.
+65. `protocol1_integer_trace`, the unreduced integer trace of Protocol 1
+    expressions, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_integer_trace.py` measures 45 mutants with the control green
+    (13 killed / 32 survived, score 0.289). The arithmetic helpers and every shape gate were free
+    to change, and pair agreement cannot fail.
+    `tests/test_mutation_survivors_protocol1_integer_trace.py` kills all 32. 5 modules still have
     no campaign.

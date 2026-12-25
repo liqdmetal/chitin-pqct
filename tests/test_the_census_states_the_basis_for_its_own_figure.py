@@ -189,7 +189,7 @@ def test_the_arithmetic_holds_at_the_raw_count_too():
 def test_the_named_four_are_still_uncampaigned():
     """The denial list must not have been edited into agreement with the figures."""
     m = measure()
-    for name in ("parameterization", "protocol1_binary_relation"):
+    for name in ("protocol1_rejection_audit", "protocol1_sampled"):
         assert name in m["names"], (
             "%s is still called un-campaigned but %s now has a campaign"
             % (name, "pqct/" + name + ".py"))

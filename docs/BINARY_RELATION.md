@@ -73,3 +73,40 @@ Full derivation:
 ## Boundary
 
 Not a soundness proof. No production, testnet, or mainnet use.
+
+## Measured defects in the oracle (2026-12-25, module unchanged)
+
+Found by the mutation campaign on `pqct/protocol1_binary_relation.py` and
+re-measured with an independent probe on the test rig. "What is implemented"
+above says the oracle "checks the paper's claimed identities hold"; for the
+eq.(42)-(44) rows that is NOT true in general:
+
+- **The eq.(44) rows carry the constant term with the wrong sign.** With
+  `y = y_zeta = 1` (so `b_hat = b`, `t_hat = t`), substituting
+  `g = x*b + t` into `y*h - x*e^ - s^` with `h = g*(x - g)` gives
+  `x^2*b*(1-b) + x*(t*(1-2b) - e^) - t^2 - s^`. The module negates the
+  constant and then subtracts it, so it evaluates `... + t^2 + s^`. The two
+  agree only when `y*t_hat^2 + s^ = 0`, which every honest binary witness
+  satisfies (`s^ = -t^2`), so the honest tests cannot see it. Measured:
+  with `e^ + d` and `s^ - x0*d`, eq.(41) holds exactly at `x0` and the row
+  at `x0` reports False; with `s^ + x0*d`, eq.(41) fails at `x0` and the row
+  at `x0` reports True. The campaign's killer tests pin the current sign
+  as characterisation and say so; correcting the module will turn them red
+  on purpose.
+- **The rows run on centred mod-q representatives.** When an honest
+  witness's true integer values pass q/2 the centred values wrap, every row
+  fails and `fully_consistent` is False although eq.(41) holds at all three
+  transcripts (adversarial-review probe at q = 12289 with large challenge
+  coefficients).
+- **eq.(45) is not an independent check, and the zero-divisor caveat does
+  not apply to this ring.** `ToyParameters` forces `n` to be a power of two,
+  so `Z[X]/(X^n+1)` is an integral domain; for distinct challenges
+  `D != 0`, so `D*u = 0` exactly when `u = 0`, and `equation_45_holds`
+  always equals `quadratic_unknown_is_zero` (300 random non-binary cases, 0
+  disagreements). So the "zero-divisor gap" named above is not a gap in R
+  itself; what stays open is showing `D*u = 0` holds in R and not only in
+  R_q (which does have zero divisors), i.e. that nothing wraps mod q, plus
+  the unbatching: nothing here derives `b_{i,j}` from commitments.
+- `y` is never checked to equal `x0 - x1`, a zero `y_zeta` is accepted (both
+  witness flags are then True at once), and the extractor reads only the
+  first two proofs.
