@@ -76,8 +76,27 @@ PRE_FIX_BLOB = "3aeb62e5b78b5e442d85063a2db2d50abcf3d523"
 NAME = r"`([A-Za-z0-9_]+)`"
 
 
+#: THE LAST ROADMAP THAT CARRIED A DENIAL LIST, as a literal blob. On 2026-12-25
+#: the last two denied modules gained campaigns, so the current item denies
+#: none and its parser has nothing to under-read. The parser guards below keep
+#: measuring a real two-name comma-and list by reading it from this document,
+#: which names `protocol1_rejection_audit` and `protocol1_sampled`; the current
+#: item is checked separately to deny nothing (`test_the_current_item_denies_
+#: nothing_and_cites_where_the_list_went`).
+LAST_DENIAL_BLOB = "548eb76d6037f30a47377be46125efe7b97e3d1d"
+LAST_DENIED = ["protocol1_rejection_audit", "protocol1_sampled"]
+
+
 def _current_line():
     return C.item_line(C.read(C.ROADMAP))
+
+
+def _last_denial_line():
+    out = subprocess.run(["git", "cat-file", "blob", LAST_DENIAL_BLOB],
+                         cwd=str(ROOT), capture_output=True)
+    if out.returncode != 0:
+        pytest.skip("not a git checkout, cannot read %s" % LAST_DENIAL_BLOB)
+    return C.item_line(out.stdout.decode("utf-8"))
 
 
 # --------------------------------------------------------------- the guards
@@ -86,19 +105,21 @@ def _current_line():
 def test_the_denial_list_is_read_in_full():
     """THE GUARD. Every name the item states, every name out of the parser.
 
-    WAS FOUR, then three, then two, then one, and now FIVE — and the count
+    WAS FOUR, then three, then two, then one, then five, then two — and the count
     moving is not the guard weakening. `tx_envelope`, `wire_codec`,
     `balance_transcript`, `parameters`, `hmc` and then `ring_commitment` each
     gained a campaign, so the item stopped denying them; what remains is the
     modules with no campaign file at all. The arm still asserts the parser reads
     EVERY name the item states, which is the property that was broken, and the
     list stays a snapshot rather than a derived count so a parser that
-    under-reads cannot satisfy it by agreeing with itself.
+    under-reads cannot satisfy it by agreeing with itself. Since 2026-12-25 the
+    current item denies nothing, so the list is read from LAST_DENIAL_BLOB, the
+    last document that carried one.
     """
-    line = _current_line()
+    line = _last_denial_line()
     names = C.denied_campaigns(line)
-    assert names == ["protocol1_rejection_audit", "protocol1_sampled"], (
-        "the item names four un-campaigned modules and the parser read %r. A "
+    assert names == LAST_DENIED, (
+        "the last denial item names two un-campaigned modules and the parser read %r. A "
         "parser that reads fewer names than the item states makes the stale-"
         "denial arm check fewer modules while claiming to check the list."
         % (names,))
@@ -112,7 +133,7 @@ def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     not only for the last one the pre-fix parser happened to read, so it is
     evaluated over the whole parsed list.
     """
-    line = _current_line()
+    line = _last_denial_line()
     denied = C.denied_campaigns(line)
     assert "protocol1_sampled" in denied, (
         "protocol1_sampled is the LAST name the item states and the parser did "
@@ -120,11 +141,14 @@ def test_the_arm_would_catch_a_stale_denial_on_the_second_name():
     assert len(denied) == 2, (
         "the parser read %r, so a campaign on any unread name would be "
         "invisible to this arm" % (denied,))
-    # The arm's own predicate, evaluated the way the arm evaluates it.
+    # The arm's own predicate, evaluated the way the arm evaluates it. Both
+    # names gained campaigns on 2026-12-25, so over this list the arm flags
+    # BOTH -- had the item kept the list, that is the stale denial the arm
+    # exists to catch, and it is why the list was retired rather than kept.
     would_flag = [m for m in denied if C.has_campaign(m)]
-    assert would_flag == [], (
-        "the tree currently has no campaign for any denied module, so the arm "
-        "should flag none: %r" % (would_flag,))
+    assert would_flag == LAST_DENIED, (
+        "both denied modules now have a campaign, so the arm should flag both: "
+        "%r" % (would_flag,))
 
 
 def test_both_separator_forms_parse():
@@ -193,29 +217,44 @@ def _pre_fix_module():
 
 
 def test_negative_control_the_pre_fix_parser_under_reads_both_documents():
-    """CONTROL: on the pre-fix source the list is truncated, on BOTH documents."""
+    """CONTROL: the pre-fix parser truncates a comma-and list and reads a dash list.
+
+    The comma-and list is the one the last denial document carried
+    (LAST_DENIAL_BLOB); the dash list is the pinned pre-fix roadmap's. The
+    defect is the " and " separator, so the first is cut to its last name and
+    the second is read in full, as the fixed parser reads both.
+    """
     pre = _pre_fix_module()
 
-    current = pre.denied_campaigns(_current_line())
-    # Two names again (2026-12-23), so the pre-fix parser's truncation to the
-    # LAST name of a comma-and list is visible on the current document too.
+    current = pre.denied_campaigns(_last_denial_line())
+    # The last denial document carries a two-name comma-and list, so the
+    # pre-fix parser's truncation to the LAST name is visible on it.
     assert current == ["protocol1_sampled"], (
-        "the pre-fix parser read %r from the current item; it was expected to "
+        "the pre-fix parser read %r from the last denial item; it was expected to "
         "read only the LAST name in a comma-and list, which is the defect this "
-        "change fixes. If it read all four, this control is not measuring the "
+        "change fixes. If it read both, this control is not measuring the "
         "pre-fix behaviour. The name moved from `protocol1_sampling` to "
         "`matrix_generation` only because that module gained a campaign: the "
         "property under test -- one name out of a comma-and list -- is the same."
         % (current,))
 
-    pre_doc = pre.item_line(pre.read(pre.ROADMAP))
-    on_pre = pre.denied_campaigns(pre_doc)
-    assert len(on_pre) == 1, (
-        "the pre-fix parser read %r from the PRE-FIX document; it should have "
-        "truncated to one there too" % (on_pre,))
+    # The defect is specific to the " and " separator. `pre.read(pre.ROADMAP)`
+    # resolves to the CURRENT roadmap (the materialised module's path points at
+    # this tree), so until 2026-12-25 this arm was reading the current comma-and
+    # list a second time under the name "PRE-FIX document"; with no list left
+    # there it read nothing. MEASURED 2026-12-25: on the pinned pre-fix roadmap,
+    # whose list is dash-separated, the pre-fix parser reads all five names,
+    # exactly as the fixed parser does. So the control states both halves: it
+    # truncates a comma-and list and reads a dash list in full.
+    dash_doc = C.item_line(C.pre_fix_doc())
+    on_dash = pre.denied_campaigns(dash_doc)
+    assert on_dash == C.denied_campaigns(dash_doc), (
+        "the pre-fix parser read %r from the dash-separated pre-fix document, "
+        "not the five the fixed parser reads, so the defect is not the "
+        "comma-and truncation this control measures" % (on_dash,))
 
     # ...and the fixed parser, same documents, reads them in full.
-    assert len(C.denied_campaigns(_current_line())) == 2
+    assert len(C.denied_campaigns(_last_denial_line())) == 2
     assert len(C.denied_campaigns(C.item_line(C.pre_fix_doc()))) == 5
 
 
@@ -231,6 +270,26 @@ def test_negative_control_is_measuring_pre_fix_code():
 
 def test_negative_control_is_not_vacuous():
     assert PRE_FIX_BLOB != "", "a placeholder blob would make the control vacuous"
-    assert C.denied_campaigns(_current_line()), (
+    assert C.denied_campaigns(_last_denial_line()), (
         "the shipping parser reads no names, so the arm in the census file passes "
         "by measuring nothing")
+
+
+def test_the_current_item_denies_nothing_and_cites_where_the_list_went():
+    """THE END STATE, checked rather than assumed.
+
+    The current item must deny no module (every module has a campaign, which
+    arm 4 of the census file checks against the tree), and it must cite the
+    blob these guards now read, so a reader can find the last list it carried.
+    """
+    line = _current_line()
+    assert C.denied_campaigns(line) == [], (
+        "the current item denies a campaign to %r, so the denial list is back "
+        "and the guards above should read the CURRENT document again"
+        % (C.denied_campaigns(line),))
+    assert LAST_DENIAL_BLOB in line, (
+        "the item no longer cites the blob the parser guards read, so a reader "
+        "cannot find the last denial list it carried")
+    assert all(C.has_campaign(m) for m in LAST_DENIED), (
+        "a module the last list denied has no campaign, so the list was retired "
+        "while still true")

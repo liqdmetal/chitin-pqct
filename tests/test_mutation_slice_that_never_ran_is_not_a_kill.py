@@ -277,8 +277,8 @@ def test_the_recorded_census_is_re_runnable_not_quoted():
     engine = _engine()
     tools = REPO_ROOT / "tools"
     campaigns = sorted(p for p in tools.glob("mutate_*.py") if p.name != "mutate_range_policy.py")
-    assert len(campaigns) == 65, (
-        "expected the sixty-five per-module campaigns beside the shared engine, "
+    assert len(campaigns) == 70, (
+        "expected the seventy per-module campaigns beside the shared engine, "
         "found %d: a census that shrinks silently reports 0 for the wrong reason"
         % len(campaigns))
     targets = []
@@ -289,6 +289,6 @@ def test_the_recorded_census_is_re_runnable_not_quoted():
         assert (REPO_ROOT / module.TARGET).exists(), (
             "%s campaigns a target that is not in the tree: %s"
             % (path.name, module.TARGET))
-    assert len(set(targets)) == 66, (
-        "the sixty-six campaigns must have sixty-six distinct targets, or one "
+    assert len(set(targets)) == 71, (
+        "the seventy-one campaigns must have seventy-one distinct targets, or one "
         "module is being scored twice under two names: %r" % (targets,))

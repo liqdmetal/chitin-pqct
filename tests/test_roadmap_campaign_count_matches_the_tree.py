@@ -65,7 +65,7 @@ COUNT_WORDS = {
     "five": 5, "six": 6, "seven": 7, "eight": 8,
     "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
     "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
-    "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-one": 21, "twenty-two": 22, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27, "twenty-eight": 28, "twenty-nine": 29, "thirty": 30, "thirty-one": 31, "thirty-two": 32, "thirty-three": 33, "thirty-four": 34, "thirty-five": 35, "thirty-six": 36, "thirty-seven": 37, "thirty-eight": 38, "thirty-nine": 39, "forty": 40, "forty-one": 41, "forty-two": 42, "forty-three": 43, "forty-four": 44, "forty-five": 45, "forty-six": 46, "forty-seven": 47, "forty-eight": 48, "forty-nine": 49, "fifty": 50, "fifty-one": 51, "fifty-two": 52, "fifty-three": 53, "fifty-four": 54, "fifty-five": 55, "fifty-six": 56, "fifty-seven": 57, "fifty-eight": 58, "fifty-nine": 59, "sixty": 60, "sixty-one": 61, "sixty-two": 62, "sixty-three": 63, "sixty-four": 64, "sixty-five": 65, "sixty-six": 66,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-one": 21, "twenty-two": 22, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27, "twenty-eight": 28, "twenty-nine": 29, "thirty": 30, "thirty-one": 31, "thirty-two": 32, "thirty-three": 33, "thirty-four": 34, "thirty-five": 35, "thirty-six": 36, "thirty-seven": 37, "thirty-eight": 38, "thirty-nine": 39, "forty": 40, "forty-one": 41, "forty-two": 42, "forty-three": 43, "forty-four": 44, "forty-five": 45, "forty-six": 46, "forty-seven": 47, "forty-eight": 48, "forty-nine": 49, "fifty": 50, "fifty-one": 51, "fifty-two": 52, "fifty-three": 53, "fifty-four": 54, "fifty-five": 55, "fifty-six": 56, "fifty-seven": 57, "fifty-eight": 58, "fifty-nine": 59, "sixty": 60, "sixty-one": 61, "sixty-two": 62, "sixty-three": 63, "sixty-four": 64, "sixty-five": 65, "sixty-six": 66, "sixty-seven": 67, "sixty-eight": 68, "sixty-nine": 69, "seventy": 70, "seventy-one": 71,
 }
 
 COUNT_RE = re.compile(r"STARTED,\s*([A-Za-z]+(?:-[A-Za-z]+)?)\s+modules?\s+covered")
@@ -210,17 +210,38 @@ def test_the_stated_count_matches_the_number_of_campaigns():
         % (got, want, campaigns_on_disk()))
 
 
+def module_population() -> list[str]:
+    """Every `pqct/<module>.py` except `__init__.py`, as bare module names."""
+    return sorted(p.stem for p in (REPO / "pqct").glob("*.py")
+                  if p.name != "__init__.py")
+
+
 def test_every_module_called_uncampaigned_still_is():
-    """Arm 4: the stale denial -- this is the arm the real defect tripped."""
+    """Arm 4: the stale denial -- this is the arm the real defect tripped.
+
+    TWO BRANCHES, AND NEITHER MAY PASS BY MEASURING NOTHING. While the item
+    denies a campaign to some module, every denied module is resolved against
+    `tools/mutate_<module>.py`. Since 2026-12-25 every module has a campaign and
+    the item denies none, so the arm checks the claim that replaced the denial:
+    the population is complete. Before that date this arm asserted the denial
+    list was non-empty, which was right while there was something to deny and
+    would now fail on the very state the campaigns were working toward.
+    """
     line = item_line(read(ROADMAP))
     denied = denied_campaigns(line)
-    assert denied, (
-        "the item no longer names any un-campaigned module, so this arm would "
-        "pass while measuring nothing: %r" % (line[-400:],))
-    wrong = [m for m in denied if has_campaign(m)]
-    assert not wrong, (
-        "the item says these modules have no campaign at all, and each has a "
-        "tools/mutate_<module>.py: %s" % (wrong,))
+    if denied:
+        wrong = [m for m in denied if has_campaign(m)]
+        assert not wrong, (
+            "the item says these modules have no campaign at all, and each has "
+            "a tools/mutate_<module>.py: %s" % (wrong,))
+        return
+    population = module_population()
+    assert population, "no pqct/*.py found, so this branch would pass vacuously"
+    missing = [m for m in population if not has_campaign(m)]
+    assert not missing, (
+        "the item denies no module a campaign, so it reads as if every module "
+        "has one, and these modules have no tools/mutate_<module>.py: %s"
+        % (missing,))
 
 
 # ----------------------------------------------------------------- the control

@@ -124,6 +124,11 @@ ALL_TOOLS = (
     "mutate_protocol1_binary_relation",
     "mutate_protocol1_independent_oracle",
     "mutate_protocol1_integer_trace",
+    "mutate_protocol1_shvzk_compare",
+    "mutate_protocol1_simulator",
+    "mutate_protocol5_integer_trace",
+    "mutate_protocol1_rejection_audit",
+    "mutate_protocol1_sampled",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

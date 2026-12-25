@@ -797,3 +797,34 @@ Cannot be claimed:
     to change, and pair agreement cannot fail.
     `tests/test_mutation_survivors_protocol1_integer_trace.py` kills all 32. 5 modules still have
     no campaign.
+66. `protocol1_shvzk_compare`, the fixed-challenge honest/simulator
+    comparison, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_shvzk_compare.py` measures 45 mutants with the control green
+    (1 killed / 44 survived, score 0.022). One mutant of 45 was killed, and the binned collision
+    statistic is a constant on every fixture.
+    `tests/test_mutation_survivors_protocol1_shvzk_compare.py` kills all 44.
+67. `protocol1_simulator`, the tiny-ring SHVZK simulator for
+    Protocol 1, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_simulator.py` measures 45 mutants with the control green
+    (11 killed / 34 survived, score 0.244). E could commit to the wrong term unseen, and the abort
+    runs before any input check.
+    `tests/test_mutation_survivors_protocol1_simulator.py` kills all 34.
+68. `protocol5_integer_trace`, the unreduced integer trace for Protocol
+    5, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol5_integer_trace.py` measures 45 mutants with the control green
+    (12 killed / 33 survived, score 0.267). The f_0 window reads only the reconstruction, and the
+    report's q is never checked against the ring.
+    `tests/test_mutation_survivors_protocol5_integer_trace.py` kills all 33.
+69. `protocol1_rejection_audit`, the independent audit of the Protocol 1
+    rejection tuples, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_rejection_audit.py` measures 45 mutants with the control green
+    (7 killed / 38 survived, score 0.156). No norm was ever compared, and the audit ignores t,
+    r_f and r_t entirely.
+    `tests/test_mutation_survivors_protocol1_rejection_audit.py` kills all 38.
+70. `protocol1_sampled`, the sampled abort-and-retry Protocol 1
+    wrapper, had no campaign. Done 2026-12-25:
+    `tools/mutate_protocol1_sampled.py` measures 45 mutants with the control green
+    (9 killed / 36 survived, score 0.200). A witness defect is retried until the budget runs out,
+    and the verifier could be skipped unseen.
+    `tests/test_mutation_survivors_protocol1_sampled.py` kills all 36. Every module in
+    `pqct/` now has a campaign; a campaign is not coverage of every behaviour.

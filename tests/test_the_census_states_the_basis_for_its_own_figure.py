@@ -186,13 +186,25 @@ def test_the_arithmetic_holds_at_the_raw_count_too():
         % (m["raw"] - m["campaigns"], m["uncampaigned"]))
 
 
-def test_the_named_four_are_still_uncampaigned():
-    """The denial list must not have been edited into agreement with the figures."""
+def test_the_denial_was_retired_with_the_population_at_zero():
+    """The denial list must not have been edited into agreement with the figures.
+
+    Since 2026-12-25 every module has a campaign and the item denies none, so
+    the arm checks the state that replaced the denial: the measured population
+    of un-campaigned modules is empty, the item states 0, and the two modules
+    the last denial named are among the campaigns rather than quietly dropped.
+    """
     m = measure()
+    assert m["names"] == [], (
+        "the tree has un-campaigned modules %r, but the item no longer names any"
+        % (m["names"],))
+    stated = stated_figures(item_line(read(ROADMAP)))
+    assert stated is not None and stated["uncampaigned"] == 0, (
+        "the item states %r, not a population of zero" % (stated,))
     for name in ("protocol1_rejection_audit", "protocol1_sampled"):
-        assert name in m["names"], (
-            "%s is still called un-campaigned but %s now has a campaign"
-            % (name, "pqct/" + name + ".py"))
+        assert os.path.isfile(os.path.join(ROOT, "tools", "mutate_%s.py" % name)), (
+            "%s was the last module the denial named and it has no campaign, so "
+            "the denial was retired while still true" % name)
 
 
 # ---------------------------------------------------------------- the controls
