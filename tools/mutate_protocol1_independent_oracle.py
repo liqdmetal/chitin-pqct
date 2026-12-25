@@ -219,10 +219,14 @@ MUTANTS = (
      "        return lhs_e == key_e.commit(quadratic, proof.response_zg)",
      "        return True",
      "verify accepts once the G equation holds, never checking the E equation"),
+    # Since the 2026-12-25 key-contract fix the verifier refuses key_g != base_key,
+    # so the old swap of key_g for base_key in the G equation is equivalent. The
+    # same behaviour -- a G equation checked under a key the bit commitments were
+    # not made with -- now lives in the key gate, and this mutant drops that half.
     ("verify_g_commit_uses_base_key",
-     "        if lhs_g != key_g.commit(weighted_g, proof.response_zb):",
-     "        if lhs_g != base_key.commit(weighted_g, proof.response_zb):",
-     "verify checks the G equation against base_key instead of key_g"),
+     "        if key_e != key_f or base_key != key_g:",
+     "        if key_e != key_f:",
+     "verify no longer refuses a base_key that differs from key_g, so the G equation is checked under a key the bit commitments were not made with"),
     ("build_rt_row_count_unchecked",
      "    if len(mask_openings_t) != count:",
      "    if False:",

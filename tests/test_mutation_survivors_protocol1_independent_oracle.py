@@ -15,14 +15,20 @@ commitment that is too wide or carries an extra row, an extra public row, or
 a challenge of the wrong width, and it is always called with the keys the
 transcript was built with.
 
-Here a transcript built with distinct keys and openings is compared whole
-with a second implementation written in this file (closed-form negacyclic
-product for n = 2, commitments and Protocol 1 equations spelled out), at zeta
-and x where every power and every term shows, so swapped openings and keys
-move the result. Key and builder gates are tripped one at a time and named by
-their refusal message. The verifier is shown transcripts that break only the
-E equation, transcripts checked against the wrong E or G key, and tampered
-shapes that a truncating or unguarded check would accept.
+Here a transcript built with distinct openings is compared whole with a
+second implementation written in this file (closed-form negacyclic product
+for n = 2, commitments and Protocol 1 equations spelled out), at zeta and x
+where every power and every term shows, so swapped openings move the result.
+Key and builder gates are tripped one at a time and named by their refusal
+message. The verifier is shown transcripts that break only the E equation,
+transcripts checked against the wrong E or G key, and tampered shapes that a
+truncating or unguarded check would accept.
+
+KEY CONTRACT (fixed 2026-12-25). Both equations are linear only under one key,
+so key_f must equal key_e and key_g must equal base_key. Before the fix the
+verifier never read key_f and read base_key only for q, and the builder built
+transcripts under distinct E, F and G keys that failed its own verifier. The
+`KeyContract` tests pin the fixed behaviour; each fails on the old module.
 """
 
 import unittest
@@ -132,7 +138,7 @@ def reference(base_gr, base_gm, e_gr, e_gm, f_gr, f_gm, g_gr, g_gm,
     return IndependentProtocol1Transcript(public, proof, zeta, x)
 
 
-def build(base=BASE, e=KEY_E, f=KEY_F, g=KEY_G2, bits=BITS, openings=OPENINGS,
+def build(base=BASE, e=KEY_E, f=KEY_E, g=BASE, bits=BITS, openings=OPENINGS,
           masks=MASKS, re=RE, rf=RF, rt=RT, zeta=ZETA, x=X):
     return build_independent_transcript(base, e, f, g, bits, openings, masks,
                                         re, rf, rt, zeta, x)
@@ -165,13 +171,20 @@ class ReferenceSanity(unittest.TestCase):
 
 
 class BuiltTranscriptIsExact(unittest.TestCase):
-    def test_distinct_keys_match_reference_whole(self):
-        expected = reference(BASE_GR, BASE_GM, E_GR, E_GM, F_GR, F_GM, G2_GR, G2_GM,
+    def test_distinct_openings_match_reference_whole(self):
+        expected = reference(BASE_GR, BASE_GM, E_GR, E_GM, E_GR, E_GM, BASE_GR, BASE_GM,
                              BITS, OPENINGS, MASKS, RE, RF, RT, ZETA, X)
         self.assertEqual(build(), expected)
 
+    def test_reference_transcript_verifies(self):
+        # The reference is written from the equations; the module's verifier
+        # must accept it under the one pair of keys the contract allows.
+        expected = reference(BASE_GR, BASE_GM, E_GR, E_GM, E_GR, E_GM, BASE_GR, BASE_GM,
+                             BITS, OPENINGS, MASKS, RE, RF, RT, ZETA, X)
+        self.assertTrue(verify(expected))
+
     def test_out_of_range_challenges_and_bits_are_reduced(self):
-        expected = reference(BASE_GR, BASE_GM, E_GR, E_GM, F_GR, F_GM, G2_GR, G2_GM,
+        expected = reference(BASE_GR, BASE_GM, E_GR, E_GM, E_GR, E_GM, BASE_GR, BASE_GM,
                              BITS, OPENINGS, MASKS, RE, RF, RT, ZETA, X)
         bits = (((2 * Q, 0), (Q + 1, -Q)), (ONE, ONE), (ONE, ZERO))
         got = build(bits=bits, zeta=(ZETA[0] + Q, ZETA[1] - Q), x=(X[0] - Q, X[1] + 2 * Q))
@@ -217,20 +230,69 @@ class VerifierEquations(unittest.TestCase):
         cf = (radd(t.proof.commitment_f[0], ONE),)
         self.assertFalse(verify(with_proof(t, commitment_f=cf)))
 
-    def test_e_equation_is_checked_against_key_e_not_key_f(self):
-        # The honest transcript holds under KEY_E; naming KEY_F as key_e must fail
-        # even though key_f is then KEY_E.
-        self.assertFalse(verify_independent_transcript(BASE, KEY_F, KEY_E, BASE, honest()))
+    def test_e_equation_is_checked_under_the_named_e_key(self):
+        # Consistent keys (key_f == key_e) that the transcript was not made
+        # with: the key gate passes and the E equation itself must fail.
+        self.assertFalse(verify_independent_transcript(BASE, KEY_F, KEY_F, BASE, honest()))
 
-    def test_g_equation_is_checked_against_key_g_not_base_key(self):
-        # The honest transcript holds under BASE; naming KEY_G2 as key_g must fail
-        # even though base_key is BASE.
-        self.assertFalse(verify_independent_transcript(BASE, KEY_E, KEY_E, KEY_G2, honest()))
+    def test_g_equation_is_checked_under_the_named_g_key(self):
+        # Consistent keys (key_g == base_key) that the transcript was not made
+        # with: the key gate passes and the G equation itself must fail.
+        self.assertFalse(verify_independent_transcript(KEY_G2, KEY_E, KEY_E, KEY_G2, honest()))
 
     def test_wrong_width_challenge_returns_false(self):
         t = honest()
         self.assertFalse(verify(IndependentProtocol1Transcript(
             t.bit_commitments, t.proof, t.zeta, X + (0,))))
+
+    def test_ragged_public_rows_rejected(self):
+        # An all-zero transcript satisfies both equations whatever the
+        # aggregate drops, so only the row-width refusal of the aggregate can
+        # reject a public row that has lost its entry.
+        zero_rows = ((ZERO, ZERO),) * 3
+        zero_open = ((ZERO, ZERO),) * 3
+        t = build(bits=zero_rows, openings=zero_open, masks=zero_rows,
+                  re=(ZERO, ZERO), rf=(ZERO, ZERO), rt=zero_open)
+        self.assertTrue(verify(t))
+        ragged = (t.bit_commitments[0], (), t.bit_commitments[2])
+        self.assertFalse(verify(IndependentProtocol1Transcript(
+            ragged, t.proof, t.zeta, t.x)))
+
+
+class KeyContract(unittest.TestCase):
+    """key_f must equal key_e and key_g must equal base_key (fixed 2026-12-25).
+
+    Each test here fails on the module before the fix: the verifier ignored
+    key_f and read base_key only for q, the builder accepted distinct keys,
+    and a short t-mask row escaped as IndexError.
+    """
+
+    def test_verify_rejects_key_f_swapped_for_a_different_key(self):
+        self.assertTrue(verify(honest()))
+        self.assertFalse(verify_independent_transcript(BASE, KEY_E, KEY_F, BASE, honest()))
+
+    def test_verify_rejects_base_key_swapped_for_an_unrelated_key(self):
+        self.assertTrue(verify(honest()))
+        self.assertFalse(verify_independent_transcript(KEY_G2, KEY_E, KEY_E, BASE, honest()))
+
+    def test_verify_rejects_key_g_differing_from_base_key(self):
+        self.assertFalse(verify_independent_transcript(BASE, KEY_E, KEY_E, KEY_G2, honest()))
+
+    def test_builder_refuses_f_key_differing_from_e_key(self):
+        with self.assertRaisesRegex(IndependentProtocol1Error, "^F key must equal E key$"):
+            build(f=KEY_F)
+
+    def test_builder_refuses_g_key_differing_from_base_key(self):
+        with self.assertRaisesRegex(IndependentProtocol1Error, "^G key must equal base key$"):
+            build(g=KEY_G2)
+
+    def test_builder_refuses_distinct_e_f_g_keys(self):
+        with self.assertRaises(IndependentProtocol1Error):
+            build(f=KEY_F, g=KEY_G2)
+
+    def test_short_t_mask_row_refused_with_module_error(self):
+        with self.assertRaisesRegex(IndependentProtocol1Error, "^t mask row width differs$"):
+            build(masks=(MASKS[0][:1],) + MASKS[1:])
 
 
 class KeyGates(unittest.TestCase):
@@ -339,7 +401,9 @@ class BuilderGates(unittest.TestCase):
                            masks=(((3, 1), (2,)),) + MASKS[1:])
 
     def test_ragged_mask_rows(self):
-        self.assertRefused("row widths differ",
+        # Since 2026-12-25 every t-mask row is checked against the bit width
+        # before any message is formed, so a long row is refused there too.
+        self.assertRefused("t mask row width differs",
                            masks=(MASKS[0] + ((1, 1),),) + MASKS[1:])
 
     def test_g_key_randomness_width(self):

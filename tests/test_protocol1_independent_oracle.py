@@ -79,6 +79,44 @@ class IndependentProtocol1OracleTests(unittest.TestCase):
             self.base, self.e, self.f, self.g, changed,
         ))
 
+    def _other_key(self, key):
+        """Same shape and modulus as `key`, different message matrix."""
+        bumped = tuple(
+            tuple(tuple((c + 1) % key.q for c in value) for value in row)
+            for row in key.G_m
+        )
+        return RawHMCKey(G_r=key.G_r, G_m=bumped, q=key.q)
+
+    def test_key_f_swapped_for_a_different_key_is_rejected(self):
+        # Fixed 2026-12-25: the verifier used to ignore key_f entirely.
+        transcript = self._transcript()
+        self.assertFalse(verify_independent_transcript(
+            self.base, self.e, self._other_key(self.e), self.g, transcript,
+        ))
+
+    def test_base_key_swapped_for_an_unrelated_key_is_rejected(self):
+        # Fixed 2026-12-25: the verifier used to read base_key only for q.
+        transcript = self._transcript()
+        self.assertFalse(verify_independent_transcript(
+            self._other_key(self.base), self.e, self.f, self.g, transcript,
+        ))
+
+    def test_builder_refuses_keys_that_do_not_coincide(self):
+        from pqct.protocol1_independent_oracle import IndependentProtocol1Error
+        self.f = self._other_key(self.e)
+        with self.assertRaisesRegex(IndependentProtocol1Error, "F key must equal E key"):
+            self._transcript()
+        self.f = self.e
+        self.g = self._other_key(self.base)
+        with self.assertRaisesRegex(IndependentProtocol1Error, "G key must equal base key"):
+            self._transcript()
+
+    def test_short_t_mask_row_is_refused_not_index_error(self):
+        from pqct.protocol1_independent_oracle import IndependentProtocol1Error
+        self.masks = ((self.masks[0][0],), self.masks[1])
+        with self.assertRaisesRegex(IndependentProtocol1Error, "t mask row width differs"):
+            self._transcript()
+
     def test_matrix_key_is_not_local_hmc_key(self):
         self.assertFalse(hasattr(RawHMCKey, "commit") and RawHMCKey.commit.__module__ == "pqct.hmc")
 

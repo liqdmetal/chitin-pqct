@@ -8,6 +8,13 @@ implementation, exposing mirrored-formula bugs.
 It implements the public equations only. It does not derive Fiat--Shamir
 challenges, sample the paper's distributions, perform rejection sampling, or
 make a security claim.
+
+KEY CONTRACT. Both verifier equations rest on the linearity of ONE commitment
+key: x C + G = Com(x b + t; x r + r_t) needs the bit commitments C and G under
+the same key, and x E + F = Com(x e + f; x r_e + r_f) needs E and F under the
+same key. So key_f must equal key_e and key_g must equal base_key. The builder
+refuses other keys with IndependentProtocol1Error and the verifier returns
+False for them, so no key argument is ever ignored.
 """
 
 from __future__ import annotations
@@ -186,7 +193,11 @@ def build_independent_transcript(
     zeta: Poly,
     x: Poly,
 ) -> IndependentProtocol1Transcript:
-    """Build Protocol 1 directly from raw tuples and published equations."""
+    """Build Protocol 1 directly from raw tuples and published equations.
+
+    key_f must equal key_e and key_g must equal base_key (see the module's key
+    contract); other keys are refused with IndependentProtocol1Error.
+    """
     if base_key.q != key_e.q or base_key.q != key_f.q or base_key.q != key_g.q:
         raise IndependentProtocol1Error("commitment moduli differ")
     if not bits or len(bits) != len(openings) or len(bits) != len(masks_t):
@@ -211,6 +222,8 @@ def build_independent_transcript(
         bit_rows.append(checked)
     opening_rows = tuple(_check_vector(row, base_key.n, "opening") for row in openings)
     mask_rows = tuple(_check_vector(row, base_key.n, "t mask") for row in masks_t)
+    if any(len(row) != width for row in mask_rows):
+        raise IndependentProtocol1Error("t mask row width differs")
     rt_rows = tuple(_check_vector(row, base_key.n, "r_t") for row in mask_openings_t)
     re = _check_vector(mask_opening_e, base_key.n, "r_e")
     rf = _check_vector(mask_opening_f, base_key.n, "r_f")
@@ -224,6 +237,10 @@ def build_independent_transcript(
         raise IndependentProtocol1Error("E/F message width differs")
     if key_g.message_width != width:
         raise IndependentProtocol1Error("G message width differs")
+    if key_f != key_e:
+        raise IndependentProtocol1Error("F key must equal E key")
+    if key_g != base_key:
+        raise IndependentProtocol1Error("G key must equal base key")
 
     bit_commitments = tuple(
         base_key.commit(row, opening)
@@ -270,8 +287,14 @@ def verify_independent_transcript(
     key_g: RawHMCKey,
     transcript: IndependentProtocol1Transcript,
 ) -> bool:
-    """Verify both Protocol 1 equations using only raw tuple arithmetic."""
+    """Verify both Protocol 1 equations using only raw tuple arithmetic.
+
+    Returns False unless key_f equals key_e and key_g equals base_key, the
+    keys under which the two equations are linear.
+    """
     try:
+        if key_e != key_f or base_key != key_g:
+            return False
         public = transcript.bit_commitments
         proof = transcript.proof
         count = len(public)
