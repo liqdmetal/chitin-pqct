@@ -672,70 +672,70 @@ Cannot be claimed:
     `tests/test_mutation_survivors_binary_hmc.py` kills all 36. 25 modules still have
     no campaign.
 46. `binary_protocol1`, the literal Protocol-1-shaped binary proof
-    reference, had no campaign. Done 2026-12-24:
+    reference, had no campaign. Done 2026-12-25:
     `tools/mutate_binary_protocol1.py` measures 45 mutants with the control green
     (4 killed / 41 survived, score 0.089). `verify_protocol1` cannot return True: it sums ring
     elements with the builtin `sum`, and the TypeError reads as a rejection.
     `tests/test_mutation_survivors_binary_protocol1.py` kills all 41.
 47. `binary_relation`, the arithmetic boundary of the partially
-    amortized binary proof, had no campaign. Done 2026-12-24:
+    amortized binary proof, had no campaign. Done 2026-12-25:
     `tools/mutate_binary_relation.py` measures 45 mutants with the control green
     (20 killed / 25 survived, score 0.444). Every input gate could be loosened unseen, and
     the batch recomputes its own mask commitment, which then cancels.
     `tests/test_mutation_survivors_binary_relation.py` kills all 25.
-48. `cancellation_bound`, the shortest-cancellation bound, had no campaign. Done 2026-12-24:
+48. `cancellation_bound`, the shortest-cancellation bound, had no campaign. Done 2026-12-25:
     `tools/mutate_cancellation_bound.py` measures 45 mutants with the control green
     (14 killed / 31 survived, score 0.311). The heuristic could drop its pi unseen, and the
     degeneracy check can flag only zeta = 0 for odd q.
     `tests/test_mutation_survivors_cancellation_bound.py` kills all 31.
-49. `cycle_masking`, cycle masking, had no campaign. Done 2026-12-24:
+49. `cycle_masking`, cycle masking, had no campaign. Done 2026-12-25:
     `tools/mutate_cycle_masking.py` measures 45 mutants with the control green
     (12 killed / 33 survived, score 0.267). The masked response could subtract the mask unseen,
     and the zero check calls (0.5, 0.25) exactly zero.
     `tests/test_mutation_survivors_cycle_masking.py` kills all 33. 21 modules still have
     no campaign.
 50. `experimental_node`, the single-process in-memory transaction
-    experiment, had no campaign. Done 2026-12-24:
+    experiment, had no campaign. Done 2026-12-25:
     `tools/mutate_experimental_node.py` measures 45 mutants with the control green
     (27 killed / 18 survived, score 0.600). The state root could stop chaining the previous root
     unseen, and one proof spent two genesis pairs with equal commitments.
     `tests/test_mutation_survivors_experimental_node.py` kills all 18.
 51. `goodness_of_fit`, the pure-stdlib chi-square goodness-of-fit
-    test, had no campaign. Done 2026-12-24:
+    test, had no campaign. Done 2026-12-25:
     `tools/mutate_goodness_of_fit.py` measures 45 mutants with the control green
     (17 killed / 28 survived, score 0.378). The degrees of freedom could stop being reduced
     unseen, and one impossible observation is accepted at p = 0.92.
     `tests/test_mutation_survivors_goodness_of_fit.py` kills all 28.
-52. `hmc_binding_experiment`, the bounded toy HMC binding search, had no campaign. Done 2026-12-24:
+52. `hmc_binding_experiment`, the bounded toy HMC binding search, had no campaign. Done 2026-12-25:
     `tools/mutate_hmc_binding_experiment.py` measures 45 mutants with the control green
     (8 killed / 37 survived, score 0.178). The search could stop applying the relaxation
     unseen, and a same-message difference counts as a collision.
     `tests/test_mutation_survivors_hmc_binding_experiment.py` kills all 37.
-53. `hmc_binding_reduction`, the HMC strong-binding reduction, had no campaign. Done 2026-12-24:
+53. `hmc_binding_reduction`, the HMC strong-binding reduction, had no campaign. Done 2026-12-25:
     `tools/mutate_hmc_binding_reduction.py` measures 45 mutants with the control green
     (9 killed / 36 survived, score 0.200). The criterion could drop its lattice term unseen,
     and a NaN delta passes it.
     `tests/test_mutation_survivors_hmc_binding_reduction.py` kills all 36. 17 modules still have
     no campaign.
 54. `hmc_transcript`, the reduced transcript over the toy HMC
-    commitment, had no campaign. Done 2026-12-24:
+    commitment, had no campaign. Done 2026-12-25:
     `tools/mutate_hmc_transcript.py` measures 45 mutants with the control green
     (18 killed / 27 survived, score 0.400). The verifier could accept every transcript that makes
     it raise unseen, and one prover gate cannot fire.
     `tests/test_mutation_survivors_hmc_transcript.py` kills all 27.
 55. `independent_oracle`, the independent slow oracle for HMC
-    arithmetic, had no campaign. Done 2026-12-24:
+    arithmetic, had no campaign. Done 2026-12-25:
     `tools/mutate_independent_oracle.py` measures 45 mutants with the control green
     (24 killed / 21 survived, score 0.533). Every dimension gate could be loosened unseen, and
     the enumeration's modulus only sets a range.
     `tests/test_mutation_survivors_independent_oracle.py` kills all 21.
 56. `lattice_estimate`, the conservative core-SVP hardness
-    estimate, had no campaign. Done 2026-12-24:
+    estimate, had no campaign. Done 2026-12-25:
     `tools/mutate_lattice_estimate.py` measures 45 mutants with the control green
     (8 killed / 37 survived, score 0.178). All three sieve coefficients could move unseen, and a
     NaN rank returns a 14.6-bit estimate.
     `tests/test_mutation_survivors_lattice_estimate.py` kills all 37.
-57. `linear_equation_transcript`, the linear-equation transcript, had no campaign. Done 2026-12-24:
+57. `linear_equation_transcript`, the linear-equation transcript, had no campaign. Done 2026-12-25:
     `tools/mutate_linear_equation_transcript.py` measures 45 mutants with the control green
     (16 killed / 29 survived, score 0.356). The commitment equation could accept inputs that
     make it raise unseen, and the range refuses -(q-1)/2.
