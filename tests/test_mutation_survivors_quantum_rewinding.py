@@ -6,11 +6,15 @@ all six hold, and assert that they hold. A check that answers True whatever
 the code says passes every one of those tests. Each test here shows a check
 the situation in which it must answer False.
 
-H5 is the odd one. `check_h5_query_bound` computes `queries > 0`, but its
-evidence string takes `math.log2(queries)`, which raises for zero and for a
-negative count, so for every NUMBER the check either holds or raises. The
-only input that reaches `holds=False` is NaN. Both facts are pinned below as
-what the code does, not as what it should do.
+H5 was the odd one. `check_h5_query_bound` computed `queries > 0`, but its
+evidence string took `math.log2(queries)`, which raises for zero and for a
+negative count, so for every NUMBER the check either held or raised, and the
+only input that reached `holds=False` was NaN. FIXED 2026-12-25: H5 holds
+only for an integer (not a bool) of at least 1; zero, negative counts, NaN,
+infinity, other floats, bools and non-numbers all return `holds=False` with
+an evidence string naming the rejected value, and nothing raises. Like the
+other five checks it answers with a verdict, so one bad parameter fails the
+report rather than aborting it. `H5QueryBound` below pins each branch.
 """
 
 import types
@@ -71,12 +75,58 @@ class EachCheckCanFail(unittest.TestCase):
         self.assertIs(failing.holds, False)
         self.assertIn("all_hold=False, counterexamples=1", failing.evidence)
 
-    def test_h5_raises_on_zero_and_negative_and_fails_only_on_nan(self):
-        for queries in (0, -1):
-            with self.assertRaises(ValueError):
-                Q.check_h5_query_bound(queries)
-        self.assertIs(Q.check_h5_query_bound(float("nan")).holds, False)
-        self.assertIs(Q.check_h5_query_bound(2 ** 64).holds, True)
+
+class H5QueryBound(unittest.TestCase):
+    """H5 holds iff the query count is an integer >= 1, and never raises."""
+
+    def _assert_fails(self, queries, shown):
+        h = Q.check_h5_query_bound(queries)
+        self.assertIs(h.holds, False, repr(queries))
+        self.assertEqual(
+            h.evidence,
+            f"model parameter Q = {shown} is not a positive integer query "
+            "count; Cor.13 needs a finite bound q >= 1",
+        )
+
+    def test_zero_queries_fails_without_raising(self):
+        self._assert_fails(0, "0")
+
+    def test_a_negative_count_fails_without_raising(self):
+        self._assert_fails(-1, "-1")
+        self._assert_fails(-(2 ** 64), str(-(2 ** 64)))
+
+    def test_infinity_is_no_bound(self):
+        self._assert_fails(float("inf"), "inf")
+        self._assert_fails(float("-inf"), "-inf")
+
+    def test_nan_fails_with_the_same_evidence(self):
+        self._assert_fails(float("nan"), "nan")
+
+    def test_a_float_is_not_a_query_count(self):
+        self._assert_fails(2.0 ** 64, repr(2.0 ** 64))
+        self._assert_fails(2.5, "2.5")
+
+    def test_a_bool_is_not_a_query_count(self):
+        self._assert_fails(True, "True")
+        self._assert_fails(False, "False")
+
+    def test_a_non_number_fails_without_raising(self):
+        self._assert_fails("2**64", "'2**64'")
+        self._assert_fails(None, "None")
+
+    def test_positive_integers_hold(self):
+        for queries, shown in ((1, "2^0"), (2 ** 40, "2^40"), (2 ** 64, "2^64")):
+            h = Q.check_h5_query_bound(queries)
+            self.assertIs(h.holds, True, queries)
+            self.assertIn(f"Q = {shown},", h.evidence)
+
+    def test_a_failed_h5_fails_the_report(self):
+        report = Q.quantum_rewinding_report(0)
+        self.assertIs(report["all_hold"], False)
+        self.assertEqual(
+            [h["holds"] for h in report["hypotheses"]],
+            [True, True, True, True, False, True],
+        )
 
 
 class TheReport(unittest.TestCase):

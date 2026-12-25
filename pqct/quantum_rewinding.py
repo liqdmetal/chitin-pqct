@@ -75,6 +75,7 @@ WHAT IS NOT CLAIMED
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass
 
 from .fiat_shamir_framework import challenge_space_size
@@ -140,13 +141,37 @@ def check_h4_additive_error(rounds: int = 2) -> Hypothesis:
     )
 
 
+def _is_query_count(queries) -> bool:
+    """A query count is an integer. bool is an int subclass but not a count."""
+    return isinstance(queries, numbers.Integral) and not isinstance(queries, bool)
+
+
 def check_h5_query_bound(queries: int = 2 ** 64) -> Hypothesis:
+    """H5: the adversary is bounded by q quantum RO queries, q a positive integer.
+
+    Holds iff `queries` is an integer (not a bool) and at least 1. Anything
+    else returns holds=False with an evidence string naming the rejected
+    value: zero and negative counts, NaN and infinity (no finite bound, so
+    the adversary is not bounded), floats in general, bools and non-numbers.
+    Like every other check here it answers with a verdict and never raises,
+    so one bad parameter fails the report instead of aborting it.
+    """
+    holds = _is_query_count(queries) and queries > 0
+    if holds:
+        evidence = (
+            f"model parameter Q = 2^{math.log2(queries):.0f}, carried explicitly "
+            "in the budget; not a protocol property"
+        )
+    else:
+        evidence = (
+            f"model parameter Q = {queries!r} is not a positive integer query "
+            "count; Cor.13 needs a finite bound q >= 1"
+        )
     return Hypothesis(
         "H5 bounded quantum queries",
         "adversary makes at most q RO queries",
-        queries > 0,
-        f"model parameter Q = 2^{math.log2(queries):.0f}, carried explicitly "
-        "in the budget; not a protocol property",
+        holds,
+        evidence,
     )
 
 
