@@ -30,12 +30,17 @@ input made of `RingElement` values that reached its weighted commitment,
 because that commitment was built with the builtin `sum` and `RingElement`
 has no `+`; the TypeError was caught and read as a rejection. Behind it the
 G equation weighted vector 0 by 0 and opened with the last z_b alone, which
-no honest prover output matches. FIXED 2026-12-25: the weights are
-`_weight(i) = i + 1` on both sides, the verifier sums with `_sum_elements`
-and opens G with the weighted sum of every z_b, and the prover's z_b for
-vector 0 carries the G mask opening. `VerifierAcceptsHonestTranscripts`
-now checks that honest one- and two-vector transcripts verify and that
-moving any single coefficient of any proof field is refused.
+no honest prover output matches. A first fix (c9f3f7d) kept one G equation
+with the public weights 1 and 2, which made honest transcripts verify but saw
+the bit commitments only through B_0 + 2 * B_1, so commitments to the
+non-binary bits (2, 0) verified with a transcript for (0, 1). FIXED 2026-12-25:
+the proof carries one G_i = Com_G(t_i; rho_i) and one z_b,i = c * r_i + rho_i
+per vector, and the verifier checks c * B_i + G_i == Com_G(f_i; z_b,i) for
+each i, with key_g required to equal the base key. The second implementation
+here follows that prover. `VerifierAcceptsHonestTranscripts` checks that honest
+one- and two-vector transcripts verify and that moving any one coefficient
+of any proof element is refused; the forgeries themselves are in
+tests/test_binary_protocol1.py.
 """
 
 import dataclasses
@@ -75,10 +80,6 @@ def mod(v):
 
 def padd(a, b):
     return tuple((x + y) % Q for x, y in zip(a, b))
-
-
-def psub(a, b):
-    return tuple((x - y) % Q for x, y in zip(a, b))
 
 
 def pscale(a, s):
@@ -134,7 +135,7 @@ def ref_challenge(statement, base, ke, kf, kg, commitments, e, f, g, bound):
         b"challenge-scalar-reference", statement,
         base.encode(), ke.encode(), kf.encode(), kg.encode(),
         ref_frame(*(ref_vec(row) for row in commitments)),
-        ref_vec(e), ref_vec(f), ref_vec(g),
+        ref_vec(e), ref_vec(f), ref_frame(*(ref_vec(row) for row in g)),
     )
     return 1 + int.from_bytes(sha256(transcript).digest(), "big") % bound
 
@@ -153,28 +154,19 @@ def ref_commitments(bits, r, base=BASE):
 
 
 def ref_prove(bits, r, t, re, rf, rg, ke, kf, kg, bound, statement=STATEMENT):
-    """t[i][j] is a mask row; only its first entry is the mask."""
+    """t[i][j] is a mask row; only its first entry is the mask. rg[i] is rho_i."""
     count, width = len(bits), len(bits[0])
     commitments = ref_commitments(bits, r)
     e_msg = [pscale(t[i][j][0], 1 - 2 * bits[i][j]) for i in range(count) for j in range(width)]
     f_msg = [pscale(pmul(t[i][j][0], t[i][j][0]), -1) for i in range(count) for j in range(width)]
-    g_msg = []
-    for j in range(width):
-        acc = zero()
-        for i in range(count):
-            acc = padd(acc, pscale(t[i][j][0], i + 1))
-        g_msg.append(acc)
     e = ref_commit(ke, e_msg, re)
     f = ref_commit(kf, f_msg, rf)
-    g = ref_commit(kg, g_msg, rg)
+    g = tuple(ref_commit(kg, [t[i][j][0] for j in range(width)], rg[i]) for i in range(count))
     c = ref_challenge(statement, BASE, ke, kf, kg, commitments, e, f, g, bound)
     responses = tuple(tuple(padd(t[i][j][0], scal(c * bits[i][j])) for j in range(width))
                       for i in range(count))
     zg = tuple(padd(pscale(a, c), b) for a, b in zip(re, rf))
-    zb = tuple(tuple(padd(pscale(r[i][j], c), t[i][j][0]) for j in range(width)) for i in range(count))
-    # Vector 0 (weight 1) swaps the weighted mask sum g_msg for the G opening,
-    # so sum_i (i + 1) zb_i = c * sum_i (i + 1) r_i + rg.
-    zb = (tuple(padd(zb[0][k], psub(rg[k], g_msg[k])) for k in range(width)),) + zb[1:]
+    zb = tuple(tuple(padd(pscale(r[i][k], c), rg[i][k]) for k in range(len(r[i]))) for i in range(count))
     return {"commitments": commitments, "e": e, "f": f, "g": g, "c": c,
             "responses": responses, "zg": zg, "zb": zb}
 
@@ -203,7 +195,8 @@ T = ((((3, -1, 2, 0), (9, 8, 7, 6)), ((-4, 0, 1, 5), (2, 2, -2, 2))),
      (((6, 2, -3, 1), (1, 0, 0, 1)), ((0, -5, 4, -2), (7, -7, 7, -7))))
 RE = ((4, 0, -2, 1), (2, 3, 0, -5))
 RF = ((-1, 2, 6, 0), (0, 0, 1, -3))
-RG = ((8, -1, 0, 3), (-2, 5, 1, 0))
+# rho_i, one G mask opening per vector, unrelated to the masks.
+RG = (((8, -1, 0, 3), (-2, 5, 1, 0)), ((0, 4, -3, 1), (6, 0, 2, -2)))
 BOUND = 97
 BIG = 10 ** 6
 
@@ -219,7 +212,7 @@ def call_prove(bits=BITS, r=R, t=T, re=RE, rf=RF, rg=RG, ke=KE, kf=KF_B, kg=KG_B
         tuple(tuple(el(scal(b)) for b in vector) for vector in bits),
         tuple(els(row) for row in r),
         tuple(tuple(els(row) for row in vector) for vector in t),
-        els(re), els(rf), els(rg), params,
+        els(re), els(rf), tuple(els(row) for row in rg), params,
     )
 
 
@@ -231,7 +224,7 @@ def call_verify(proof, commitments, ke=KE, kf=KE, kg=BASE, params=None, statemen
 
 def as_ref(proof):
     return {"e": coeffs(proof.commitment_e), "f": coeffs(proof.commitment_f),
-            "g": coeffs(proof.commitment_g), "responses": rows_of(proof.responses_g),
+            "g": rows_of(proof.commitment_g), "responses": rows_of(proof.responses_g),
             "zg": coeffs(proof.response_zg), "zb": rows_of(proof.response_zb)}
 
 
@@ -251,23 +244,24 @@ class ProverMatchesSecondImplementation(unittest.TestCase):
         ref = ref_prove(BITS, R, T, RE, RF, RG, KE, KF_B, KG_B, BOUND)
         got = derive_protocol1_challenge(
             STATEMENT, BASE, KE, KF_B, KG_B, tuple(els(row) for row in ref["commitments"]),
-            els(ref["e"]), els(ref["f"]), els(ref["g"]), BOUND)
+            els(ref["e"]), els(ref["f"]), tuple(els(row) for row in ref["g"]), BOUND)
         self.assertEqual(got, ref["c"])
 
     def test_challenge_binds_every_part_in_order(self):
-        e, f, g = ((1, 2, 3, 4),), ((5, 6, 7, 8),), ((9, 10, 11, 12),)
+        e, f = ((1, 2, 3, 4),), ((5, 6, 7, 8),)
+        g = (((9, 10, 11, 12),), ((13, 14, 15, 16), (17, 18, 19, 20)))
         commitments = (((1, 0, 0, 0),), ((0, 1, 0, 0), (0, 0, 1, 0)))
         for bound in (2, 1000, 2 ** 200):
             got = derive_protocol1_challenge(STATEMENT, BASE, KE, KF_B, KG_B,
                                              tuple(els(row) for row in commitments),
-                                             els(e), els(f), els(g), bound)
+                                             els(e), els(f), tuple(els(row) for row in g), bound)
             self.assertEqual(got, ref_challenge(STATEMENT, BASE, KE, KF_B, KG_B,
                                                 commitments, e, f, g, bound))
 
     def test_one_vector_every_field(self):
         bits, r, t = BITS[:1], R[:1], T[:1]
-        ref = ref_prove(bits, r, t, RE, RF, RG, KE1, KE1, KG_B, BOUND)
-        proof = call_prove(bits=bits, r=r, t=t, ke=KE1, kf=KE1,
+        ref = ref_prove(bits, r, t, RE, RF, RG[:1], KE1, KE1, KG_B, BOUND)
+        proof = call_prove(bits=bits, r=r, t=t, rg=RG[:1], ke=KE1, kf=KE1,
                            params=Protocol1Parameters(BIG, BIG, BOUND, max_vectors=1))
         self.assertEqual(as_ref(proof), ref_fields(ref))
 
@@ -312,8 +306,13 @@ class ProverGates(unittest.TestCase):
             call_prove(kf=KF_W2)
 
     def test_g_width(self):
-        with self.assertRaisesRegex(Protocol1Error, "G message width must match weighted"):
+        with self.assertRaisesRegex(Protocol1Error, "G message width must match t_i"):
             call_prove(kg=KG_W3)
+
+    def test_one_g_mask_opening_per_vector(self):
+        for rg in (RG[:1], RG + RG[:1]):
+            with self.assertRaisesRegex(Protocol1Error, "G mask openings must be one per vector"):
+                call_prove(rg=rg)
 
     def test_e_and_f_opening_widths_must_agree(self):
         with self.assertRaisesRegex(Protocol1Error, "vector dimensions differ"):
@@ -345,8 +344,8 @@ class ProverGates(unittest.TestCase):
             call_prove(r=r, params=Protocol1Parameters(n - 1, BIG, BOUND))
 
     def test_opening_bound_reads_g_opening(self):
-        rg = ((500, 0, 0, 0), (0, -3, 0, 0))
-        self.assertLess(norm(RE + RF), 500)
+        rg = (RG[0], ((500, 0, 0, 0), (0, -3, 0, 0)))
+        self.assertLess(norm(RE + RF + RG[0]), 500)
         call_prove(rg=rg, params=Protocol1Parameters(BIG, 500, BOUND))
         with self.assertRaisesRegex(Protocol1Error, "opening norm exceeds bound"):
             call_prove(rg=rg, params=Protocol1Parameters(BIG, 499, BOUND))
@@ -375,7 +374,7 @@ class ParameterGates(unittest.TestCase):
 class ChallengeGates(unittest.TestCase):
     def args(self, statement, bound):
         one = (el((1, 0, 0, 0)),)
-        return (statement, BASE, KE, KF_B, KG_B, (one,), one, one, one, bound)
+        return (statement, BASE, KE, KF_B, KG_B, (one,), one, one, (one,), bound)
 
     def test_empty_statement(self):
         with self.assertRaisesRegex(Protocol1Error, "invalid challenge inputs"):
@@ -440,12 +439,9 @@ class BinaryCommitmentCheck(unittest.TestCase):
 
 
 class VectorHelpers(unittest.TestCase):
-    def test_sub_and_add_values_and_gates(self):
+    def test_add_values_and_gate(self):
         a, b = els(((1, 2, 3, 4), (5, 6, 7, 8))), els(((9, 0, 0, 1), (0, 3, 0, 0)))
-        self.assertEqual(coeffs(M._sub(a, b)), (psub(a[0].coeffs, b[0].coeffs), psub(a[1].coeffs, b[1].coeffs)))
         self.assertEqual(coeffs(M._add(a, b)), (padd(a[0].coeffs, b[0].coeffs), padd(a[1].coeffs, b[1].coeffs)))
-        with self.assertRaisesRegex(Protocol1Error, "vector dimensions differ"):
-            M._sub(a, b[:1])
         with self.assertRaisesRegex(Protocol1Error, "vector dimensions differ"):
             M._add(a[:1], b)
 
@@ -458,7 +454,7 @@ class VerifierRejections(unittest.TestCase):
         # the second implementation.
         self.ref = ref_prove(BITS, R, T, RE, RF, RG, KE, KE, BASE, BOUND)
         r = self.ref
-        self.proof = Protocol1Proof(els(r["e"]), els(r["f"]), els(r["g"]),
+        self.proof = Protocol1Proof(els(r["e"]), els(r["f"]), tuple(els(row) for row in r["g"]),
                                     tuple(els(row) for row in r["responses"]),
                                     els(r["zg"]), tuple(els(row) for row in r["zb"]))
         self.commitments = r["commitments"]
@@ -488,6 +484,17 @@ class VerifierRejections(unittest.TestCase):
         bad = self.replaced(response_zb=self.proof.response_zb[:1])
         self.assertIs(call_verify(bad, self.commitments), False)
 
+    def test_short_or_long_g_list(self):
+        g = self.proof.commitment_g
+        for bad_g in (g[:1], g + g[:1]):
+            with self.subTest(rows=len(bad_g)):
+                self.assertIs(call_verify(self.replaced(commitment_g=bad_g), self.commitments), False)
+
+    def test_zb_row_of_the_wrong_width(self):
+        zb = self.proof.response_zb
+        bad = self.replaced(response_zb=(zb[0], zb[1] + zb[1][:1]))
+        self.assertIs(call_verify(bad, self.commitments), False)
+
     def test_over_the_response_bound(self):
         r = self.ref
         n = norm(r["responses"][0] + r["responses"][1] + r["zg"] + r["zb"][0] + r["zb"][1])
@@ -503,27 +510,29 @@ class VerifierRejections(unittest.TestCase):
         self.assertIs(call_verify(self.proof, self.commitments), True)
 
 
-def bump(element):
-    """The same ring element with its constant coefficient moved by one."""
-    c = element.coeffs
-    return el(((c[0] + 1) % Q,) + tuple(c[1:]))
+def bump(element, coefficient=0):
+    """The same ring element with one coefficient moved by one."""
+    c = list(element.coeffs)
+    c[coefficient] = (c[coefficient] + 1) % Q
+    return el(tuple(c))
 
 
-def bumped_vec(values, index=0):
-    return tuple(bump(v) if k == index else v for k, v in enumerate(values))
+def bumped_vec(values, index=0, coefficient=0):
+    return tuple(bump(v, coefficient) if k == index else v for k, v in enumerate(values))
 
 
-def bumped_rows(rows, row, index=0):
-    return tuple(bumped_vec(r, index) if k == row else r for k, r in enumerate(rows))
+def bumped_rows(rows, row, index=0, coefficient=0):
+    return tuple(bumped_vec(r, index, coefficient) if k == row else r for k, r in enumerate(rows))
 
 
 class VerifierAcceptsHonestTranscripts(unittest.TestCase):
-    """`verify_protocol1` accepts what `prove_protocol1` makes, and only that.
+    """`verify_protocol1` accepts what `prove_protocol1` makes, and refuses tampering.
 
     Before the 2026-12-25 fix the verifier built its weighted commitment with
     the builtin `sum` (a TypeError read as rejection), weighted vector 0 by 0
     and opened G with the last z_b alone, so every arm here asserting True
-    answered False.
+    answered False. Refusing every single-coefficient change is not soundness;
+    the non-binary forgeries are in tests/test_binary_protocol1.py.
     """
 
     def honest(self, count=2, rg=RG, t=T):
@@ -531,7 +540,7 @@ class VerifierAcceptsHonestTranscripts(unittest.TestCase):
             proof = call_prove(t=t, rg=rg, ke=KE, kf=KE, kg=BASE)
             return proof, ref_commitments(BITS, R), {"ke": KE, "kf": KE}
         params = Protocol1Parameters(BIG, BIG, BOUND, max_vectors=1)
-        proof = call_prove(bits=BITS[:1], r=R[:1], t=t[:1], rg=rg, ke=KE1, kf=KE1, kg=BASE,
+        proof = call_prove(bits=BITS[:1], r=R[:1], t=t[:1], rg=rg[:1], ke=KE1, kf=KE1, kg=BASE,
                            params=params)
         return proof, ref_commitments(BITS[:1], R[:1]), {"ke": KE1, "kf": KE1}
 
@@ -545,7 +554,8 @@ class VerifierAcceptsHonestTranscripts(unittest.TestCase):
         self.assertIs(call_verify(proof, commitments, params=params, **keys), True)
 
     def test_round_trip_for_other_g_openings_and_masks(self):
-        rg_options = (RG, ((0, 0, 0, 0), (0, 0, 0, 0)), ((-30, 7, 1, -1), (11, 0, -9, 4)))
+        rg_options = (RG, ((zero(), zero()), (zero(), zero())),
+                      (((-30, 7, 1, -1), (11, 0, -9, 4)), ((2, 2, 2, 2), (-5, 0, 0, 9))))
         t_other = tuple(tuple((m[0], m[1]) for m in vector) for vector in reversed(T))
         for count in (1, 2):
             for rg in rg_options:
@@ -575,15 +585,16 @@ class VerifierAcceptsHonestTranscripts(unittest.TestCase):
             params = Protocol1Parameters(BIG, BIG, BOUND, max_vectors=count)
             self.assertIs(call_verify(proof, commitments, params=params, **keys), True)
             cases = []
-            for name in ("commitment_e", "commitment_f", "commitment_g", "response_zg"):
-                for index in range(len(getattr(proof, name))):
-                    cases.append((name, index, bumped_vec(getattr(proof, name), index)))
-            for name in ("responses_g", "response_zb"):
-                rows = getattr(proof, name)
-                for row in range(len(rows)):
-                    for index in range(len(rows[row])):
-                        cases.append((name, (row, index), bumped_rows(rows, row, index)))
-            self.assertEqual(len(cases), 4 * 2 + 2 * count * 2)
+            for k in range(P.n):
+                for name in ("commitment_e", "commitment_f", "response_zg"):
+                    for index in range(len(getattr(proof, name))):
+                        cases.append((name, (index, k), bumped_vec(getattr(proof, name), index, k)))
+                for name in ("commitment_g", "responses_g", "response_zb"):
+                    rows = getattr(proof, name)
+                    for row in range(len(rows)):
+                        for index in range(len(rows[row])):
+                            cases.append((name, (row, index, k), bumped_rows(rows, row, index, k)))
+            self.assertEqual(len(cases), P.n * (3 * 2 + 3 * count * 2))
             for name, where, value in cases:
                 with self.subTest(count=count, field=name, where=where):
                     bad = dataclasses.replace(proof, **{name: value})

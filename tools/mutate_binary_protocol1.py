@@ -1,9 +1,10 @@
 """Mutation campaign for `pqct/binary_protocol1.py` (the literal Protocol-1-shaped binary proof reference).
 
 The module is a reference oracle for Gao et al. Protocol 1 with at most two
-vectors: it checks binary bit commitments, builds the E/F/G mask
-commitments and a hashed scalar challenge, returns responses under norm
-bounds, and has a verifier for the G and E equations. This campaign asks
+vectors: it checks binary bit commitments, builds the E/F and
+per-vector G_i mask commitments and a hashed scalar challenge, returns
+responses under norm bounds, and has a verifier for the per-vector G and the E
+equations. This campaign asks
 whether a wrong gate, hash input, response or verifier path is noticed.
 
 Every mutant keeps the file's line count.
@@ -54,12 +55,12 @@ MUTANTS = (
      "    return _frame(*(_encode_vec(row) for row in values))",
      "    return _encode_vec(_flatten(values))",
      "the bit commitments are hashed as one flat vector, losing their row boundaries"),
-    ("sub_dimension_gate_removed",
-     "def _sub(left: Sequence[RingElement], right: Sequence[RingElement]) -> tuple[RingElement, ...]:\n"
-     "    if len(left) != len(right):",
-     "def _sub(left: Sequence[RingElement], right: Sequence[RingElement]) -> tuple[RingElement, ...]:\n"
-     "    if False:",
-     "vector subtraction silently truncates to the shorter vector instead of refusing"),
+    ("verify_g_checks_first_vector_only",
+     "        for i in range(count):\n"
+     "            lhs_g = _add(_scale(challenge, bit_commitments[i]), proof.commitment_g[i])",
+     "        for i in range(1):\n"
+     "            lhs_g = _add(_scale(challenge, bit_commitments[i]), proof.commitment_g[i])",
+     "only vector 0's G equation is checked, so B_1 may commit anything"),
     ("add_dimension_gate_removed",
      "def _add(left: Sequence[RingElement], right: Sequence[RingElement]) -> tuple[RingElement, ...]:\n"
      "    if len(left) != len(right):",
@@ -83,7 +84,7 @@ MUTANTS = (
      "    if challenge_bound <= 0:",
      "an empty statement is accepted and hashed"),
     ("challenge_omits_commitment_g",
-     "_encode_vec(commitment_f), _encode_vec(commitment_g),",
+     "_encode_vec(commitment_f), _encode_rows(commitment_g),",
      "_encode_vec(commitment_f), _encode_vec(commitment_f),",
      "the challenge hashes commitment F twice and never binds commitment G"),
     ("challenge_drops_plus_one",
@@ -152,14 +153,16 @@ MUTANTS = (
      "        t[i][j][0].mul(t[i][j][0]).scalar_mul(-1)",
      "        t[i][j][0].mul(t[i][j][0]).scalar_mul(1)",
      "F commits t^2 instead of -t^2"),
-    ("prove_g_weight_shifted",
-     "        _sum_elements((t[i][j][0].scalar_mul(_weight(i)) for i in range(count)), params_ring)",
-     "        _sum_elements((t[i][j][0].scalar_mul(i) for i in range(count)), params_ring)",
-     "G commits masks weighted by i instead of the verifier's weight i+1"),
+    ("verify_key_g_gate_removed",
+     "        if key_g != base_key:\n"
+     "            return False",
+     "        if False:\n"
+     "            return False",
+     "a verifier given a G key other than the base key checks the G equations under that key, so they say nothing about the B_i under the base key"),
     ("prove_commitment_g_under_base_key",
-     "    commitment_g = key_g.commit(g_message, mask_opening_g)",
-     "    commitment_g = base_key.commit(g_message, mask_opening_g)",
-     "commitment G is made under the base key instead of key G"),
+     "        key_g.commit(tuple(t[i][j][0] for j in range(width)), mask_openings_g[i])",
+     "        base_key.commit(tuple(t[i][j][0] for j in range(width)), mask_openings_g[i])",
+     "each G_i is made under the base key instead of key G"),
     ("prove_response_drops_challenge",
      "_scalar(params_ring, challenge * centered_coefficients(bits[i][j])[0])",
      "_scalar(params_ring, centered_coefficients(bits[i][j])[0])",
@@ -169,8 +172,8 @@ MUTANTS = (
      "    response_zg = _add(_scale(challenge, mask_opening_f), mask_opening_e)",
      "z_g scales the F opening by c instead of the E opening"),
     ("prove_zb_uses_first_opening",
-     "        _add(_scale(challenge, openings[i]), tuple(t[i][j][0] for j in range(width)))",
-     "        _add(_scale(challenge, openings[0]), tuple(t[i][j][0] for j in range(width)))",
+     "        _add(_scale(challenge, openings[i]), mask_openings_g[i])",
+     "        _add(_scale(challenge, openings[0]), mask_openings_g[i])",
      "every z_b uses the first vector's opening"),
     ("prove_norm_omits_zg",
      "    all_responses = _flatten(responses_g) + response_zg + _flatten(response_zb)",
@@ -181,17 +184,17 @@ MUTANTS = (
      "    if infinity_norm(all_responses) >= params.response_bound:",
      "a response norm equal to the bound is refused"),
     ("prove_opening_norm_omits_g",
-     "    if infinity_norm((*mask_opening_e, *mask_opening_f, *mask_opening_g)) > params.opening_bound:",
+     "    if infinity_norm((*mask_opening_e, *mask_opening_f, *_flatten(mask_openings_g))) > params.opening_bound:",
      "    if infinity_norm((*mask_opening_e, *mask_opening_f)) > params.opening_bound:",
-     "the G mask opening escapes the opening norm bound"),
+     "the G mask openings escape the opening norm bound"),
     ("verify_typeerror_not_caught",
      "    except (HMCError, Protocol1Error, EncodingError, TypeError, ValueError, OverflowError):",
      "    except (HMCError, Protocol1Error, EncodingError, ValueError, OverflowError):",
      "a TypeError escapes the verifier instead of returning False, so a malformed proof (a None response row) raises"),
-    ("challenge_keys_e_f_swapped",
-     "        base_key.encode(), key_e.encode(), key_f.encode(), key_g.encode(),",
-     "        base_key.encode(), key_f.encode(), key_e.encode(), key_g.encode(),",
-     "the E and F keys are hashed in swapped order"),
+    ("verify_e_drops_challenge",
+     "        lhs_e = _add(_scale(challenge, proof.commitment_e), proof.commitment_f)",
+     "        lhs_e = _add(proof.commitment_e, proof.commitment_f)",
+     "the E equation adds E unscaled, so c * E + F is never checked"),
     ("prove_ragged_widths_admitted",
      "    if width == 0 or any(len(vector) != width for vector in bits):",
      "    if width == 0:",
@@ -213,11 +216,11 @@ MUTANTS = (
      "            return True",
      "a transcript whose response row count differs from the commitment count is accepted outright"),
     ("verify_zb_gate_accepts",
-     "        if len(proof.response_zb) != count or any(len(row) != width for row in proof.response_zb):\n"
+     "        if len(proof.response_zb) != count or len(proof.commitment_g) != count or any(len(row) != base_key.randomness_width for row in proof.response_zb):\n"
      "            return False",
-     "        if len(proof.response_zb) != count or any(len(row) != width for row in proof.response_zb):\n"
+     "        if len(proof.response_zb) != count or len(proof.commitment_g) != count or any(len(row) != base_key.randomness_width for row in proof.response_zb):\n"
      "            return True",
-     "a transcript with a malformed z_b list is accepted outright"),
+     "a transcript with a malformed z_b or G list is accepted outright"),
     ("verify_norm_gate_accepts",
      "        if infinity_norm((*_flatten(proof.responses_g), *proof.response_zg, *_flatten(proof.response_zb))) > params.response_bound:\n"
      "            return False",
