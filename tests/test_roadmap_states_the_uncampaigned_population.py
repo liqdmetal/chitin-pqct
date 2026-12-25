@@ -24,8 +24,8 @@ claim an instrument can check:
 
         git ls-files -- pqct/*.py                     72
         (that listing, excluding pqct/__init__.py)    71
-        git ls-files -- tools/mutate_*.py             58
-        modules with no campaign                      13   = 71 - 58
+        git ls-files -- tools/mutate_*.py             62
+        modules with no campaign                       9   = 71 - 62
 
     So the item names FOUR of the FIFTY-EIGHT modules it denies a campaign, and
     the word standing in for the other fifty-four is "numerous". A reader asking
@@ -178,7 +178,7 @@ def stated_population(line):
 
 #: The four names the denial list keeps. A snapshot, not a derived count, so a
 #: parser that under-reads cannot satisfy it by agreeing with itself.
-NAMED = ["mixed_bound_msis", "nonadaptive_zeta"]
+NAMED = ["parameterization", "protocol1_binary_relation"]
 PRE_FIX_NAMED = ["challenge", "encoding", "gaussian", "matrix_generation"]
 
 

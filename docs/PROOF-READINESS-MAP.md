@@ -741,3 +741,28 @@ Cannot be claimed:
     make it raise unseen, and the range refuses -(q-1)/2.
     `tests/test_mutation_survivors_linear_equation_transcript.py` kills all 29. 13 modules still have
     no campaign.
+58. `mixed_bound_msis`, the mixed per-column bound M-SIS
+    bracket, had no campaign. Done 2026-12-25:
+    `tools/mutate_mixed_bound_msis.py` measures 45 mutants with the control green
+    (23 killed / 22 survived, score 0.511). No summary field was read whole, and the docstring's
+    equivalent-bound formula overstates the code by 0.5.
+    `tests/test_mutation_survivors_mixed_bound_msis.py` kills all 22.
+59. `nonadaptive_zeta`, the non-adaptive zeta attempt to reduce
+    mu from 2 to 1, had no campaign. Done 2026-12-25:
+    `tools/mutate_nonadaptive_zeta.py` measures 45 mutants with the control green
+    (22 killed / 23 survived, score 0.489). The domain tag could change unseen, and the adaptive
+    branch accepts an empty statement.
+    `tests/test_mutation_survivors_nonadaptive_zeta.py` kills all 23.
+60. `paper_bounds`, the Gao et al. bound formulas and
+    preconditions, had no campaign. Done 2026-12-25:
+    `tools/mutate_paper_bounds.py` measures 45 mutants with the control green
+    (22 killed / 23 survived, score 0.489). Exponents in gamma_bin could change unseen, and the
+    figures depend on the caller's Decimal context.
+    `tests/test_mutation_survivors_paper_bounds.py` kills all 23.
+61. `parameter_validation`, the paper-grounded parameter validation
+    chain, had no campaign. Done 2026-12-25:
+    `tools/mutate_parameter_validation.py` measures 45 mutants with the control green
+    (17 killed / 28 survived, score 0.378). The beta rounding could change unseen, and non-integer
+    widths escape as raw `RangePolicyError`.
+    `tests/test_mutation_survivors_parameter_validation.py` kills all 28. 9 modules still have
+    no campaign.

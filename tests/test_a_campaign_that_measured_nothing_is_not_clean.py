@@ -116,6 +116,10 @@ ALL_TOOLS = (
     "mutate_independent_oracle",
     "mutate_lattice_estimate",
     "mutate_linear_equation_transcript",
+    "mutate_mixed_bound_msis",
+    "mutate_nonadaptive_zeta",
+    "mutate_paper_bounds",
+    "mutate_parameter_validation",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
