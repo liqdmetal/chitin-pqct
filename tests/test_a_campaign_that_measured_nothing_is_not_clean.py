@@ -96,6 +96,10 @@ ALL_TOOLS = (
     "mutate_shvzk_bound",
     "mutate_msis_hardness",
     "mutate_mlwe_hardness",
+    "mutate_shvzk_empirical_stats",
+    "mutate_simulator_rejection",
+    "mutate_statistical_distance",
+    "mutate_three_transcript_extraction",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

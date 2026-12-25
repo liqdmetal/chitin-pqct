@@ -614,4 +614,36 @@ Cannot be claimed:
     control green (20 killed / 25 survived, score 0.444). The criterion
     could ignore the sample cap unseen, and no published cost reflects the
     sample limit. `tests/test_mutation_survivors_mlwe_hardness.py` kills all
-    25. 33 modules still have no campaign.
+    25. 29 modules still have no campaign.
+
+
+38. `shvzk_empirical_stats`, the empirical collision and entropy statistics,
+    had no campaign. Done 2026-12-24, after this review:
+    `tools/mutate_shvzk_empirical_stats.py` measures 45 mutants with the
+    control green (5 killed / 40 survived, score 0.111). The slice reads one
+    prefix-2 data set and nothing else; `pooled_distinct` always equals `bins`
+    and the min-entropy fields are plug-in estimates without a confidence
+    term. `tests/test_mutation_survivors_shvzk_empirical_stats.py` kills all
+    40.
+39. `simulator_rejection`, the SHVZK simulator's accept-or-abort decision,
+    had no campaign. Done 2026-12-24: `tools/mutate_simulator_rejection.py`
+    measures 45 mutants with the control green (12 killed / 33 survived,
+    score 0.267). The existing test compared only two runs on one seed, so
+    every published value and gate boundary was unpinned, and no genuine
+    policy can even reach the gate.
+    `tests/test_mutation_survivors_simulator_rejection.py` kills all 33.
+40. `statistical_distance`, the truncated-Gaussian total-variation bounds,
+    had no campaign. Done 2026-12-24: `tools/mutate_statistical_distance.py`
+    measures 45 mutants with the control green (8 killed / 37 survived,
+    score 0.178). Bounds were read by sign only, so a weight growing with |x|
+    and a union bound taking the maximum both survived; large sigma raises
+    DivisionByZero inside the omitted-mass bound.
+    `tests/test_mutation_survivors_statistical_distance.py` kills all 37.
+41. `three_transcript_extraction`, the three-transcript binary-witness
+    extractor, had no campaign. Done 2026-12-24:
+    `tools/mutate_three_transcript_extraction.py` measures 40 mutants with
+    the control green (14 killed / 26 survived, score 0.350). The summary,
+    the input gates and every witness field beyond the (0,1) pair were
+    unread, and no author or review record survived for this module.
+    `tests/test_mutation_survivors_three_transcript_extraction.py` kills all
+    26. 29 modules still have no campaign.
