@@ -717,3 +717,27 @@ Cannot be claimed:
     and a NaN delta passes it.
     `tests/test_mutation_survivors_hmc_binding_reduction.py` kills all 36. 17 modules still have
     no campaign.
+54. `hmc_transcript`, the reduced transcript over the toy HMC
+    commitment, had no campaign. Done 2026-12-24:
+    `tools/mutate_hmc_transcript.py` measures 45 mutants with the control green
+    (18 killed / 27 survived, score 0.400). The verifier could accept every transcript that makes
+    it raise unseen, and one prover gate cannot fire.
+    `tests/test_mutation_survivors_hmc_transcript.py` kills all 27.
+55. `independent_oracle`, the independent slow oracle for HMC
+    arithmetic, had no campaign. Done 2026-12-24:
+    `tools/mutate_independent_oracle.py` measures 45 mutants with the control green
+    (24 killed / 21 survived, score 0.533). Every dimension gate could be loosened unseen, and
+    the enumeration's modulus only sets a range.
+    `tests/test_mutation_survivors_independent_oracle.py` kills all 21.
+56. `lattice_estimate`, the conservative core-SVP hardness
+    estimate, had no campaign. Done 2026-12-24:
+    `tools/mutate_lattice_estimate.py` measures 45 mutants with the control green
+    (8 killed / 37 survived, score 0.178). All three sieve coefficients could move unseen, and a
+    NaN rank returns a 14.6-bit estimate.
+    `tests/test_mutation_survivors_lattice_estimate.py` kills all 37.
+57. `linear_equation_transcript`, the linear-equation transcript, had no campaign. Done 2026-12-24:
+    `tools/mutate_linear_equation_transcript.py` measures 45 mutants with the control green
+    (16 killed / 29 survived, score 0.356). The commitment equation could accept inputs that
+    make it raise unseen, and the range refuses -(q-1)/2.
+    `tests/test_mutation_survivors_linear_equation_transcript.py` kills all 29. 13 modules still have
+    no campaign.

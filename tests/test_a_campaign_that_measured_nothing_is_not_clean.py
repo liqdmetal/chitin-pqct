@@ -112,6 +112,10 @@ ALL_TOOLS = (
     "mutate_goodness_of_fit",
     "mutate_hmc_binding_experiment",
     "mutate_hmc_binding_reduction",
+    "mutate_hmc_transcript",
+    "mutate_independent_oracle",
+    "mutate_lattice_estimate",
+    "mutate_linear_equation_transcript",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a
