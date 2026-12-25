@@ -110,6 +110,16 @@ def derive_protocol1_challenge(
     return 1 + int.from_bytes(sha256(transcript).digest(), "big") % challenge_bound
 
 
+def _weight(index: int) -> int:
+    """G-equation weight of vector `index`: 1, 2, ... and never 0.
+
+    A weight of 0 would drop vector 0 from the G equation altogether, and for a
+    single vector would leave an opening that depends on a challenge hashed
+    over commitment G, which no honest prover can produce.
+    """
+    return index + 1
+
+
 @dataclass(frozen=True)
 class Protocol1Parameters:
     response_bound: int
@@ -202,7 +212,7 @@ def prove_protocol1(
         for i in range(count) for j in range(width)
     )
     g_message = tuple(
-        _sum_elements((t[i][j][0].scalar_mul(i) for i in range(count)), params_ring)
+        _sum_elements((t[i][j][0].scalar_mul(_weight(i)) for i in range(count)), params_ring)
         for j in range(width)
     )
     commitment_e = key_e.commit(e_message, mask_opening_e)
@@ -221,6 +231,11 @@ def prove_protocol1(
         _add(_scale(challenge, openings[i]), tuple(t[i][j][0] for j in range(width)))
         for i in range(count)
     )
+    # The verifier opens the G equation with sum_i w_i z_b,i, which must equal
+    # c * sum_i w_i r_i + mask_opening_g. The rows above sum to
+    # c * sum_i w_i r_i + g_message, so vector 0 (weight 1) swaps g_message
+    # for the G mask opening.
+    response_zb = (_add(response_zb[0], _sub(mask_opening_g, g_message)),) + response_zb[1:]
     all_responses = _flatten(responses_g) + response_zg + _flatten(response_zb)
     if infinity_norm(all_responses) > params.response_bound:
         raise Protocol1Error("response norm exceeds bound")
@@ -239,7 +254,13 @@ def verify_protocol1(
     proof: Protocol1Proof,
     params: Protocol1Parameters,
 ) -> bool:
-    """Verify only public Protocol 1 equations and explicit norm bounds."""
+    """Verify only public Protocol 1 equations and explicit norm bounds.
+
+    G equation: c * sum_i w_i B_i + C_G == Com_G(sum_i w_i f_i; sum_i w_i z_b,i)
+    with w_i = _weight(i). E equation: c * C_E + C_F == Com_E(f (c - f); z_g).
+    Both are single commitments, so an honest transcript verifies only when
+    key_g has the base key's matrices and key_f has key_e's.
+    """
     try:
         count = len(bit_commitments)
         if count == 0 or count > params.max_vectors:
@@ -258,14 +279,18 @@ def verify_protocol1(
             proof.commitment_e, proof.commitment_f, proof.commitment_g, params.challenge_bound,
         )
         g_message = tuple(
-            _sum_elements((proof.responses_g[i][j].scalar_mul(i) for i in range(count)), base_key.params)
+            _sum_elements((proof.responses_g[i][j].scalar_mul(_weight(i)) for i in range(count)), base_key.params)
             for j in range(width)
         )
         weighted_commitment = tuple(
-            sum((bit_commitments[i][row].scalar_mul(i) for i in range(count)), _zero(base_key.params))
+            _sum_elements((bit_commitments[i][row].scalar_mul(_weight(i)) for i in range(count)), base_key.params)
             for row in range(base_key.ring_rows)
         )
-        rhs_g = key_g.commit(g_message, proof.response_zb[-1])
+        weighted_zb = tuple(
+            _sum_elements((proof.response_zb[i][k].scalar_mul(_weight(i)) for i in range(count)), base_key.params)
+            for k in range(width)
+        )
+        rhs_g = key_g.commit(g_message, weighted_zb)
         lhs_g = _add(_scale(challenge, weighted_commitment), proof.commitment_g)
         if lhs_g != rhs_g:
             return False

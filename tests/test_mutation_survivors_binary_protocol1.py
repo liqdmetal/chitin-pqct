@@ -22,14 +22,20 @@ challenge and bit-check gate is tripped by its own message. The response
 bound and the opening bound are each tested at the exact norm and one below
 it; two more cases put the dominating response coefficient in z_g or in the
 second vector's z_b and check that one below it is refused.
-The verifier is checked only for answering False (not True, not an
-exception) on transcripts its early gates must refuse, built from the
-second implementation rather than from `prove_protocol1`. As shipped,
-`verify_protocol1` cannot return True for any input made of `RingElement`
-values that reaches its weighted commitment, because that commitment is built
-with the builtin `sum` and `RingElement` has no `+`; the TypeError is caught
-and read as a rejection. Its two equations are therefore unreachable and no
-mutant of them is staged.
+The verifier is checked for answering False (not True, not an exception) on
+transcripts its early gates must refuse, built from the second
+implementation rather than from `prove_protocol1`. At fcb83c1 that was all
+it could be checked for: `verify_protocol1` could not return True for any
+input made of `RingElement` values that reached its weighted commitment,
+because that commitment was built with the builtin `sum` and `RingElement`
+has no `+`; the TypeError was caught and read as a rejection. Behind it the
+G equation weighted vector 0 by 0 and opened with the last z_b alone, which
+no honest prover output matches. FIXED 2026-12-25: the weights are
+`_weight(i) = i + 1` on both sides, the verifier sums with `_sum_elements`
+and opens G with the weighted sum of every z_b, and the prover's z_b for
+vector 0 carries the G mask opening. `VerifierAcceptsHonestTranscripts`
+now checks that honest one- and two-vector transcripts verify and that
+moving any single coefficient of any proof field is refused.
 """
 
 import dataclasses
@@ -156,7 +162,7 @@ def ref_prove(bits, r, t, re, rf, rg, ke, kf, kg, bound, statement=STATEMENT):
     for j in range(width):
         acc = zero()
         for i in range(count):
-            acc = padd(acc, pscale(t[i][j][0], i))
+            acc = padd(acc, pscale(t[i][j][0], i + 1))
         g_msg.append(acc)
     e = ref_commit(ke, e_msg, re)
     f = ref_commit(kf, f_msg, rf)
@@ -166,6 +172,9 @@ def ref_prove(bits, r, t, re, rf, rg, ke, kf, kg, bound, statement=STATEMENT):
                       for i in range(count))
     zg = tuple(padd(pscale(a, c), b) for a, b in zip(re, rf))
     zb = tuple(tuple(padd(pscale(r[i][j], c), t[i][j][0]) for j in range(width)) for i in range(count))
+    # Vector 0 (weight 1) swaps the weighted mask sum g_msg for the G opening,
+    # so sum_i (i + 1) zb_i = c * sum_i (i + 1) r_i + rg.
+    zb = (tuple(padd(zb[0][k], psub(rg[k], g_msg[k])) for k in range(width)),) + zb[1:]
     return {"commitments": commitments, "e": e, "f": f, "g": g, "c": c,
             "responses": responses, "zg": zg, "zb": zb}
 
@@ -195,7 +204,6 @@ T = ((((3, -1, 2, 0), (9, 8, 7, 6)), ((-4, 0, 1, 5), (2, 2, -2, 2))),
 RE = ((4, 0, -2, 1), (2, 3, 0, -5))
 RF = ((-1, 2, 6, 0), (0, 0, 1, -3))
 RG = ((8, -1, 0, 3), (-2, 5, 1, 0))
-T_LAST = tuple(T[1][j][0] for j in range(2))
 BOUND = 97
 BIG = 10 ** 6
 
@@ -446,9 +454,9 @@ class VerifierRejections(unittest.TestCase):
     """Each early gate must answer False; none may answer True or raise."""
 
     def setUp(self):
-        # An honest transcript for key_f = key_e, key_g = base and G opening =
-        # last mask vector, computed by the second implementation.
-        self.ref = ref_prove(BITS, R, T, RE, RF, T_LAST, KE, KE, BASE, BOUND)
+        # An honest transcript for key_f = key_e and key_g = base, computed by
+        # the second implementation.
+        self.ref = ref_prove(BITS, R, T, RE, RF, RG, KE, KE, BASE, BOUND)
         r = self.ref
         self.proof = Protocol1Proof(els(r["e"]), els(r["f"]), els(r["g"]),
                                     tuple(els(row) for row in r["responses"]),
@@ -489,6 +497,97 @@ class VerifierRejections(unittest.TestCase):
     def test_typeerror_is_a_rejection(self):
         bad = self.replaced(responses_g=(None,))
         self.assertIs(call_verify(bad, self.commitments[:1]), False)
+
+    def test_the_untouched_transcript_is_accepted(self):
+        """Non-vacuity: every rejection above is a gate, not a verifier that never accepts."""
+        self.assertIs(call_verify(self.proof, self.commitments), True)
+
+
+def bump(element):
+    """The same ring element with its constant coefficient moved by one."""
+    c = element.coeffs
+    return el(((c[0] + 1) % Q,) + tuple(c[1:]))
+
+
+def bumped_vec(values, index=0):
+    return tuple(bump(v) if k == index else v for k, v in enumerate(values))
+
+
+def bumped_rows(rows, row, index=0):
+    return tuple(bumped_vec(r, index) if k == row else r for k, r in enumerate(rows))
+
+
+class VerifierAcceptsHonestTranscripts(unittest.TestCase):
+    """`verify_protocol1` accepts what `prove_protocol1` makes, and only that.
+
+    Before the 2026-12-25 fix the verifier built its weighted commitment with
+    the builtin `sum` (a TypeError read as rejection), weighted vector 0 by 0
+    and opened G with the last z_b alone, so every arm here asserting True
+    answered False.
+    """
+
+    def honest(self, count=2, rg=RG, t=T):
+        if count == 2:
+            proof = call_prove(t=t, rg=rg, ke=KE, kf=KE, kg=BASE)
+            return proof, ref_commitments(BITS, R), {"ke": KE, "kf": KE}
+        params = Protocol1Parameters(BIG, BIG, BOUND, max_vectors=1)
+        proof = call_prove(bits=BITS[:1], r=R[:1], t=t[:1], rg=rg, ke=KE1, kf=KE1, kg=BASE,
+                           params=params)
+        return proof, ref_commitments(BITS[:1], R[:1]), {"ke": KE1, "kf": KE1}
+
+    def test_two_vector_round_trip(self):
+        proof, commitments, keys = self.honest(2)
+        self.assertIs(call_verify(proof, commitments, **keys), True)
+
+    def test_one_vector_round_trip(self):
+        proof, commitments, keys = self.honest(1)
+        params = Protocol1Parameters(BIG, BIG, BOUND, max_vectors=1)
+        self.assertIs(call_verify(proof, commitments, params=params, **keys), True)
+
+    def test_round_trip_for_other_g_openings_and_masks(self):
+        rg_options = (RG, ((0, 0, 0, 0), (0, 0, 0, 0)), ((-30, 7, 1, -1), (11, 0, -9, 4)))
+        t_other = tuple(tuple((m[0], m[1]) for m in vector) for vector in reversed(T))
+        for count in (1, 2):
+            for rg in rg_options:
+                for t in (T, t_other):
+                    with self.subTest(count=count, rg=rg, t=t is T):
+                        proof, commitments, keys = self.honest(count, rg=rg, t=t)
+                        params = Protocol1Parameters(BIG, BIG, BOUND, max_vectors=count)
+                        self.assertIs(call_verify(proof, commitments, params=params, **keys), True)
+
+    def test_the_second_implementation_agrees_with_the_prover(self):
+        ref = ref_prove(BITS, R, T, RE, RF, RG, KE, KE, BASE, BOUND)
+        proof, _, _ = self.honest(2)
+        self.assertEqual(as_ref(proof), ref_fields(ref))
+
+    def test_wrong_statement_is_rejected(self):
+        proof, commitments, keys = self.honest(2)
+        self.assertIs(call_verify(proof, commitments, statement=STATEMENT + b"x", **keys), False)
+
+    def test_other_bit_commitments_are_rejected(self):
+        proof, _, keys = self.honest(2)
+        other = ref_commitments(((1, 1), (0, 1)), R)
+        self.assertIs(call_verify(proof, other, **keys), False)
+
+    def test_tampering_any_single_field_is_rejected(self):
+        for count in (1, 2):
+            proof, commitments, keys = self.honest(count)
+            params = Protocol1Parameters(BIG, BIG, BOUND, max_vectors=count)
+            self.assertIs(call_verify(proof, commitments, params=params, **keys), True)
+            cases = []
+            for name in ("commitment_e", "commitment_f", "commitment_g", "response_zg"):
+                for index in range(len(getattr(proof, name))):
+                    cases.append((name, index, bumped_vec(getattr(proof, name), index)))
+            for name in ("responses_g", "response_zb"):
+                rows = getattr(proof, name)
+                for row in range(len(rows)):
+                    for index in range(len(rows[row])):
+                        cases.append((name, (row, index), bumped_rows(rows, row, index)))
+            self.assertEqual(len(cases), 4 * 2 + 2 * count * 2)
+            for name, where, value in cases:
+                with self.subTest(count=count, field=name, where=where):
+                    bad = dataclasses.replace(proof, **{name: value})
+                    self.assertIs(call_verify(bad, commitments, params=params, **keys), False)
 
 
 if __name__ == "__main__":
