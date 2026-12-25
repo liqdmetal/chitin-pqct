@@ -92,6 +92,10 @@ ALL_TOOLS = (
     "mutate_rejection_sampling",
     "mutate_relaxation_binding",
     "mutate_ring_challenge",
+    "mutate_ring_units",
+    "mutate_shvzk_bound",
+    "mutate_msis_hardness",
+    "mutate_mlwe_hardness",
 )
 
 #: The pre-fix blobs, pinned as literals: `HEAD~1` moves under you, and a

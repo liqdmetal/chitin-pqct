@@ -591,3 +591,27 @@ Cannot be claimed:
     `tests/test_mutation_survivors_ring_challenge.py` checks the seed against
     a second implementation and kills all 12. 37 modules still have no
     campaign.
+34. `ring_units`, the ring unit test and inversion, had no campaign. Done
+    2026-12-24, after this review: `tools/mutate_ring_units.py` measures 45
+    mutants with the control green (20 killed / 25 survived, score 0.444).
+    The primality gate could be deleted unseen, and the module's docstring
+    count of solutions in a field-shaped ring is wrong for n = 4 and n = 8.
+    `tests/test_mutation_survivors_ring_units.py` kills all 25.
+35. `shvzk_bound`, the composed SHVZK distance bound, had no campaign. Done
+    2026-12-24: `tools/mutate_shvzk_bound.py` measures 45 mutants with the
+    control green (18 killed / 27 survived, score 0.400). The Lemma 6
+    constant could move unseen, and the module's per-coordinate 12.35-sigma
+    claim and its 12.25-sigma finding text are both wrong (see the roadmap).
+    `tests/test_mutation_survivors_shvzk_bound.py` kills all 27.
+36. `msis_hardness`, the M-SIS hardness analysis, had no campaign. Done
+    2026-12-24: `tools/mutate_msis_hardness.py` measures 45 mutants with the
+    control green (19 killed / 26 survived, score 0.422). The paper's
+    root-Hermite factor could be 1.005 unseen, and the block-size inversion
+    assumes a monotone formula that is not monotone.
+    `tests/test_mutation_survivors_msis_hardness.py` kills all 26.
+37. `mlwe_hardness`, the M-LWE hardness analysis, had no campaign. Done
+    2026-12-24: `tools/mutate_mlwe_hardness.py` measures 45 mutants with the
+    control green (20 killed / 25 survived, score 0.444). The criterion
+    could ignore the sample cap unseen, and no published cost reflects the
+    sample limit. `tests/test_mutation_survivors_mlwe_hardness.py` kills all
+    25. 33 modules still have no campaign.
