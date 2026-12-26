@@ -136,8 +136,8 @@ class ReportBuiltDirectly(unittest.TestCase):
                          summary(5, 1, False, False, degenerate(5, 1), False, 1))
 
     def test_two_zetas_are_steerable_one_is_not(self):
-        self.assertTrue(GrindingReport(2, 2, 2).steerable)
-        self.assertFalse(GrindingReport(2, 1, 2).steerable)
+        self.assertTrue(GrindingReport(2, 2, 2, adaptive=True).steerable)
+        self.assertFalse(GrindingReport(2, 1, 2, adaptive=True).steerable)
 
 
 class GrindingProbe(unittest.TestCase):
@@ -200,10 +200,8 @@ class GrindingProbe(unittest.TestCase):
                 "^at least one commitment variant is required$"):
             grinding_resistance(b"stmt", PARAMS, CP, [])
 
-    def test_empty_statement_refused_in_statement_bound_probe(self):
-        with self.assertRaisesRegex(NonAdaptiveZetaError,
-                                    "^statement must not be empty$"):
-            grinding_resistance(b"", PARAMS, CP, self.distinct[:2])
+    # The empty-statement refusal through the probe is read, under both
+    # derivations, by ReviewFindingsFixed below.
 
 
 class Saving(unittest.TestCase):
@@ -240,7 +238,8 @@ class Residual(unittest.TestCase):
         q = residual_soundness_question()
         self.assertEqual(set(q), {"question", "why_it_might_be_fine",
                                   "why_it_might_not_be", "status", "who",
-                                  "value_if_resolved_bits"})
+                                  "value_if_resolved_bits",
+                                  "value_if_resolved_queries"})
         self.assertEqual(q["status"], "OPEN -- soundness argument required")
         self.assertEqual(q["who"], "lattice/ZK cryptographer")
         self.assertEqual(q["value_if_resolved_bits"], 320.0)
@@ -250,6 +249,81 @@ class Residual(unittest.TestCase):
         self.assertIn("cross-account cancellation attack", q["question"])
         self.assertIn("hash-inversion problem", q["why_it_might_be_fine"])
         self.assertIn("relation-specific", q["why_it_might_not_be"])
+
+
+class ReviewFindingsFixed(unittest.TestCase):
+    """The three code findings of the adversarial review, FIXED 2026-12-25.
+
+    Before the fix an empty statement was refused by the statement-bound
+    probe and accepted by the adaptive one (which then published GRINDABLE
+    about it); a report built directly could say statement_fixed and steerable
+    together, or count five distinct zetas in one attempt; and the residual
+    question stated 320.0 bits whatever the query budget.
+    """
+
+    EMPTY = "^statement must not be empty under either derivation$"
+
+    def setUp(self):
+        self.two = [variant(i) for i in range(2)]
+
+    def test_empty_statement_refused_under_the_adaptive_probe(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError, self.EMPTY):
+            grinding_resistance(b"", PARAMS, CP, self.two, adaptive=True)
+
+    def test_empty_statement_refused_under_the_statement_bound_probe(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError, self.EMPTY):
+            grinding_resistance(b"", PARAMS, CP, self.two, adaptive=False)
+
+    def test_statement_fixed_and_steerable_together_refused(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                    "^a statement-bound report reaches at "
+                                    "most one zeta, got 2$"):
+            GrindingReport(2, 2, 2)
+
+    def test_more_zetas_than_attempts_refused(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                    "^distinct_zetas 5 exceeds attempts 1$"):
+            GrindingReport(1, 5, adaptive=True)
+
+    def test_more_variants_than_attempts_refused(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                    "^distinct_variants 2 exceeds attempts 1$"):
+            GrindingReport(1, 1, 2, adaptive=True)
+
+    def test_a_report_of_no_attempts_refused(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                    "^attempts must be at least 1, got 0$"):
+            GrindingReport(0, 0)
+
+    def test_an_attempt_reaches_at_least_one_zeta(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                    "^distinct_zetas must be at least 1, got 0$"):
+            GrindingReport(3, 0, adaptive=True)
+
+    def test_negative_variant_count_refused(self):
+        with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                    "^distinct_variants must not be negative, "
+                                    "got -1$"):
+            GrindingReport(3, 1, -1)
+
+    def test_counts_must_be_integers(self):
+        for args in ((True, 1), (2.0, 1), (2, 1, "2")):
+            with self.subTest(args=args):
+                with self.assertRaisesRegex(NonAdaptiveZetaError,
+                                            "must be an int"):
+                    GrindingReport(*args)
+
+    def test_residual_value_follows_the_query_budget(self):
+        q = residual_soundness_question(1000)
+        self.assertEqual(q["value_if_resolved_bits"], 49.8)
+        self.assertEqual(q["value_if_resolved_queries"], 1000)
+        self.assertEqual(q["value_if_resolved_bits"],
+                         round_reduction_saving(1000)["saving_bits"])
+
+    def test_residual_value_default_is_the_2_64_saving(self):
+        q = residual_soundness_question()
+        self.assertEqual(q["value_if_resolved_bits"], 320.0)
+        self.assertEqual(q["value_if_resolved_queries"], 2 ** 64)
 
 
 if __name__ == "__main__":

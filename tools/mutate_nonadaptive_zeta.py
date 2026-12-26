@@ -160,12 +160,12 @@ MUTANTS = (
      "        ZETA_DOMAIN + statement, ring_params, challenge_params, rows",
      "        ZETA_DOMAIN + statement, ring_params, challenge_params, ()",
      "the adaptive derivation no longer hashes the commitments"),
-    ("statement_branch_admits_empty_statement",
-     "                statement, ring_params, challenge_params\n"
-     "            )",
-     '                statement or b"-", ring_params, challenge_params\n'
-     "            )",
-     "the statement-bound branch of the probe accepts an empty statement"),
+    ("probe_empty_statement_gate_removed",
+     "    if not statement:\n"
+     "        raise NonAdaptiveZetaError(\n",
+     "    if False:\n"
+     "        raise NonAdaptiveZetaError(\n",
+     "the probe no longer refuses an empty statement, so the adaptive branch reports on it"),
     ("attempts_counts_distinct_variants",
      "        attempts=len(variants),",
      "        attempts=len(seen_variants),",
@@ -210,10 +210,10 @@ MUTANTS = (
      "            - one_round.total_loss_bits(queries), 1",
      "            - one_round.qrom_loss_bits(queries), 1",
      "the saving subtracts only the one-round QROM loss"),
-    ("residual_value_moved",
-     '"value_if_resolved_bits": 320.0,',
-     '"value_if_resolved_bits": 256.0,',
-     "the residual question claims 256 bits instead of 320"),
+    ("residual_value_ignores_queries",
+     '    saving = round_reduction_saving(queries)["saving_bits"]',
+     '    saving = round_reduction_saving()["saving_bits"]',
+     "the residual question states the 2^64 saving whatever the query budget"),
     ("residual_status_resolved",
      '"status": "OPEN -- soundness argument required",',
      '"status": "RESOLVED -- soundness argument given",',

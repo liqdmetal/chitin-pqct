@@ -120,6 +120,47 @@ class GrindingReport:
 
     adaptive: bool = False
 
+    def __post_init__(self):
+        """Refuse a report the module's own probe could never produce.
+
+        FIXED 2026-12-25 (adversarial review): there was no check, so a
+        report built directly could say statement_fixed and steerable
+        together, or count five distinct zetas in one attempt. Every count
+        is a plain int; an attempt reaches at least one zeta; neither the
+        zeta count nor the variant count exceeds the attempts; and a
+        statement-bound report reaches at most one zeta. The variant count
+        may be 0 only because that is its default for a report built
+        without one.
+        """
+        for name in ("attempts", "distinct_zetas", "distinct_variants"):
+            value = getattr(self, name)
+            if type(value) is not int:
+                raise NonAdaptiveZetaError(
+                    "%s must be an int, got %r" % (name, value))
+        if self.attempts < 1:
+            raise NonAdaptiveZetaError(
+                "attempts must be at least 1, got %d" % self.attempts)
+        if self.distinct_zetas < 1:
+            raise NonAdaptiveZetaError(
+                "distinct_zetas must be at least 1, got %d"
+                % self.distinct_zetas)
+        if self.distinct_variants < 0:
+            raise NonAdaptiveZetaError(
+                "distinct_variants must not be negative, got %d"
+                % self.distinct_variants)
+        if self.distinct_zetas > self.attempts:
+            raise NonAdaptiveZetaError(
+                "distinct_zetas %d exceeds attempts %d"
+                % (self.distinct_zetas, self.attempts))
+        if self.distinct_variants > self.attempts:
+            raise NonAdaptiveZetaError(
+                "distinct_variants %d exceeds attempts %d"
+                % (self.distinct_variants, self.attempts))
+        if not self.adaptive and self.distinct_zetas > 1:
+            raise NonAdaptiveZetaError(
+                "a statement-bound report reaches at most one zeta, got %d"
+                % self.distinct_zetas)
+
     @property
     def probe_answered(self) -> bool:
         """Did this run actually PUT the question?
@@ -195,7 +236,17 @@ def grinding_resistance(
     are hashed in (the current behaviour), so variants should yield
     DIFFERENT zetas -- demonstrating the grinding surface that motivates the
     change.
+
+    An empty statement is refused under EITHER derivation. FIXED 2026-12-25
+    (adversarial review): before, only the statement-bound branch refused
+    it (through `derive_statement_bound_zeta`), while the adaptive branch
+    hashed the domain tag and the commitments alone and published GRINDABLE
+    about a statement that does not exist.
     """
+    if not statement:
+        raise NonAdaptiveZetaError(
+            "statement must not be empty under either derivation"
+        )
     variants = tuple(commitment_variants)
     if not variants:
         raise NonAdaptiveZetaError("at least one commitment variant is required")
@@ -254,8 +305,15 @@ def round_reduction_saving(queries: int = 2 ** 64) -> dict:
     }
 
 
-def residual_soundness_question() -> dict:
-    """The one thing this attempt does NOT settle. Stated precisely."""
+def residual_soundness_question(queries: int = 2 ** 64) -> dict:
+    """The one thing this attempt does NOT settle. Stated precisely.
+
+    `value_if_resolved_bits` is the saving of `round_reduction_saving` at
+    `queries`, published beside that budget. FIXED 2026-12-25 (adversarial
+    review): it was the literal 320.0, which is the saving only at
+    Q = 2^64 (at Q = 1000 the saving is 49.8 bits).
+    """
+    saving = round_reduction_saving(queries)["saving_bits"]
     return {
         "question": (
             "With zeta determined by the statement, an adversary who chooses "
@@ -279,7 +337,8 @@ def residual_soundness_question() -> dict:
         ),
         "status": "OPEN -- soundness argument required",
         "who": "lattice/ZK cryptographer",
-        "value_if_resolved_bits": 320.0,
+        "value_if_resolved_bits": saving,
+        "value_if_resolved_queries": queries,
     }
 
 
