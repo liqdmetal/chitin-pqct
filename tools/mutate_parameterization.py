@@ -189,7 +189,7 @@ MUTANTS = (
      "sigma_mask=4.5,",
      "the 64-degree candidate publishes a masking width of 4.5"),
     ("report_ignores_argument",
-     "selected = candidates or candidate_set()",
+     "selected = candidate_set() if candidates is None else candidates",
      "selected = candidate_set()",
      "the report always lists the shipped candidates, whatever was passed"),
     ("report_unindented",

@@ -43,11 +43,11 @@ WARNINGS = [
 ]
 
 # Every field distinct, so no derived figure can borrow a neighbour's value.
-# q = 17 = 1 mod 8 = 2n; q // 4 = 4.
+# q = 17 = 1 mod 8 = 2n, prime; q // 4 = 4; budget 36 <= response_bound 37.
 BASE = dict(
     name="probe", n=4, q=17, m=3, d=5, w=7, precision_bits=6, amount_bits=11,
     max_inputs=2, max_outputs=3, sigma_mask=1.5, sigma_opening=2.5,
-    challenge_bound=3, response_bound=13, opening_bound=19,
+    challenge_bound=3, response_bound=37, opening_bound=19,
 )
 
 BASE_RECORD = dict(
@@ -147,15 +147,16 @@ class GateTests(unittest.TestCase):
         self.refused(BOUNDS, opening_bound=0)
 
     def test_smallest_admissible_values_are_accepted(self):
-        # Every gated field at its smallest accepted value; q = 9 is the
-        # smallest odd modulus with q // 4 = 2 > challenge_bound = 1.
-        c = make(n=1, q=9, m=1, d=1, w=1, precision_bits=1, amount_bits=1,
+        # Every gated field at its smallest accepted value; q = 11 is the
+        # smallest odd prime with q // 4 = 2 > challenge_bound = 1, and the
+        # response bound must cover the budget 2.0.
+        c = make(n=1, q=11, m=1, d=1, w=1, precision_bits=1, amount_bits=1,
                  max_inputs=1, max_outputs=1, sigma_mask=0.5, sigma_opening=0.5,
-                 challenge_bound=1, response_bound=1, opening_bound=1)
+                 challenge_bound=1, response_bound=2, opening_bound=1)
         self.assertEqual(
             (c.modulus_bits, c.message_columns, c.ring_commitment_elements,
              c.public_matrix_coefficients, c.rough_response_budget),
-            (4, 1, 1, 2, 2.0))   # 9 = 0b1001; 1 * (1 + 1); 1 + 2 * 0.5 * 1
+            (4, 1, 1, 2, 2.0))   # 11 = 0b1011; 1 * (1 + 1); 1 + 2 * 0.5 * 1
 
     def test_built_candidate_cannot_be_changed(self):
         c = make()
@@ -168,7 +169,8 @@ class GateTests(unittest.TestCase):
         self.refused(CHALLENGE, challenge_bound=7)
         q = 12289                                      # q // 4 = 3072
         self.refused(CHALLENGE, n=32, q=q, challenge_bound=3072)
-        self.assertEqual(make(n=32, q=q, challenge_bound=3071).challenge_bound, 3071)
+        self.assertEqual(
+            make(n=32, q=q, challenge_bound=3071, response_bound=4096).challenge_bound, 3071)
 
 
 class DerivedFigureTests(unittest.TestCase):
@@ -181,8 +183,9 @@ class DerivedFigureTests(unittest.TestCase):
         self.assertEqual(c.rough_response_budget, 36.0)
 
     def test_modulus_bits_beyond_float_precision(self):
-        # 2**60 + 1 = 1 mod 2 (n = 1); a float log2 rounds it to exactly 60.
-        self.assertEqual(make(n=1, q=1152921504606846977).modulus_bits, 61)
+        # 2**60 + 33 is prime and 1 mod 2 (n = 1); a float log2 rounds it
+        # to exactly 60.
+        self.assertEqual(make(n=1, q=1152921504606847009).modulus_bits, 61)
 
     def test_review_record_whole(self):
         self.assertEqual(make().review_record(), BASE_RECORD)
