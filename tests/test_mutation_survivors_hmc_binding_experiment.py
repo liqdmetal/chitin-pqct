@@ -21,7 +21,9 @@ Here a two-row key with different widths is searched in an asymmetric box
 with a relaxation that is a zero divisor in Z_17[x]/(x^2+1) (namely x - 4,
 since (x - 4)(x + 4) = x^2 + 1 mod 17), and every search of that key is compared whole
 against a second implementation written in this file. Hand-worked cases
-on a key with C = m + r fix the zero-skip, the counts and the default cap;
+on a key with C = m + r, and on a key that the zero divisor x - 4 sends
+whole to zero (both generators x + 4), fix the zero-message skip, the counts
+and the default cap; a zero relaxation is refused;
 every gate is tripped and its message read; the helpers are called directly;
 and the frozen records and the export list are checked.
 """
@@ -59,6 +61,11 @@ KEY = generate_hmc_key(b"hbe|a", P, 1, 2, ring_rows=2)
 # One row, both widths one, both generators equal to 1, so C = m + r.
 UNIT_KEY = dataclasses.replace(generate_hmc_key(b"hbe|unit", P, 1, 1, ring_rows=1),
                                G_r=((ONE,),), G_m=((ONE,),))
+# x + 4, so Y * F = 0. With both generators F, C = F(m + r) and Y sends every
+# difference to zero: the role a zero relaxation played before it was refused.
+F = el(4, 1)
+ALL_KEY = dataclasses.replace(generate_hmc_key(b"hbe|all", P, 1, 1, ring_rows=1),
+                              G_r=((F,),), G_m=((F,),))
 
 
 def negamul(a, b):
@@ -93,9 +100,9 @@ def reference(key, y, message_bound, randomness_bound, cap):
     zero = (0,) * n
     found, checked = [], 0
     for m in box(message_bound, mw):
+        if all(e == zero for e in m):
+            continue
         for r in box(randomness_bound, rw):
-            if all(e == zero for e in m) and all(e == zero for e in r):
-                continue
             checked += 1
             diff = []
             for i in range(len(g_r)):
@@ -112,11 +119,11 @@ def reference(key, y, message_bound, randomness_bound, cap):
     return checked, found
 
 
-def as_result(y, bound, checked, found):
+def as_result(y, message_bound, randomness_bound, checked, found):
     def els(cs):
         return tuple(RingElement.from_coeffs(c, P) for c in cs)
     return BindingSearchResult(
-        y, bound, checked,
+        y, message_bound, randomness_bound, checked,
         tuple(BindingCollision(els(m), els(r), els(d), y) for m, r, d in found))
 
 
@@ -124,7 +131,9 @@ class SecondImplementation(unittest.TestCase):
     def test_reference_matches_hand_facts(self):
         self.assertEqual(negamul(Y.coeffs, (4, 1)), (0, 0))
         checked, found = reference(KEY, Y, 1, 2, 10 ** 9)
-        self.assertEqual(checked, 9 * 9 * 25 - 1)
+        # Every difference whose message part is zero is skipped, not only the
+        # all-zero one: 9 * 9 - 1 nonzero message differences times 25 openings.
+        self.assertEqual(checked, (9 * 9 - 1) * 25)
         # The box must hold a collision whose commitment difference is not
         # zero, so that the multiplication by Y is what decides it.
         self.assertTrue(any(any(d != (0, 0) for d in diff) for _, _, diff in found))
@@ -132,14 +141,14 @@ class SecondImplementation(unittest.TestCase):
     def test_full_search_matches_whole(self):
         checked, found = reference(KEY, Y, 1, 2, 10 ** 9)
         got = search_relaxed_collisions(KEY, Y, 1, 2, max_collisions=1000)
-        self.assertEqual(got, as_result(Y, 2, checked, found))
+        self.assertEqual(got, as_result(Y, 1, 2, checked, found))
         self.assertFalse(got.binding_holds_in_box)
 
     def test_box_with_larger_message_bound(self):
         checked, found = reference(KEY, Y, 2, 1, 10 ** 9)
-        self.assertEqual(checked, 25 * 25 * 9 - 1)
+        self.assertEqual(checked, (25 * 25 - 1) * 9)
         got = search_relaxed_collisions(KEY, Y, 2, 1, max_collisions=1000)
-        self.assertEqual(got, as_result(Y, 2, checked, found))
+        self.assertEqual(got, as_result(Y, 2, 1, checked, found))
 
     def test_capped_search_is_the_prefix(self):
         for cap in (1, 3, 5):
@@ -147,64 +156,78 @@ class SecondImplementation(unittest.TestCase):
             self.assertEqual(len(found), cap)
             self.assertGreater(checked, cap)
             got = search_relaxed_collisions(KEY, Y, 1, 2, max_collisions=cap)
-            self.assertEqual(got, as_result(Y, 2, checked, found))
+            self.assertEqual(got, as_result(Y, 1, 2, checked, found))
 
     def test_capped_search_with_larger_message_bound(self):
         checked, found = reference(KEY, Y, 2, 1, 2)
         got = search_relaxed_collisions(KEY, Y, 2, 1, max_collisions=2)
-        self.assertEqual(got, as_result(Y, 2, checked, found))
+        self.assertEqual(got, as_result(Y, 2, 1, checked, found))
 
     def test_unit_relaxation_on_unit_key_finds_m_plus_r_zero(self):
-        # C = m + r, so the exact collisions are the eight pairs r = -m.
+        # C = m + r, so the exact collisions are the eight pairs r = -m, and
+        # 8 nonzero messages times 9 openings are checked.
         got = search_relaxed_collisions(UNIT_KEY, ONE, 1, 1)
         box = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]
         expected = tuple(BindingCollision((el(a, b),), (el(-a, -b),), (ZERO,), ONE)
                          for a, b in box)
-        self.assertEqual(got, BindingSearchResult(ONE, 1, 80, expected))
+        self.assertEqual(got, BindingSearchResult(ONE, 1, 1, 72, expected))
+
+    def test_swapped_bounds_are_told_apart(self):
+        a = search_relaxed_collisions(UNIT_KEY, ONE, 1, 2)
+        b = search_relaxed_collisions(UNIT_KEY, ONE, 2, 1)
+        self.assertEqual((a.message_bound, a.randomness_bound), (1, 2))
+        self.assertEqual((b.message_bound, b.randomness_bound), (2, 1))
 
 
 class HandWorked(unittest.TestCase):
-    def test_zero_relaxation_message_box_empty(self):
-        got = search_relaxed_collisions(UNIT_KEY, ZERO, 0, 1)
-        openings = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
-        expected = tuple(
-            BindingCollision((ZERO,), (el(*o),), (el(*o),), ZERO) for o in openings)
-        self.assertEqual(got, BindingSearchResult(ZERO, 1, 8, expected))
+    def test_hand_products(self):
+        # (x + 4)(-1 - x) = -3 - 5x, (x + 4)(-1) = -4 - x, (x + 4)(-2 - 2x) = -6 - 10x.
+        self.assertEqual(negamul(F.coeffs, el(-1, -1).coeffs), el(-3, -5).coeffs)
+        self.assertEqual(negamul(F.coeffs, el(-1, 0).coeffs), el(-4, -1).coeffs)
+        self.assertEqual(negamul(F.coeffs, el(-2, -2).coeffs), el(-6, -10).coeffs)
 
-    def test_zero_relaxation_opening_box_empty(self):
-        got = search_relaxed_collisions(UNIT_KEY, ZERO, 1, 0, max_collisions=2)
+    def test_zero_message_box_checks_nothing(self):
+        # Y annihilates every difference, yet with the message box {0} no two
+        # messages differ, so nothing is checked and nothing is reported.
+        got = search_relaxed_collisions(ALL_KEY, Y, 0, 1)
+        self.assertEqual(got, BindingSearchResult(Y, 0, 1, 0, ()))
+        self.assertTrue(got.binding_holds_in_box)
+
+    def test_opening_box_empty(self):
+        got = search_relaxed_collisions(ALL_KEY, Y, 1, 0, max_collisions=2)
         expected = (
-            BindingCollision((el(-1, -1),), (ZERO,), (el(-1, -1),), ZERO),
-            BindingCollision((el(-1, 0),), (ZERO,), (el(-1, 0),), ZERO),
+            BindingCollision((el(-1, -1),), (ZERO,), (el(-3, -5),), Y),
+            BindingCollision((el(-1, 0),), (ZERO,), (el(-4, -1),), Y),
         )
-        self.assertEqual(got, BindingSearchResult(ZERO, 1, 2, expected))
+        self.assertEqual(got, BindingSearchResult(Y, 1, 0, 2, expected))
 
     def test_default_cap_is_32(self):
-        got = search_relaxed_collisions(UNIT_KEY, ZERO, 1, 1)
+        got = search_relaxed_collisions(ALL_KEY, Y, 1, 1)
         self.assertEqual(len(got.collisions), 32)
         self.assertEqual(got.checked, 32)
-        full = search_relaxed_collisions(UNIT_KEY, ZERO, 1, 1, max_collisions=81)
-        self.assertEqual(len(full.collisions), 80)
+        full = search_relaxed_collisions(ALL_KEY, Y, 1, 1, max_collisions=81)
+        self.assertEqual(len(full.collisions), 72)
+        self.assertEqual(full.checked, 72)
         self.assertEqual(full.collisions[:32], got.collisions)
 
     def test_one_point_box_checks_nothing(self):
-        got = search_relaxed_collisions(UNIT_KEY, ZERO, 0, 0)
-        self.assertEqual(got, BindingSearchResult(ZERO, 0, 0, ()))
+        got = search_relaxed_collisions(ALL_KEY, Y, 0, 0)
+        self.assertEqual(got, BindingSearchResult(Y, 0, 0, 0, ()))
 
     def test_binding_holds_property(self):
         c = BindingCollision((ONE,), (ONE,), (ONE,), ONE)
-        self.assertTrue(BindingSearchResult(ONE, 1, 1, ()).binding_holds_in_box)
-        self.assertFalse(BindingSearchResult(ONE, 1, 1, (c,)).binding_holds_in_box)
-        self.assertFalse(BindingSearchResult(ONE, 1, 2, (c, c)).binding_holds_in_box)
+        self.assertTrue(BindingSearchResult(ONE, 1, 1, 1, ()).binding_holds_in_box)
+        self.assertFalse(BindingSearchResult(ONE, 1, 1, 1, (c,)).binding_holds_in_box)
+        self.assertFalse(BindingSearchResult(ONE, 1, 1, 2, (c, c)).binding_holds_in_box)
 
     def test_records_are_frozen(self):
         c = BindingCollision((ONE,), (ONE,), (ONE,), ONE)
-        r = BindingSearchResult(ONE, 1, 1, (c,))
+        r = BindingSearchResult(ONE, 1, 1, 1, (c,))
         with self.assertRaises(dataclasses.FrozenInstanceError):
             c.relaxation = ZERO
         with self.assertRaises(dataclasses.FrozenInstanceError):
             r.checked = 0
-        self.assertEqual(hash(r), hash(BindingSearchResult(ONE, 1, 1, (c,))))
+        self.assertEqual(hash(r), hash(BindingSearchResult(ONE, 1, 1, 1, (c,))))
 
     def test_public_names(self):
         self.assertEqual(M.__all__, [
@@ -221,6 +244,10 @@ class Gates(unittest.TestCase):
         with self.assertRaisesRegex(BindingExperimentError, r"^parameter mismatch$"):
             search_relaxed_collisions(UNIT_KEY, other, 0, 0)
 
+    def test_zero_relaxation(self):
+        with self.assertRaisesRegex(BindingExperimentError, r"^relaxation must be nonzero$"):
+            search_relaxed_collisions(UNIT_KEY, ZERO, 1, 1)
+
     def test_negative_bounds(self):
         for mb, rb in ((-1, 0), (0, -1), (-1, -1), (-2, 1), (1, -2)):
             with self.assertRaisesRegex(BindingExperimentError,
@@ -231,12 +258,12 @@ class Gates(unittest.TestCase):
         for cap in (0, -1):
             with self.assertRaisesRegex(BindingExperimentError,
                                         r"^max_collisions must be positive$"):
-                search_relaxed_collisions(UNIT_KEY, ZERO, 1, 1, max_collisions=cap)
+                search_relaxed_collisions(ALL_KEY, Y, 1, 1, max_collisions=cap)
 
     def test_cap_one_accepted(self):
-        got = search_relaxed_collisions(UNIT_KEY, ZERO, 1, 1, max_collisions=1)
+        got = search_relaxed_collisions(ALL_KEY, Y, 1, 1, max_collisions=1)
         self.assertEqual(got, BindingSearchResult(
-            ZERO, 1, 1, (BindingCollision((el(-1, -1),), (el(-1, -1),), (el(-2, -2),), ZERO),)))
+            Y, 1, 1, 1, (BindingCollision((el(-1, -1),), (el(-1, -1),), (el(-6, -10),), Y),)))
 
     def test_elements_helper(self):
         with self.assertRaisesRegex(BindingExperimentError, r"^bound must be nonnegative$"):

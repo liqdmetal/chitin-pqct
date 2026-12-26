@@ -1,9 +1,9 @@
 """Mutation campaign for `pqct/hmc_binding_experiment.py` (the bounded toy HMC binding search).
 
 The module searches every small centred message and opening difference in
-a box, skipping the all-zero one, commits each with an HMC key, and reports
-the differences that the relaxation sends to zero in every row, up to a
-cap. This campaign asks whether a wrong box, gate, collision test or result
+a box, skipping every one whose message part is zero, commits each with an
+HMC key, and reports the differences that the (nonzero) relaxation sends to
+zero in every row, up to a cap, publishing both bounds. This campaign asks whether a wrong box, gate, collision test or result
 field is noticed.
 
 Every mutant keeps the file's line count.
@@ -147,29 +147,29 @@ MUTANTS = (
     ("zero_message_wrong_width",
      "RingElement.zero(key.params) for _ in range(key.message_width))",
      "RingElement.zero(key.params) for _ in range(key.randomness_width))",
-     "the zero message has the randomness width, so when the widths differ the all-zero difference is never skipped"),
-    ("zero_randomness_wrong_width",
-     "RingElement.zero(key.params) for _ in range(key.randomness_width))\n"
-     "    collisions",
-     "RingElement.zero(key.params) for _ in range(key.message_width))\n"
-     "    collisions",
-     "the zero opening has the message width, so when the widths differ the all-zero difference is never skipped"),
-    ("zero_skip_or",
-     "if message == zero_message and opening == zero_randomness:",
-     "if message == zero_message or opening == zero_randomness:",
-     "every difference with a zero message part or a zero opening part is skipped"),
+     "the zero message has the randomness width, so when the widths differ no zero-message difference is skipped"),
+    ("zero_relaxation_admitted",
+     "    if not any(relaxation.coeffs):",
+     "    if False:",
+     "a zero relaxation is accepted, and then every difference with a nonzero message part counts as a collision"),
+    ("zero_relaxation_message_changed",
+     '        raise BindingExperimentError("relaxation must be nonzero")',
+     '        raise BindingExperimentError("bad relaxation")',
+     "a zero relaxation is refused without saying it must be nonzero"),
     ("zero_skip_removed",
-     "if message == zero_message and opening == zero_randomness:",
+     "if message == zero_message:",
      "if False:",
-     "the all-zero difference is checked and reported as a collision"),
+     "differences whose message part is zero are checked and reported as collisions"),
     ("checked_counts_skipped_zero",
-     "            if message == zero_message and opening == zero_randomness:\n"
-     "                continue\n"
+     "        if message == zero_message:\n"
+     "            continue\n"
+     "        for opening in randomness:\n"
      "            checked += 1",
+     "        for opening in randomness:\n"
      "            checked += 1\n"
-     "            if message == zero_message and opening == zero_randomness:\n"
+     "            if message == zero_message:\n"
      "                continue",
-     "checked counts the skipped all-zero difference"),
+     "checked counts the skipped differences whose message part is zero"),
     ("commit_arguments_swapped",
      "difference = key.commit(message, opening)",
      "difference = key.commit(opening, message)",
@@ -195,28 +195,32 @@ MUTANTS = (
      "if len(collisions) > max_collisions:",
      "the search returns one collision more than the cap"),
     ("early_return_removed",
-     "                    return BindingSearchResult(relaxation, max(message_bound, randomness_bound), checked, tuple(collisions))",
+     "                    return BindingSearchResult(relaxation, message_bound, randomness_bound, checked, tuple(collisions))",
      "                    pass",
      "the cap is ignored and the whole box is searched"),
-    ("early_return_bound_min",
-     "                    return BindingSearchResult(relaxation, max(message_bound, randomness_bound), checked, tuple(collisions))",
-     "                    return BindingSearchResult(relaxation, min(message_bound, randomness_bound), checked, tuple(collisions))",
-     "a capped search reports the smaller bound"),
+    ("early_return_bounds_swapped",
+     "                    return BindingSearchResult(relaxation, message_bound, randomness_bound, checked, tuple(collisions))",
+     "                    return BindingSearchResult(relaxation, randomness_bound, message_bound, checked, tuple(collisions))",
+     "a capped search publishes the message bound as the randomness bound and vice versa"),
     ("early_return_checked_is_collision_count",
-     "                    return BindingSearchResult(relaxation, max(message_bound, randomness_bound), checked, tuple(collisions))",
-     "                    return BindingSearchResult(relaxation, max(message_bound, randomness_bound), len(collisions), tuple(collisions))",
+     "                    return BindingSearchResult(relaxation, message_bound, randomness_bound, checked, tuple(collisions))",
+     "                    return BindingSearchResult(relaxation, message_bound, randomness_bound, len(collisions), tuple(collisions))",
      "a capped search reports the collision count as the number checked"),
-    ("final_return_bound_min",
+    ("final_return_bounds_swapped",
      "collisions))\n"
-     "    return BindingSearchResult(relaxation, max(message_bound, randomness_bound)",
+     "    return BindingSearchResult(relaxation, message_bound, randomness_bound,",
      "collisions))\n"
-     "    return BindingSearchResult(relaxation, min(message_bound, randomness_bound)",
-     "a completed search reports the smaller bound"),
+     "    return BindingSearchResult(relaxation, randomness_bound, message_bound,",
+     "a completed search publishes the message bound as the randomness bound and vice versa"),
     ("loops_swapped",
      "    for message in messages:\n"
+     "        if message == zero_message:\n"
+     "            continue\n"
      "        for opening in randomness:",
      "    for opening in randomness:\n"
-     "        for message in messages:",
+     "        for message in messages:\n"
+     "            if message == zero_message:\n"
+     "                continue",
      "the search runs over openings in the outer loop, reordering collisions and the capped prefix"),
     ("binding_holds_constant_true",
      "        return not self.collisions",
