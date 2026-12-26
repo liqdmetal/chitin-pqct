@@ -8,7 +8,7 @@ strong-binding reduction, not just a restatement of the claim.
 Given an accepted HMC collision `(m0,r0) != (m1,r1)` with
 `Comck(m0;r0) = Comck(m1;r1)`, `derive_msis_solution` builds
 `z = (m1-m0, r1-r0)`, verifies `G.z = 0` literally (not assumed), and
-reports `beta = ||z||_inf` (via `infinity_norm`). This is a real
+reports `beta = ||z||_inf` (via `infinity_norm`). That beta is the norm of z itself, so it is not compared with any external M-SIS bound here: a caller that needs one must compare beta with it. This is a real
 M-SIS(n, m+v, q, beta) solution instance, matching paper text lines
 312-317: any HMC collision directly gives such a solution.
 

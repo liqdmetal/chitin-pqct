@@ -262,7 +262,7 @@ Statement needing proof:
 
 Code it concerns:
 - pqct/protocol1_sampling.py:469-494 (tail choice), pqct/gaussian.py
-  (finite-support sampler), pqct/simulator_rejection.py:75-103,
+  (finite-support sampler), pqct/simulator_rejection.py:79-115,
   pqct/protocol1_simulator.py, pqct/protocol5.py (third rejection stage),
   pqct/mlwe_hardness.py.
 
@@ -303,7 +303,7 @@ parameters. Only the collision-to-solution step and the Eq.(2) check are
 implemented (docs/HMC_BINDING_REDUCTION.md:26-29;
 docs/HARD_BLOCKER_PROGRESS.md:144-145). The true instance has mixed per-column
 bounds that the estimates approximate with a scalar, status OPEN
-(pqct/mixed_bound_msis.py:151-155; docs/MSIS_HARDNESS.md:100-109), the stated
+(pqct/mixed_bound_msis.py:156-160; docs/MSIS_HARDNESS.md:100-109), the stated
 margin is about 1.4x in the norm, and the repository's own figures sit below
 the paper's stated level. No parameter set is reviewed
 (pqct/parameterization.py:33).
@@ -607,25 +607,26 @@ Cannot be claimed:
     2026-12-24, after this review: `tools/mutate_ring_units.py` measures 45
     mutants with the control green (20 killed / 25 survived, score 0.444).
     The primality gate could be deleted unseen, and the module's docstring
-    count of solutions in a field-shaped ring is wrong for n = 4 and n = 8.
+    count of solutions in a field-shaped ring is wrong for n = 4 and n = 8 (FIXED 2026-12-25, with its other two docstring findings; pinned by `tests/test_ring_units_docstring_claims.py`).
     `tests/test_mutation_survivors_ring_units.py` kills all 25.
 35. `shvzk_bound`, the composed SHVZK distance bound, had no campaign. Done
     2026-12-24: `tools/mutate_shvzk_bound.py` measures 45 mutants with the
     control green (18 killed / 27 survived, score 0.400). The Lemma 6
     constant could move unseen, and the module's per-coordinate 12.35-sigma
-    claim and its 12.25-sigma finding text are both wrong (see the roadmap).
+    claim and its 12.25-sigma finding text were both wrong (see the roadmap). FIXED 2026-12-25 with the module's other two code findings (an `SHVZKError` that was never raised, an unread commitment field); the survivors file pins all four.
     `tests/test_mutation_survivors_shvzk_bound.py` kills all 27.
 36. `msis_hardness`, the M-SIS hardness analysis, had no campaign. Done
     2026-12-24: `tools/mutate_msis_hardness.py` measures 45 mutants with the
     control green (19 killed / 26 survived, score 0.422). The paper's
     root-Hermite factor could be 1.005 unseen, and the block-size inversion
-    assumes a monotone formula that is not monotone.
+    assumed a monotone formula that is not monotone (fixed 2026-12-25: it
+    now bisects on the falling branch only; NaN beta is refused too).
     `tests/test_mutation_survivors_msis_hardness.py` kills all 26.
 37. `mlwe_hardness`, the M-LWE hardness analysis, had no campaign. Done
     2026-12-24: `tools/mutate_mlwe_hardness.py` measures 45 mutants with the
     control green (20 killed / 25 survived, score 0.444). The criterion
     could ignore the sample cap unseen, and no published cost reflects the
-    sample limit. `tests/test_mutation_survivors_mlwe_hardness.py` kills all
+    sample limit (FIXED 2026-12-25: the report now also publishes the costs at the capped sample count, pinned by the survivors file). `tests/test_mutation_survivors_mlwe_hardness.py` kills all
     25. 29 modules still have no campaign.
 
 
@@ -633,8 +634,8 @@ Cannot be claimed:
     had no campaign. Done 2026-12-24, after this review:
     `tools/mutate_shvzk_empirical_stats.py` measures 45 mutants with the
     control green (5 killed / 40 survived, score 0.111). The slice reads one
-    prefix-2 data set and nothing else; `pooled_distinct` always equals `bins`
-    and the min-entropy fields are plug-in estimates without a confidence
+    prefix-2 data set and nothing else; `pooled_distinct` always equalled `bins` (field removed 2026-12-25)
+    and the min-entropy fields are plug-in estimates (documented as such 2026-12-25) without a confidence
     term. `tests/test_mutation_survivors_shvzk_empirical_stats.py` kills all
     40.
 39. `simulator_rejection`, the SHVZK simulator's accept-or-abort decision,
@@ -642,14 +643,15 @@ Cannot be claimed:
     measures 45 mutants with the control green (12 killed / 33 survived,
     score 0.267). The existing test compared only two runs on one seed, so
     every published value and gate boundary was unpinned, and no genuine
-    policy can even reach the gate.
+    policy can even reach the gate. FIXED 2026-12-25: an overflowing mu(phi) is refused by name, both reciprocals divide at the declared precision, the `within` docstring names the caller's target, and the comparison refuses empty or impossible counts; the gate stays as a guard against subclassed policies.
     `tests/test_mutation_survivors_simulator_rejection.py` kills all 33.
 40. `statistical_distance`, the truncated-Gaussian total-variation bounds,
     had no campaign. Done 2026-12-24: `tools/mutate_statistical_distance.py`
     measures 45 mutants with the control green (8 killed / 37 survived,
     score 0.178). Bounds were read by sign only, so a weight growing with |x|
     and a union bound taking the maximum both survived; large sigma raises
-    DivisionByZero inside the omitted-mass bound.
+    DivisionByZero inside the omitted-mass bound (FIXED 2026-12-25 with the
+    module's other code findings, pinned in its killer file).
     `tests/test_mutation_survivors_statistical_distance.py` kills all 37.
 41. `three_transcript_extraction`, the three-transcript binary-witness
     extractor, had no campaign. Done 2026-12-24:
@@ -666,21 +668,25 @@ Cannot be claimed:
     instead of the sum unseen, and the docstring's 11.5 sigma buys only
     2^-99.26.
     `tests/test_mutation_survivors_truncation_distance.py` kills all 28.
+    The review's code findings (the 11.5 sigma docstring, the search-range
+    gate, the fixed reference-sum reach, NaN sigma, the soundness slack)
+    were FIXED 2026-12-25, pinned by
+    `tests/test_truncation_distance_review_findings.py`.
 43. `two_transcript_extraction`, two-transcript extraction, had no campaign. Done 2026-12-24:
     `tools/mutate_two_transcript_extraction.py` measures 45 mutants with the control green
     (16 killed / 29 survived, score 0.356). The extracted pair could be reversed and
-    `binary_ok` could always be True unseen.
+    `binary_ok` could always be True unseen. FIXED 2026-12-25: a zero-divisor challenge difference, which let a non-bit read as a bit, and a negative grid position are now refused.
     `tests/test_mutation_survivors_two_transcript_extraction.py` kills all 29.
 44. `zeta_cancellation`, the attack on the non-adaptive zeta
     proposal, had no campaign. Done 2026-12-24:
     `tools/mutate_zeta_cancellation.py` measures 45 mutants with the control green
     (20 killed / 25 survived, score 0.444). The verdict could stop depending on whether a
-    cancellation was found unseen, and `found_cancellation` is a constant.
+    cancellation was found unseen, and `found_cancellation` is a constant, true by construction. Fixed 2026-12-25: the verdict and docstrings now call it a construction, the inflation docstring no longer claims L2 growth, and a zero zeta is refused; `tests/test_zeta_cancellation.py` pins all four.
     `tests/test_mutation_survivors_zeta_cancellation.py` kills all 25.
 45. `binary_hmc`, the Protocol-1-shaped binary scaffold, had no campaign. Done 2026-12-24:
     `tools/mutate_binary_hmc.py` measures 45 mutants with the control green
     (9 killed / 36 survived, score 0.200). The verifier's final check could be the constant True
-    unseen, and its aggregate gives B_0 weight 0.
+    unseen, and its aggregate gave B_0 weight 0. FIXED 2026-12-25: one G equation per bit vector, and the verifier refuses the E/F and G keys the prover refuses.
     `tests/test_mutation_survivors_binary_hmc.py` kills all 36. 25 modules still have
     no campaign.
 46. `binary_protocol1`, the literal Protocol-1-shaped binary proof
@@ -697,96 +703,97 @@ Cannot be claimed:
     amortized binary proof, had no campaign. Done 2026-12-25:
     `tools/mutate_binary_relation.py` measures 45 mutants with the control green
     (20 killed / 25 survived, score 0.444). Every input gate could be loosened unseen, and
-    the batch recomputes its own mask commitment, which then cancels.
+    the batch recomputed its own mask commitment, which then cancelled. FIXED 2026-12-25 with the review's other findings (a zero challenge or weight, a dead identity check, True and 1.0 accepted as bits), pinned in `tests/test_binary_relation.py`.
     `tests/test_mutation_survivors_binary_relation.py` kills all 25.
 48. `cancellation_bound`, the shortest-cancellation bound, had no campaign. Done 2026-12-25:
     `tools/mutate_cancellation_bound.py` measures 45 mutants with the control green
     (14 killed / 31 survived, score 0.311). The heuristic could drop its pi unseen, and the
-    degeneracy check can flag only zeta = 0 for odd q.
+    degeneracy check could flag only zeta = 0 for odd q (FIXED 2026-12-25: it now also decides zero divisors exactly, pinned in `tests/test_cancellation_bound.py`).
     `tests/test_mutation_survivors_cancellation_bound.py` kills all 31.
 49. `cycle_masking`, cycle masking, had no campaign. Done 2026-12-25:
     `tools/mutate_cycle_masking.py` measures 45 mutants with the control green
     (12 killed / 33 survived, score 0.267). The masked response could subtract the mask unseen,
-    and the zero check calls (0.5, 0.25) exactly zero.
+    and the zero check called (0.5, 0.25) exactly zero; FIXED 2026-12-25, it now refuses
+    a non-integer coordinate, pinned by `Findings20261225` in the survivors file.
     `tests/test_mutation_survivors_cycle_masking.py` kills all 33. 21 modules still have
     no campaign.
 50. `experimental_node`, the single-process in-memory transaction
     experiment, had no campaign. Done 2026-12-25:
     `tools/mutate_experimental_node.py` measures 45 mutants with the control green
     (27 killed / 18 survived, score 0.600). The state root could stop chaining the previous root
-    unseen, and one proof spent two genesis pairs with equal commitments.
+    unseen, and one proof spent two genesis pairs with equal commitments (fixed 2026-12-25: genesis and admission now keep unspent commitments unique).
     `tests/test_mutation_survivors_experimental_node.py` kills all 18.
 51. `goodness_of_fit`, the pure-stdlib chi-square goodness-of-fit
     test, had no campaign. Done 2026-12-25:
     `tools/mutate_goodness_of_fit.py` measures 45 mutants with the control green
     (17 killed / 28 survived, score 0.378). The degrees of freedom could stop being reduced
-    unseen, and one impossible observation is accepted at p = 0.92.
+    unseen, and one impossible observation was accepted at p = 0.92 (FIXED 2026-12-25: it now gives p = 0, and the other three code findings are fixed too).
     `tests/test_mutation_survivors_goodness_of_fit.py` kills all 28.
 52. `hmc_binding_experiment`, the bounded toy HMC binding search, had no campaign. Done 2026-12-25:
     `tools/mutate_hmc_binding_experiment.py` measures 45 mutants with the control green
     (8 killed / 37 survived, score 0.178). The search could stop applying the relaxation
-    unseen, and a same-message difference counts as a collision.
+    unseen, and a same-message difference counted as a collision (FIXED 2026-12-25, with the zero-relaxation and single-bound findings; pinned by the module's own test file and the survivors pin).
     `tests/test_mutation_survivors_hmc_binding_experiment.py` kills all 37.
 53. `hmc_binding_reduction`, the HMC strong-binding reduction, had no campaign. Done 2026-12-25:
     `tools/mutate_hmc_binding_reduction.py` measures 45 mutants with the control green
     (9 killed / 36 survived, score 0.200). The criterion could drop its lattice term unseen,
-    and a NaN delta passes it.
+    and a NaN delta passed it (FIXED 2026-12-25 with the other review findings on this module: a non-finite delta is refused).
     `tests/test_mutation_survivors_hmc_binding_reduction.py` kills all 36. 17 modules still have
     no campaign.
 54. `hmc_transcript`, the reduced transcript over the toy HMC
     commitment, had no campaign. Done 2026-12-25:
     `tools/mutate_hmc_transcript.py` measures 45 mutants with the control green
     (18 killed / 27 survived, score 0.400). The verifier could accept every transcript that makes
-    it raise unseen, and one prover gate cannot fire.
+    it raise unseen, and one prover gate could not fire. FIXED 2026-12-25: that gate, the redundant verifier check and two uncalled helpers are removed, pinned in the module's own test file.
     `tests/test_mutation_survivors_hmc_transcript.py` kills all 27.
 55. `independent_oracle`, the independent slow oracle for HMC
     arithmetic, had no campaign. Done 2026-12-25:
     `tools/mutate_independent_oracle.py` measures 45 mutants with the control green
     (24 killed / 21 survived, score 0.533). Every dimension gate could be loosened unseen, and
-    the enumeration's modulus only sets a range.
+    the enumeration's modulus only set a range (FIXED 2026-12-25: it now gives exactly m centred residues, and empty or q-below-2 inputs are refused by name, pinned by `tests/test_independent_oracle_refuses_what_it_cannot_compute.py`).
     `tests/test_mutation_survivors_independent_oracle.py` kills all 21.
 56. `lattice_estimate`, the conservative core-SVP hardness
     estimate, had no campaign. Done 2026-12-25:
     `tools/mutate_lattice_estimate.py` measures 45 mutants with the control green
     (8 killed / 37 survived, score 0.178). All three sieve coefficients could move unseen, and a
-    NaN rank returns a 14.6-bit estimate.
+    NaN rank returned a 14.6-bit estimate (FIXED 2026-12-25: ranks, modulus and norm bound must be integers; pinned in the survivors file).
     `tests/test_mutation_survivors_lattice_estimate.py` kills all 37.
 57. `linear_equation_transcript`, the linear-equation transcript, had no campaign. Done 2026-12-25:
     `tools/mutate_linear_equation_transcript.py` measures 45 mutants with the control green
     (16 killed / 29 survived, score 0.356). The commitment equation could accept inputs that
-    make it raise unseen, and the range refuses -(q-1)/2.
+    make it raise unseen, and the range refused -(q-1)/2 (FIXED 2026-12-25 with the other review findings of the module, pinned in the survivors file below).
     `tests/test_mutation_survivors_linear_equation_transcript.py` kills all 29. 13 modules still have
     no campaign.
 58. `mixed_bound_msis`, the mixed per-column bound M-SIS
     bracket, had no campaign. Done 2026-12-25:
     `tools/mutate_mixed_bound_msis.py` measures 45 mutants with the control green
     (23 killed / 22 survived, score 0.511). No summary field was read whole, and the docstring's
-    equivalent-bound formula overstates the code by 0.5.
+    equivalent-bound formula overstated the code by 0.5 (FIXED 2026-12-25 with the relaxed degenerate guard, the tight q check and the refusal of non-finite bounds; pinned by `tests/test_mixed_bound_msis_findings.py`).
     `tests/test_mutation_survivors_mixed_bound_msis.py` kills all 22.
 59. `nonadaptive_zeta`, the non-adaptive zeta attempt to reduce
     mu from 2 to 1, had no campaign. Done 2026-12-25:
     `tools/mutate_nonadaptive_zeta.py` measures 45 mutants with the control green
     (22 killed / 23 survived, score 0.489). The domain tag could change unseen, and the adaptive
-    branch accepts an empty statement.
+    branch accepted an empty statement (FIXED 2026-12-25 with the module's other review findings; the survivors file below pins it).
     `tests/test_mutation_survivors_nonadaptive_zeta.py` kills all 23.
 60. `paper_bounds`, the Gao et al. bound formulas and
     preconditions, had no campaign. Done 2026-12-25:
     `tools/mutate_paper_bounds.py` measures 45 mutants with the control green
     (22 killed / 23 survived, score 0.489). Exponents in gamma_bin could change unseen, and the
-    figures depend on the caller's Decimal context.
+    figures depended on the caller's Decimal context (FIXED 2026-12-25 with the four other code findings, pinned in the survivors file below).
     `tests/test_mutation_survivors_paper_bounds.py` kills all 23.
 61. `parameter_validation`, the paper-grounded parameter validation
     chain, had no campaign. Done 2026-12-25:
     `tools/mutate_parameter_validation.py` measures 45 mutants with the control green
     (17 killed / 28 survived, score 0.378). The beta rounding could change unseen, and non-integer
-    widths escape as raw `RangePolicyError`.
+    widths escaped as raw `RangePolicyError` (FIXED 2026-12-25: an integer gate refuses them as a validation error, pinned in the survivors file).
     `tests/test_mutation_survivors_parameter_validation.py` kills all 28. 9 modules still have
     no campaign.
 62. `parameterization`, the research parameter candidates and
     their review record, had no campaign. Done 2026-12-25:
     `tools/mutate_parameterization.py` measures 45 mutants with the control green
     (2 killed / 43 survived, score 0.044). Only the default label and the report status were
-    pinned, and a candidate labelled SECURE builds.
+    pinned, and a candidate labelled SECURE built; FIXED 2026-12-25, any label but the unassessed one is now refused (pinned in `tests/test_parameterization.py`).
     `tests/test_mutation_survivors_parameterization.py` kills all 43.
 63. `protocol1_binary_relation`, the binary-relation extraction and the
     equations (38)-(45) oracle, had no campaign. Done 2026-12-25:
@@ -799,32 +806,34 @@ Cannot be claimed:
     equation oracle, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_independent_oracle.py` measures 45 mutants with the control green
     (18 killed / 27 survived, score 0.400). The verifier never read key_f, and a transcript
-    built with distinct keys failed its own verifier. FIXED 2026-12-25: key_f must equal key_e and key_g must equal base_key; the builder refuses and the verifier rejects other keys, pinned by `KeyContract` in that survivors file.
+    built with distinct keys failed its own verifier. FIXED 2026-12-25: key_f must equal key_e and key_g must equal base_key; the builder refuses and the verifier rejects other keys, pinned by `KeyContract` in that survivors file. Also FIXED 2026-12-25: a key with zero-width polynomials is refused with the module error instead of a bare ValueError, and the dead `_flatten` helper and unused `powers` assignments are removed, pinned by `ZeroWidthKeyAndDeadCode` in `tests/test_protocol1_independent_oracle.py`.
     `tests/test_mutation_survivors_protocol1_independent_oracle.py` kills all 27.
 65. `protocol1_integer_trace`, the unreduced integer trace of Protocol 1
     expressions, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_integer_trace.py` measures 45 mutants with the control green
     (13 killed / 32 survived, score 0.289). The arithmetic helpers and every shape gate were free
-    to change, and pair agreement cannot fail.
+    to change, and pair agreement cannot fail (inherent; the module docstring says so since 2026-12-25, and the review's two gate findings were FIXED that day).
     `tests/test_mutation_survivors_protocol1_integer_trace.py` kills all 32. 5 modules still have
     no campaign.
 66. `protocol1_shvzk_compare`, the fixed-challenge honest/simulator
     comparison, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_shvzk_compare.py` measures 45 mutants with the control green
     (1 killed / 44 survived, score 0.022). One mutant of 45 was killed, and the binned collision
-    statistic is a constant on every fixture.
+    statistic is a constant on every fixture. FIXED 2026-12-25: the published statistic now bins on
+    a digest, and malformed witnesses, audit refusals and the caller's Decimal context are fixed too.
     `tests/test_mutation_survivors_protocol1_shvzk_compare.py` kills all 44.
 67. `protocol1_simulator`, the tiny-ring SHVZK simulator for
     Protocol 1, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_simulator.py` measures 45 mutants with the control green
     (11 killed / 34 survived, score 0.244). E could commit to the wrong term unseen, and the abort
-    runs before any input check.
+    ran before any input check (FIXED 2026-12-25 with the module's other
+    code findings: inputs are checked first and the response bounds apply).
     `tests/test_mutation_survivors_protocol1_simulator.py` kills all 34.
 68. `protocol5_integer_trace`, the unreduced integer trace for Protocol
     5, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol5_integer_trace.py` measures 45 mutants with the control green
     (12 killed / 33 survived, score 0.267). The f_0 window reads only the reconstruction, and the
-    report's q is never checked against the ring.
+    report's q is never checked against the ring (both FIXED 2026-12-25 with the module's other code findings, pinned in `tests/test_protocol5_integer_trace.py`).
     `tests/test_mutation_survivors_protocol5_integer_trace.py` kills all 33.
 69. `protocol1_rejection_audit`, the independent audit of the Protocol 1
     rejection tuples, had no campaign. Done 2026-12-25:
@@ -832,10 +841,13 @@ Cannot be claimed:
     (7 killed / 38 survived, score 0.156). No norm was ever compared, and the audit ignores t,
     r_f and r_t entirely.
     `tests/test_mutation_survivors_protocol1_rejection_audit.py` kills all 38.
+    Fixed 2026-12-25: bits other than 0 or 1 are refused, the unreachable tuple-length gates
+    and dead code are removed, and the docstring states that t, r_f and r_t are checked only
+    for shape and ring parameters; `tests/test_protocol1_rejection_audit.py` pins all three.
 70. `protocol1_sampled`, the sampled abort-and-retry Protocol 1
     wrapper, had no campaign. Done 2026-12-25:
     `tools/mutate_protocol1_sampled.py` measures 45 mutants with the control green
     (9 killed / 36 survived, score 0.200). A witness defect was retried until the budget ran out (fixed 2026-12-25),
-    and the verifier could be skipped unseen.
+    and the verifier could be skipped unseen; the verifier never saw the published x (fixed 2026-12-25: it is now handed zeta and x).
     `tests/test_mutation_survivors_protocol1_sampled.py` kills all 36. Every module in
     `pqct/` now has a campaign; a campaign is not coverage of every behaviour.

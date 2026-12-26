@@ -91,7 +91,7 @@ measured: by AST over `pqct/*.py` with import aliases resolved, `hashlib` 24,
 | family | calls | sites |
 |---|---|---|
 | `hashlib.shake_256` | 16 | `authorization.py:127,180,200`, `challenge.py:105`, `experimental_node.py:49,53`, `gaussian.py:200`, `matrix_generation.py:27`, `protocol1_sampling.py:62`, `recovery.py:219`, `ring_challenge.py:61,74`, `tx_envelope.py:130,153`, `zeta_grinding.py:91,97` |
-| `hashlib.sha256` | 6 | `binary_hmc.py:121`, `binary_protocol1.py:110`, `hmc_transcript.py:68`, `reduced_transcript.py:144`, `ring_commitment.py:220`, `shvzk_empirical_stats.py:54` |
+| `hashlib.sha256` | 6 | `binary_hmc.py:121`, `binary_protocol1.py:110`, `hmc_transcript.py:60`, `reduced_transcript.py:144`, `ring_commitment.py:220`, `shvzk_empirical_stats.py:54` |
 | `hashlib.sha3_256` | 2 | `public_transaction.py:109,121` |
 | `secrets.randbelow` | 1 | `reduced_transcript.py:34` |
 

@@ -111,7 +111,7 @@ G = grep hit only, I = inferred).
 | pqct/shvzk_bound.py:64-73, 226-232 | remainder; "DISCHARGED as a computed bound" | R |
 | pqct/shvzk_bound.py:208-219 | 6-sigma called the default | R |
 | pqct/protocol1_sampling.py:469-494 | default tail is 13 sigma | G |
-| pqct/simulator_rejection.py:36-41, 75, 85 | does not prove SHVZK; finite support | R/G |
+| pqct/simulator_rejection.py:36-41, 79, 100 | does not prove SHVZK; finite support | R/G |
 | docs/STATISTICAL_DISTANCE.md:16-32 | not Gao's laws; rounding; joint rejection | R |
 | pqct/fiat_shamir_framework.py:344-363 | SHVZK marked CODE_EVIDENCED | R |
 | pqct/security_budget.py:37 vs 191-221 | stale docstring vs M-LWE component | R |
@@ -125,7 +125,7 @@ G = grep hit only, I = inferred).
 | docs/HMC_BINDING_REDUCTION.md:26-29 | only collision step and Eq.(2) | R |
 | docs/HARD_BLOCKER_PROGRESS.md:144-145 | general case open | R |
 | docs/MSIS_HARDNESS.md:52-74, 76-92, 98-111 | criterion, model table, open items | R |
-| pqct/mixed_bound_msis.py:30-58, 151-155 | scalar approximation; status OPEN | R |
+| pqct/mixed_bound_msis.py:30-59, 156-160 | scalar approximation; status OPEN | R |
 | docs/estimate-evidence.txt:1-24 | estimator output | R |
 | pqct/parameterization.py:33 | UNASSESSED_RESEARCH_CANDIDATE | G |
 

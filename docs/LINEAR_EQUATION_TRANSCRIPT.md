@@ -17,8 +17,13 @@ the overflow-safe cycle-masking encoding.
   computed over UNREDUCED integers (the paper's "run on R instead of
   R_q"), per polynomial coefficient.
 - `f0_in_canonical_range`: step 17's "f_0 in R_q" gate -- coefficients
-  must stay strictly inside the centered interval.
-- `check_commitment_equation`: step 17's x*C + D = Com(f; z) in R_q.
+  must be one of the q centered representatives, q//2 - q < f <= q//2
+  (both -(q-1)/2 and (q-1)/2 for odd q); an empty f_0 is refused.
+- `check_commitment_equation`: step 17's x*C + D = Com(f; z) in R_q,
+  with f_0 supplied by the caller.
+- `verify_linear_equation_transcript`: steps 16-17 composed; rebuilds
+  f_0 from the tail, gates its range, then checks the equation, so the
+  caller never supplies f_0.
 
 ## The overflow attack it defeats (verified by test)
 

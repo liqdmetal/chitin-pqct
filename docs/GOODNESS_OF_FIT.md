@@ -11,10 +11,10 @@ claimed law.
 - A pure-stdlib regularized incomplete gamma function (series +
   continued-fraction, Numerical Recipes 6.2), used to compute the
   chi-square survival function (p-value) with no scipy/numpy dependency
-  in `pqct` itself. Cross-checked against `scipy.stats.chi2.sf` in
+  in `pqct` itself. Said to be cross-checked against `scipy.stats.chi2.sf` in
   `tests/test_goodness_of_fit.py` -- max observed error 3e-15 over 300
   random `(statistic, df)` pairs (scipy used ONLY as a verification
-  oracle in tests; the library code has zero external dependencies).
+  oracle in tests; the library code has zero external dependencies). The 2026-12-25 review found that file never imports scipy and checks four hard-coded values, so that sweep is not kept in the tree. FIXED 2026-12-25: the code docstrings now name the closed forms in `tests/test_mutation_survivors_goodness_of_fit.py` instead.
 - `chi_square_goodness_of_fit(observed_counts, expected_probabilities)`:
   merges low-expected-count bins (Cochran's rule, min_expected=5 default)
   so the asymptotic chi-square approximation stays valid, then reports
