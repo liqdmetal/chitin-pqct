@@ -21,9 +21,14 @@ Here each value is compared with a number worked out by hand in this file,
 each gate is tripped directly by its own message, and `weighted_sum` is
 evaluated on a nonzero vector through the unbound method, because every
 `CycleMask` that passes its own gates has a weighted sum of zero.
+
+Since the fixes of 2026-12-25 the weighted-sum gate is gone: `CycleMask`
+now checks that its values are derived from its sampled values, and the
+sum then telescopes to zero. `Findings20261225` pins those fixes.
 """
 
 import dataclasses
+import itertools
 import types
 import unittest
 
@@ -61,14 +66,10 @@ class Derivation(unittest.TestCase):
         self.assertEqual(mask.sampled_values, (0, 3, 0))
 
     def test_a_single_sample_is_refused_by_derive_itself(self):
-        with self.assertRaisesRegex(ValueError, "^at least two sampled coordinates are required$"):
+        with self.assertRaisesRegex(ValueError, "^at least three sampled coordinates are required$"):
             derive_cycle_mask((0,))
-        with self.assertRaisesRegex(ValueError, "^at least two sampled coordinates are required$"):
+        with self.assertRaisesRegex(ValueError, "^at least three sampled coordinates are required$"):
             derive_cycle_mask(())
-
-    def test_two_samples_pass_derive_and_are_refused_by_the_mask(self):
-        with self.assertRaisesRegex(ValueError, "^cycle mask needs at least two coordinates$"):
-            derive_cycle_mask((0, 0))
 
     def test_each_nonzero_endpoint_is_refused_by_derive_itself(self):
         for sampled in ((1, 2, 0), (0, 2, 1)):
@@ -101,11 +102,6 @@ class MaskGates(unittest.TestCase):
         with self.assertRaises(dataclasses.FrozenInstanceError):
             mask.values = (1, 1)
         self.assertEqual(mask.values, SMALL)
-
-    def test_nonzero_weighted_sum_is_refused_either_sign(self):
-        for values in ((1, 1), (-1, 0)):
-            with self.assertRaisesRegex(ValueError, "^cycle mask weighted sum is not zero$"):
-                CycleMask(values, (0, 0, 0))
 
 
 class MaskMeasures(unittest.TestCase):
@@ -165,6 +161,50 @@ class ZeroCheck(unittest.TestCase):
 
     def test_empty_response_is_not_a_relation(self):
         self.assertIs(relation_response_is_exactly_zero(()), False)
+
+
+class Findings20261225(unittest.TestCase):
+    """The code findings recorded with the campaign, each pinned here."""
+
+    def test_a_non_integer_response_is_refused_not_called_zero(self):
+        # int() used to truncate (0.5, 0.25) to (0, 0) and report exactly zero.
+        for response in ([0.5, 0.25], (1.5, -0.75)):
+            with self.assertRaisesRegex(ValueError, "^response coordinates must be integers$"):
+                relation_response_is_exactly_zero(response)
+        # An integral float is still an integer value: 2*1 + (-1)*2 = 0.
+        self.assertIs(relation_response_is_exactly_zero((2.0, -1.0)), True)
+
+    def test_values_must_be_derived_from_sampled_values(self):
+        # (0,0,0) derives (0,0), not (1,1); (0,1,0) derives (-2,1), not (-4,2).
+        for values, sampled in (((1, 1), (0, 0, 0)), ((-1, 0), (0, 0, 0)),
+                                (SMALL, (0, 1, 0))):
+            with self.assertRaisesRegex(
+                    ValueError, "^cycle mask values are not derived from its sampled values$"):
+                CycleMask(values, sampled)
+
+    def test_every_derived_mask_has_zero_weighted_sum(self):
+        # The sum telescopes: sum 2^j (s_j - 2 s_(j+1)) = s_0 - 2^k s_k = 0,
+        # so no separate weighted-sum gate is needed.
+        for k in (2, 3, 4):
+            for inner in itertools.product(range(-2, 3), repeat=k - 1):
+                mask = derive_cycle_mask((0, *inner, 0))
+                self.assertEqual(len(mask.values), k)
+                self.assertEqual(mask.weighted_sum(), 0)
+
+    def test_two_samples_are_refused_by_derive_itself(self):
+        with self.assertRaisesRegex(ValueError, "^at least three sampled coordinates are required$"):
+            derive_cycle_mask((0, 0))
+
+    def test_a_mask_built_from_lists_is_hashable_and_not_mutable(self):
+        values, sampled = list(SMALL), list(SMALL_SAMPLED)
+        mask = CycleMask(values, sampled)
+        self.assertEqual(mask.values, SMALL)
+        self.assertEqual(mask.sampled_values, SMALL_SAMPLED)
+        hash(mask)
+        values[0] = 99
+        sampled[1] = 99
+        self.assertEqual(mask.values, SMALL)
+        self.assertEqual(mask.sampled_values, SMALL_SAMPLED)
 
 
 if __name__ == "__main__":
