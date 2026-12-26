@@ -46,14 +46,6 @@ def _scale_vector(scalar: int, values: Sequence[RingElement]) -> tuple[RingEleme
     return tuple(value.scalar_mul(scalar) for value in values)
 
 
-def _sub_vectors(left: Sequence[RingElement], right: Sequence[RingElement]) -> tuple[RingElement, ...]:
-    return tuple(a.sub(b) for a, b in zip(left, right))
-
-
-def _scalar_ring(params, value: int) -> RingElement:
-    return RingElement.from_coeffs((value,) + (0,) * (params.n - 1), params)
-
-
 def derive_hmc_challenge(
     key: HMCKey,
     statement: bytes,
@@ -85,18 +77,15 @@ def _reconstruct_first(tail: Sequence[RingElement]) -> RingElement:
     return result
 
 
-def _first_is_integer_representable(first: RingElement, tail: Sequence[RingElement]) -> bool:
-    """Reject a first coordinate whose centered integer reconstruction wraps q."""
-    params = first.params
-    raw = [0] * params.n
-    for index, value in enumerate(tail, start=1):
-        for component, coefficient in enumerate(centered_coefficients(value)):
-            raw[component] -= (1 << index) * coefficient
-    half = params.q // 2
-    return all(-half <= value <= half for value in raw) and tuple(raw) == tuple(centered_coefficients(first))
-
-
 def _relation_is_exactly_zero(values: Sequence[RingElement]) -> bool:
+    """True when sum 2^i * centered(values[i]) is zero over the integers, component by component.
+
+    This is the integer boundary of the transcript. In the verifier values[0]
+    is rebuilt from the tail modulo q, so the sum vanishes exactly when the
+    tail's integer reconstruction -sum_{i>=1} 2^i * centered(values[i]) lies
+    in the centered range of q; a reconstruction that wraps q leaves a
+    nonzero multiple of q here and is refused.
+    """
     if not values:
         return False
     params = values[0].params
@@ -127,8 +116,6 @@ def prove_hmc_relation(
         raise HMCTranscriptError("relation width mismatch")
     if not _relation_is_exactly_zero(columns):
         raise HMCTranscriptError("columns do not satisfy exact ring relation")
-    if not _first_is_integer_representable(_reconstruct_first(columns[1:]), columns[1:]):
-        raise HMCTranscriptError("relation first coordinate is not representable")
     relation_commitment = key.commit(columns, relation_opening)
     mask_commitment = key.commit(mask, mask_opening)
     challenge = derive_hmc_challenge(key, statement, relation_commitment, mask_commitment)
@@ -153,8 +140,7 @@ def verify_hmc_relation(
             return False
         first = _reconstruct_first(proof.response_tail)
         response = (first, *proof.response_tail)
-        if not _first_is_integer_representable(first, proof.response_tail):
-            return False
+        # The single integer-boundary check: refuses a tail whose reconstruction wraps q.
         if not _relation_is_exactly_zero(response):
             return False
         challenge = derive_hmc_challenge(key, statement, relation_commitment, proof.mask_commitment)

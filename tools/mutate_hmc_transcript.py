@@ -3,9 +3,10 @@
 The module commits to columns satisfying sum 2^i col_i = 0 and to a mask,
 derives a scalar challenge from a length-framed SHA-256 transcript, and
 publishes the masked response tail and opening; the verifier rebuilds the
-first coordinate, checks it is representable and checks the commitment
-equation. This campaign asks whether a wrong frame, gate, challenge or
-verifier check is noticed.
+first coordinate, checks the exact integer relation (which refuses a
+reconstruction that wraps q) and checks the commitment equation. This
+campaign asks whether a wrong frame, gate, challenge or verifier check is
+noticed.
 
 Every mutant keeps the file's line count.
 
@@ -71,14 +72,16 @@ MUTANTS = (
      "    return tuple(value.scalar_mul(scalar) for value in values)",
      "    return tuple(value.scalar_mul(scalar + 1) for value in values)",
      "vector scaling multiplies by one more than the scalar"),
-    ("sub_vectors_reversed",
-     "    return tuple(a.sub(b) for a, b in zip(left, right))",
-     "    return tuple(b.sub(a) for a, b in zip(left, right))",
-     "vector subtraction computes right minus left"),
-    ("scalar_ring_in_top_slot",
-     "    return RingElement.from_coeffs((value,) + (0,) * (params.n - 1), params)",
-     "    return RingElement.from_coeffs((0,) * (params.n - 1) + (value,), params)",
-     "the scalar is placed in the top coefficient instead of the constant term"),
+    ("verify_boundary_check_removed",
+     "        if not _relation_is_exactly_zero(response):\n"
+     "            return False",
+     "        if False:\n"
+     "            return False",
+     "a tail whose integer reconstruction wraps q reaches the commitment check and a forged mask passes it"),
+    ("relation_checked_mod_q",
+     "    return all(total == 0 for total in totals)",
+     "    return all(total % params.q == 0 for total in totals)",
+     "the exact relation is checked modulo q, so a reconstruction that wraps q is accepted"),
     ("empty_statement_admitted",
      "    if not statement:",
      "    if statement is None:",
@@ -131,28 +134,26 @@ MUTANTS = (
      "        result = result.sub(value.scalar_mul(1 << index))",
      "        result = result.sub(value.scalar_mul(index + 1))",
      "the reconstruction weights grow linearly (2, 3, 4) instead of as powers of two"),
-    ("representable_raw_coefficients",
-     "        for component, coefficient in enumerate(centered_coefficients(value)):\n"
-     "            raw",
-     "        for component, coefficient in enumerate(value.coeffs):\n"
-     "            raw",
-     "the integer reconstruction uses canonical residues instead of centered coefficients"),
-    ("representable_adds",
-     "            raw[component] -= (1 << index) * coefficient",
-     "            raw[component] += (1 << index) * coefficient",
-     "the integer reconstruction has the wrong sign"),
-    ("representable_half_shrunk",
-     "    half = params.q // 2",
-     "    half = params.q // 2 - 1",
-     "a reconstruction at exactly +-(q-1)/2 is refused although it is representable"),
-    ("representable_lower_bound_strict",
-     "    return all(-half <= value <= half for value in raw)",
-     "    return all(-half < value <= half for value in raw)",
-     "a reconstruction at exactly -(q-1)/2 is refused"),
-    ("representable_ignores_first",
-     "and tuple(raw) == tuple(centered_coefficients(first))",
-     "and True",
-     "any first coordinate is accepted as long as the tail's reconstruction is in range"),
+    ("reconstruct_adds",
+     "        result = result.sub(value.scalar_mul(1 << index))",
+     "        result = result.add(value.scalar_mul(1 << index))",
+     "the first coordinate is rebuilt as +sum 2^i t_i instead of -sum 2^i t_i"),
+    ("verify_tail_width_off_by_one",
+     "        if len(proof.response_tail) != key.message_width - 1:",
+     "        if len(proof.response_tail) != key.message_width:",
+     "the verifier demands a tail as wide as the message and rejects honest proofs"),
+    ("verify_first_placed_last",
+     "        response = (first, *proof.response_tail)",
+     "        response = (*proof.response_tail, first)",
+     "the verifier puts the rebuilt first coordinate at the end of the response"),
+    ("verify_reconstructs_from_short_tail",
+     "        first = _reconstruct_first(proof.response_tail)",
+     "        first = _reconstruct_first(proof.response_tail[1:])",
+     "the verifier rebuilds the first coordinate without the tail's first entry"),
+    ("prove_publishes_relation_commitment_as_mask",
+     "    return HMCProof(tuple(mask_commitment), tuple(response[1:]), tuple(opening_response))",
+     "    return HMCProof(tuple(relation_commitment), tuple(response[1:]), tuple(opening_response))",
+     "the proof carries the relation commitment where the mask commitment belongs"),
     ("relation_empty_is_zero",
      "    if not values:\n"
      "        return False",

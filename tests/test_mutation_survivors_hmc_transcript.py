@@ -12,20 +12,17 @@ verifier, which recomputes them with the same arithmetic. The one refusal
 they trigger on the prover is matched by type only, never by message, and the
 width gates, the masked-response gate and the challenge's own dimension and
 empty-statement gates are never reached. No input they build makes the
-verifier raise, so its except clause never runs. Their "integer boundary"
-case is in fact refused by the commitment check, because its tail
-reconstructs a representable first coordinate, so the representable range
-and its two end points are never exercised. `_sub_vectors` and `_scalar_ring`
-are never called by the module, the dimension gate of `_add_vectors` and the
-empty-input branch of `_relation_is_exactly_zero` cannot be reached through
-the public functions, and the empty-tail gate of `_reconstruct_first` is
+verifier raise, so its except clause never runs. The dimension gate of
+`_add_vectors` and the empty-input branch of `_relation_is_exactly_zero`
+cannot be reached through the public functions, and the empty-tail gate of `_reconstruct_first` is
 reached only with a one-column key, which those tests never build.
 
 Here the frame and the challenge are recomputed in this file with `hashlib`,
 the proof is compared whole with coefficients worked out from the
 independently recomputed challenge, every refusal is matched by its message,
-malformed inputs are fed to the verifier, the representable range is probed
-at exactly +-(q-1)/2 for q = 17, and the helpers are called directly.
+malformed inputs are fed to the verifier, the exact relation is shown to be
+checked over the integers and not modulo q, and the helpers are called
+directly.
 """
 
 import unittest
@@ -105,34 +102,12 @@ class FrameAndHelpers(unittest.TestCase):
     def test_scale_vector(self):
         self.assertEqual(T._scale_vector(3, (el(P, 1, -2, 0, 5),)), (el(P, 3, -6, 0, 15),))
 
-    def test_sub_vectors(self):
-        self.assertEqual(T._sub_vectors((el(P, 5, 1),), (el(P, 2, 3),)), (el(P, 3, -2),))
-
-    def test_scalar_ring(self):
-        self.assertEqual(T._scalar_ring(P, 7), RingElement((7, 0, 0, 0), P))
-
     def test_reconstruct_first(self):
         tail = (el(P, 1, 0, -1, 2), el(P, -1, 1, 0, 2))
         # -(2*t1 + 4*t2) = -(-2, 4, -2, 12)
         self.assertEqual(T._reconstruct_first(tail), el(P, 2, -4, 2, -12))
         with self.assertRaisesRegex(HMCTranscriptError, "response tail cannot be empty"):
             T._reconstruct_first(())
-
-
-class Representable(unittest.TestCase):
-    def test_both_ends_of_the_centered_range_are_representable(self):
-        # q = 17, (q-1)/2 = 8: raw = -2*(-4, 4) = (8, -8)
-        tail = (el(P17, -4, 4, 0, 0),)
-        self.assertTrue(T._first_is_integer_representable(el(P17, 8, -8, 0, 0), tail))
-
-    def test_wrapped_reconstruction_is_not_representable(self):
-        tail = (el(P17, 5, 0, 0, 0),)          # raw -10, reduces to 7
-        self.assertFalse(T._first_is_integer_representable(el(P17, 7), tail))
-
-    def test_first_must_equal_the_reconstruction(self):
-        tail = (el(P17, 1, 0, 0, 0),)          # raw -2, in range
-        self.assertFalse(T._first_is_integer_representable(el(P17, 0), tail))
-        self.assertTrue(T._first_is_integer_representable(el(P17, -2), tail))
 
 
 class ExactRelation(unittest.TestCase):
@@ -146,6 +121,11 @@ class ExactRelation(unittest.TestCase):
         self.assertTrue(T._relation_is_exactly_zero((el(P, 2), el(P, -1))))
         self.assertTrue(T._relation_is_exactly_zero(COLS))
         self.assertFalse(T._relation_is_exactly_zero((el(P, 1), el(P, -1))))
+
+    def test_relation_is_over_the_integers_not_modulo_q(self):
+        # q = 17: 7 + 2*5 = 17 vanishes modulo q but not over the integers.
+        self.assertFalse(T._relation_is_exactly_zero((el(P17, 7), el(P17, 5))))
+        self.assertTrue(T._relation_is_exactly_zero((el(P17, -8), el(P17, 4))))
 
 
 class Challenge(unittest.TestCase):
