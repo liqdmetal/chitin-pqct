@@ -523,11 +523,25 @@ class TranscriptGates(unittest.TestCase):
             with self.assertRaisesRegex(IntegerTraceError, "^proof response parameter mismatch$"):
                 trace_protocol1_response(bad, el(X0, BIG), el(ZETA, BIG), *ring_wit(WIT, BIG))
 
-    def test_zero_opening_coordinates_reach_the_aggregate_gate(self):
-        # The shape gates admit opening rows of width zero; the empty z_b
-        # aggregate is then refused instead of producing an empty z_b trace.
+    def test_zero_opening_coordinates_are_refused_by_the_shape_gate(self):
+        # Review finding: opening rows of width zero used to pass every shape
+        # gate and were refused only by the z_b aggregation helper's message.
         empty = ((), (), ())
-        self.raises("cannot aggregate empty rows", (BITS, empty, MASKS, RE, RF, empty), ZB=())
+        self.raises("transcript opening width is zero", (BITS, empty, MASKS, RE, RF, empty), ZB=())
+
+    def test_g_response_from_another_ring_is_refused_by_name(self):
+        # Review finding: a responses_g element on other parameters escaped
+        # as a bare ValueError from the ring arithmetic.
+        good = proof(self.G, self.ZG, self.ZB, BIG)
+        foreign = proof(self.G, self.ZG, self.ZB, OTHER)
+        for row, column in ((0, 0), (1, 1), (2, 0)):
+            rows = [list(r) for r in good.responses_g]
+            rows[row][column] = foreign.responses_g[row][column]
+            bad = RingProtocol1Proof((), (), (), tuple(tuple(r) for r in rows),
+                                     good.response_zg, good.response_zb)
+            with self.subTest(row=row, column=column), \
+                    self.assertRaisesRegex(IntegerTraceError, "^proof response parameter mismatch$"):
+                trace_protocol1_response(bad, el(X0, BIG), el(ZETA, BIG), *ring_wit(WIT, BIG))
 
 
 class PairGates(unittest.TestCase):
@@ -559,6 +573,52 @@ class PairGates(unittest.TestCase):
                     RingProtocol1Proof((), (), (), good.responses_g, good.response_zg, foreign.response_zb)):
             with self.assertRaisesRegex(IntegerTraceError, "^pair response parameter mismatch$"):
                 self.pair(bad)
+
+
+SELF_CONSISTENT = ("zeta_power[", "z_b_row[", "x_z_g[", "pair.")
+SUPPLIED = ("g[", "h[", "x_h[", "z_g[", "weighted_g[", "z_b[")
+
+
+class AgreementScope(unittest.TestCase):
+    """Review finding: for some records the agreement half cannot fail.
+
+    Their R_q counterpart is the same expression evaluated on the same inputs
+    as the integer value, so only the q/2 range check can make them unsafe.
+    The module docstring used to say every record 'agreed with its supplied
+    R_q expression'; it now names these records.
+    """
+
+    def garbage(self, seed):
+        import random
+        rnd = random.Random(seed)
+        poly = lambda: tuple(rnd.randrange(BIG.q) for _ in range(N))
+        G = tuple(tuple(poly() for _ in row) for row in BITS)
+        return G, tuple(poly() for _ in RE), tuple(poly() for _ in OPENINGS[0])
+
+    def test_recomputed_records_agree_even_on_arbitrary_responses(self):
+        for seed in range(4):
+            first, second = self.garbage(2 * seed), self.garbage(2 * seed + 1)
+            report = trace_protocol1_pair(
+                proof(*first, BIG), proof(*second, BIG),
+                el(X0, BIG), el(X1, BIG), el(ZETA, BIG), first_inputs=ring_wit(WIT, BIG))
+            for part in (report.first, report.second, report.pair):
+                for o in part.observations:
+                    if o.label.startswith(SELF_CONSISTENT):
+                        self.assertIs(o.matches_actual, True, o.label)
+            for part in (report.first, report.second):
+                disagreeing = {o.label.split("[")[0] + "[" for o in part.observations
+                               if o.matches_actual is False}
+                self.assertEqual(disagreeing, set(SUPPLIED))
+            self.assertFalse(any(v.endswith(DISAGREE) for v in report.pair.violations))
+
+    def test_docstring_names_the_records_whose_agreement_cannot_fail(self):
+        doc = " ".join(T.__doc__.split())
+        self.assertNotIn("agreed with its supplied R_q expression", doc)
+        for family in ("zeta_power", "z_b_row", "x_z_g", "pair."):
+            self.assertIn(f"``{family}", doc)
+        self.assertIn("only the q/2 range check can make them unsafe", doc)
+        for family in ("g", "h", "x_h", "z_g", "weighted_g", "z_b"):
+            self.assertIn(f"``{family}``", doc)
 
 
 if __name__ == "__main__":

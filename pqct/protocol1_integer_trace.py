@@ -7,8 +7,18 @@ power, aggregation, and pairwise-extraction expressions.
 
 It is an audit instrument, not a security proof. ``safe`` means that every
 expression recorded by this module stayed coefficient-wise inside the centered
-mod-q interval and agreed with its supplied R_q expression. It does not claim
-that unrecorded operations are safe, nor that the protocol is sound.
+mod-q interval and, where it has an R_q counterpart, agreed with it after
+canonical reduction. It does not claim that unrecorded operations are safe,
+nor that the protocol is sound.
+
+Only some counterparts are values the proof supplies: ``g``, ``h``, ``x_h``,
+``z_g``, ``weighted_g`` and ``z_b`` compare the integer expression with the
+proof's responses, so a tampered response is reported as a disagreement. The
+``zeta_power``, ``z_b_row`` and ``x_z_g`` records and every ``pair.`` record
+compare against the R_q evaluation of the same expression on the same inputs.
+Their agreement half is only a cross-check of this module's integer arithmetic
+against the ring arithmetic and cannot fail when both are correct, so for
+those records only the q/2 range check can make them unsafe.
 """
 
 from __future__ import annotations
@@ -221,6 +231,8 @@ def _validate_transcript_shapes(
         raise IntegerTraceError("opening and r_t row widths differ")
     if any(len(row) != len(openings[0]) for row in openings):
         raise IntegerTraceError("opening randomness widths differ")
+    if not openings[0]:
+        raise IntegerTraceError("transcript opening width is zero")
     if len(mask_opening_e) != len(mask_opening_f) or len(mask_opening_e) != len(proof.response_zg):
         raise IntegerTraceError("z_g opening dimensions differ")
     if len(proof.response_zb) != len(mask_openings_t[0]) or len(proof.response_zb) != len(openings[0]):
@@ -230,7 +242,7 @@ def _validate_transcript_shapes(
             for value in row:
                 if value.params != x.params:
                     raise IntegerTraceError("transcript parameter mismatch")
-    if any(value.params != x.params for value in (*proof.response_zg, *proof.response_zb)):
+    if any(value.params != x.params for value in (*_flatten(proof.responses_g), *proof.response_zg, *proof.response_zb)):
         raise IntegerTraceError("proof response parameter mismatch")
     if zeta.params != x.params:
         raise IntegerTraceError("challenge parameter mismatch")
