@@ -33,8 +33,9 @@ every gated argument is set to zero and to a negative value (delta to 1 and to
 
 import math
 import re
+import threading
 import unittest
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 
 from pqct.paper_bounds import (
     PaperBoundsError,
@@ -187,9 +188,10 @@ class Completeness(Close):
 
 
 class GammaBinReduced(Close):
-    # S = 2, B_Bin dominates; S = 3, B_Amor dominates.
+    # Both at S = 2 (Theorem 1 is stated for S <= 2): B_Bin dominates on the
+    # first, B_Amor on the second (larger B*m, small k).
     BIN_SIDE = (3, 2, 5, 10, 2, 1.5, 2.5, 3, 7)
-    AMOR_SIDE = (2, 3, 5, 7, 3, 1.5, 2.5, 11, 13)
+    AMOR_SIDE = (2, 3, 5, 1, 2, 1.5, 2.5, 11, 13)
 
     @staticmethod
     def call(args):
@@ -218,6 +220,14 @@ class GammaBinReduced(Close):
         self.refuses_each_zero("phi1 and phi2 must be positive", gamma_bin_reduced,
                                args, (5, 6))
 
+    def test_refuses_s_above_two(self):
+        # FINDING 2026-12-25: S <= 2 was stated and checked nowhere; at S = 3
+        # and all-ones arguments the reduced bound returned 288.
+        for S in (3, 4):
+            with self.subTest(S=S):
+                self.refuses("Theorem 1 is stated for S <= 2", gamma_bin_reduced,
+                             1, 1, 1, 1, S, Decimal(1), Decimal(1), 1, 1)
+
 
 class Eq2(Close):
     def test_power_branch(self):
@@ -234,6 +244,24 @@ class Eq2(Close):
         self.refuses(msg, eq2_rhs, 2, 3, 2 ** 40, Decimal(1))
         self.refuses(msg, eq2_rhs, 2, 3, 2 ** 40, Decimal("0.5"))
 
+    def test_delta_is_not_rounded_through_a_float(self):
+        # FINDING 2026-12-25: two deltas that differ in the twentieth decimal
+        # place gave the same value, because delta was converted to float.
+        low = eq2_rhs(2, 3, 2 ** 40, Decimal("1.01"))
+        high = eq2_rhs(2, 3, 2 ** 40, Decimal("1.01") + Decimal("1e-20"))
+        self.assertGreater(high, low)
+
+    def test_numeric_string_delta_is_coerced_like_phi(self):
+        # FINDING 2026-12-25: a string delta reached a raw TypeError, because
+        # delta was compared with 1 before it was converted.
+        self.assertEqual(eq2_rhs(2, 3, 2 ** 40, "1.01"),
+                         eq2_rhs(2, 3, 2 ** 40, Decimal("1.01")))
+
+    def test_non_numeric_delta_is_refused_by_message(self):
+        for bad in ("abc", None, "NaN", "Infinity"):
+            with self.subTest(delta=bad):
+                self.refuses("delta must be a finite number", eq2_rhs, 2, 3, 2 ** 40, bad)
+
 
 class GammaLE(Close):
     ARGS = (Decimal("1.5"), 2, 3, 5, 7, 11, 13, 4)
@@ -246,10 +274,70 @@ class GammaLE(Close):
         want = 4 * 1.5 * 6 * 5 * 7 * 11 * math.sqrt(13 * 13 + 1 + 1)
         self.close(gamma_le(Decimal("1.5"), 2, 3, 5, 7, 11, 13, 1), want)
 
+    MSG = "m,d,B,w,p must be positive, omega_l1 >= 0 and S >= 1"
+
     def test_refuses_each_nonpositive(self):
-        self.refuses_each_zero("m,d,B,w,p,omega_l1 must be positive and S >= 1", gamma_le,
-                               self.ARGS, (1, 2, 3, 4, 5, 6, 7))
+        self.refuses_each_zero(self.MSG, gamma_le, self.ARGS, (1, 2, 3, 4, 5, 7))
         self.refuses_each_zero("phi3 must be positive", gamma_le, self.ARGS, (0,))
+
+    def test_omega_zero_is_defined(self):
+        # FINDING 2026-12-25: omega_l1 = 0 was refused although the formula
+        # 4*phi3*m*d*B*w*p*sqrt(0 + S + 1) is defined there.
+        want = 4 * 1.5 * 6 * 5 * 7 * 11 * math.sqrt(0 + 4 + 1)
+        self.close(gamma_le(Decimal("1.5"), 2, 3, 5, 7, 11, 0, 4), want)
+
+    def test_refuses_negative_omega(self):
+        self.refuses(self.MSG, gamma_le, Decimal("1.5"), 2, 3, 5, 7, 11, -1, 4)
+
+
+class CallerContext(unittest.TestCase):
+    """FINDING 2026-12-25: the figures depended on the caller's Decimal
+    context (importing `pqct` sets precision 80 in the importing thread only,
+    and mu_phi(3) differed under precision 28). Every Decimal figure must be
+    the same whatever context the caller holds, and in a worker thread."""
+
+    CALLS = (
+        (mu_phi, (Decimal(3),)),
+        (completeness_error_protocol1, (Decimal(2), Decimal(3))),
+        (completeness_error_protocol5, (Decimal(2), Decimal(3), Decimal(5))),
+        (gamma_bin, (2, 3, 5, 7, Decimal("1.5"), Decimal("2.5"), 11, 13)),
+        (gamma_bin_reduced, (3, 2, 5, 10, 2, Decimal("1.5"), Decimal("2.5"), 3, 7)),
+        (relation_rbin_bound, (3, 5, 7)),
+        (relation_rbin_prime_bound, (2, 3, 5, 7, Decimal("1.5"), 11)),
+        (eq2_rhs, (2, 3, 2 ** 40, Decimal("1.01"))),
+        (gamma_le, (Decimal("1.5"), 2, 3, 5, 7, 11, 13, 4)),
+    )
+
+    def figures(self):
+        return [fn(*args) for fn, args in self.CALLS]
+
+    def test_same_figures_at_any_caller_precision(self):
+        with localcontext(Context(prec=80)):
+            want = self.figures()
+        for prec in (10, 28, 120):
+            with self.subTest(prec=prec), localcontext(Context(prec=prec)):
+                self.assertEqual(self.figures(), want)
+
+    def test_mu_three_at_precision_28_is_the_80_digit_figure(self):
+        with localcontext(Context(prec=80)):
+            want = mu_phi(Decimal(3))
+        with localcontext(Context(prec=28)):
+            self.assertEqual(mu_phi(Decimal(3)), want)
+        self.assertEqual(len(want.as_tuple().digits), 80)
+
+    def test_same_figures_in_a_worker_thread(self):
+        with localcontext(Context(prec=80)):
+            want = self.figures()
+        got = []
+        worker = threading.Thread(target=lambda: got.append(self.figures()))
+        worker.start()
+        worker.join()
+        self.assertEqual(got, [want])
+
+    def test_the_caller_context_is_left_as_it_was(self):
+        with localcontext(Context(prec=28)) as ctx:
+            self.figures()
+            self.assertEqual(ctx.prec, 28)
 
 
 if __name__ == "__main__":

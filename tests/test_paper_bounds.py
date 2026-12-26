@@ -125,9 +125,12 @@ class GammaLeTests(unittest.TestCase):
         large = gamma_le(Decimal(4), 1, 8, 1, 4, 2, 30, 3)
         self.assertGreater(large, small)
 
-    def test_rejects_zero_omega(self):
+    def test_accepts_zero_omega_and_rejects_negative(self):
+        # sqrt(0 + S + 1) is defined, so ||omega||_1 = 0 is a value, not an error.
+        got = gamma_le(Decimal(1), 1, 1, 1, 1, 1, 0, 1)
+        self.assertAlmostEqual(float(got), 4 * 2**0.5, places=12)
         with self.assertRaises(PaperBoundsError):
-            gamma_le(Decimal(4), 1, 8, 1, 4, 2, 0, 3)
+            gamma_le(Decimal(4), 1, 8, 1, 4, 2, -1, 3)
 
     def test_rejects_s_below_one(self):
         with self.assertRaises(PaperBoundsError):

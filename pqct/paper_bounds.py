@@ -20,18 +20,36 @@ Theorem 2 (Protocol 5):
 These are the paper's STATED bounds. Computing them is bookkeeping; it
 is not a proof that the implementation satisfies them, and it is not a
 Module-SIS/Module-LWE hardness estimate.
+
+Every Decimal figure here is computed at a fixed precision of
+_DECIMAL_PRECISION digits, whatever Decimal context the caller holds
+(decimal contexts are thread-local, so the precision `pqct` sets at import
+reaches only the importing thread).
 """
 
 from __future__ import annotations
 
-from decimal import Decimal
-from math import log2, sqrt
+from decimal import Context, Decimal, InvalidOperation, localcontext
+from functools import wraps
+
+#: The precision every figure in this module is defined at.
+_DECIMAL_PRECISION = 80
+
+
+def _at_module_precision(fn):
+    """Run `fn` in a context of _DECIMAL_PRECISION digits, not the caller's."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return fn(*args, **kwargs)
+    return wrapper
 
 
 class PaperBoundsError(ValueError):
     """Invalid input to a paper bound/precondition formula."""
 
 
+@_at_module_precision
 def mu_phi(phi: Decimal) -> Decimal:
     """Lemma 6 / Algorithm 1: mu(phi) = exp(1/(2*phi) + 1/(2*phi^2)).
 
@@ -52,6 +70,7 @@ def kappa_for_s(s: int) -> int:
 
 # --- Theorem 1 (Protocol 1) ---
 
+@_at_module_precision
 def protocol1_q_precondition_holds(
     q: int, w: int, phi1: Decimal, p: int, k: int, d: int,
 ) -> bool:
@@ -66,6 +85,7 @@ def protocol1_q_precondition_holds(
     return lhs > rhs
 
 
+@_at_module_precision
 def gamma_bin(
     p: int, d: int, w: int, k: int,
     phi1: Decimal, phi2: Decimal, B: int, m: int,
@@ -85,6 +105,7 @@ def gamma_bin(
     return front * inner.sqrt()
 
 
+@_at_module_precision
 def relation_rbin_bound(B: int, m: int, d: int) -> Decimal:
     """R_bin(B*sqrt(m*d))."""
     if min(B, m, d) <= 0:
@@ -92,6 +113,7 @@ def relation_rbin_bound(B: int, m: int, d: int) -> Decimal:
     return Decimal(B) * Decimal(m * d).sqrt()
 
 
+@_at_module_precision
 def relation_rbin_prime_bound(m: int, d: int, w: int, p: int, phi2: Decimal, B: int) -> Decimal:
     """R'_bin(8*m*d*w^2*p^2*phi_2*B*sqrt(3*m*d))."""
     if min(m, d, w, p, B) <= 0:
@@ -105,11 +127,13 @@ def relation_rbin_prime_bound(m: int, d: int, w: int, p: int, phi2: Decimal, B: 
     )
 
 
+@_at_module_precision
 def completeness_error_protocol1(phi1: Decimal, phi2: Decimal) -> Decimal:
     """1 - 1/(mu(phi_1)*mu(phi_2))."""
     return Decimal(1) - Decimal(1) / (mu_phi(Decimal(phi1)) * mu_phi(Decimal(phi2)))
 
 
+@_at_module_precision
 def gamma_bin_reduced(
     p: int, d: int, w: int, k: int, S: int,
     phi1: Decimal, phi2: Decimal, B: int, m: int,
@@ -129,9 +153,13 @@ def gamma_bin_reduced(
     with kappa = S(S-1)/2. Transcribed from the 900-dpi PDF crop and
     VALIDATED by reproducing the paper's own printed number
     2*gamma_bin ~ 2.86e14 at S=2 (see tools/reproduce_paper_binding.py).
+
+    Theorem 1 is stated for S <= 2, so a larger S is refused, not evaluated.
     """
     if min(p, d, w, k, S, B, m) <= 0:
         raise PaperBoundsError("p,d,w,k,S,B,m must be positive")
+    if S > 2:
+        raise PaperBoundsError("Theorem 1 is stated for S <= 2")
     phi1 = Decimal(phi1)
     phi2 = Decimal(phi2)
     if phi1 <= 0 or phi2 <= 0:
@@ -154,28 +182,45 @@ def gamma_bin_reduced(
     return max(b_bin, b_amor)
 
 
+@_at_module_precision
 def eq2_rhs(n_module: int, d: int, q: int, delta: Decimal) -> Decimal:
     """Right-hand side of Gao Eq.(2): min{q, 2^(2*sqrt(n*d*log2(q)*log2(delta)))}.
 
     n is the MODULE rank and d the ring degree; n*d appears exactly once.
     Validated by reproducing the paper's printed 4.10e14 at its evaluation
     profile with delta = 1.0045.
+
+    delta is coerced to Decimal like phi (a numeric string is accepted) and
+    the whole expression is evaluated in Decimal, never through a float.
     """
+    try:
+        delta = Decimal(delta)
+    except (TypeError, ValueError, InvalidOperation):
+        raise PaperBoundsError("delta must be a finite number") from None
+    if not delta.is_finite():
+        raise PaperBoundsError("delta must be a finite number")
     if min(n_module, d, q) <= 0 or delta <= 1:
         raise PaperBoundsError("n,d,q must be positive and delta > 1")
-    exponent = 2.0 * sqrt(n_module * d * log2(q) * log2(float(delta)))
-    return min(Decimal(q), Decimal(2) ** Decimal(str(exponent)))
+    ln2 = Decimal(2).ln()
+    log2_q = Decimal(q).ln() / ln2
+    log2_delta = delta.ln() / ln2
+    exponent = Decimal(2) * (Decimal(n_module * d) * log2_q * log2_delta).sqrt()
+    return min(Decimal(q), Decimal(2) ** exponent)
 
 
 # --- Theorem 2 (Protocol 5) ---
 
+@_at_module_precision
 def gamma_le(
     phi3: Decimal, m: int, d: int, B: int, w: int, p: int,
     omega_l1: int, s: int,
 ) -> Decimal:
-    """gamma_LE = 4*phi_3*m*d*B*w*p*sqrt(||omega||_1^2 + S + 1)."""
-    if min(m, d, B, w, p, omega_l1) <= 0 or s < 1:
-        raise PaperBoundsError("m,d,B,w,p,omega_l1 must be positive and S >= 1")
+    """gamma_LE = 4*phi_3*m*d*B*w*p*sqrt(||omega||_1^2 + S + 1).
+
+    ||omega||_1 = 0 is admitted: the formula is defined there.
+    """
+    if min(m, d, B, w, p) <= 0 or omega_l1 < 0 or s < 1:
+        raise PaperBoundsError("m,d,B,w,p must be positive, omega_l1 >= 0 and S >= 1")
     phi3 = Decimal(phi3)
     if phi3 <= 0:
         raise PaperBoundsError("phi3 must be positive")
@@ -183,6 +228,7 @@ def gamma_le(
     return Decimal(4) * phi3 * Decimal(m * d) * Decimal(B) * Decimal(w) * Decimal(p) * inner.sqrt()
 
 
+@_at_module_precision
 def completeness_error_protocol5(phi1: Decimal, phi2: Decimal, phi3: Decimal) -> Decimal:
     """1 - 1/(mu(phi_1)*mu(phi_2)*mu(phi_3))."""
     return Decimal(1) - Decimal(1) / (
