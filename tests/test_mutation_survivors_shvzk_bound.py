@@ -20,10 +20,13 @@ tail solver), at arguments where each term of the bound shows. The
 truncation closed form, which lives in `truncation_distance` and not in the
 module under test, is replaced by exact powers of two where the arithmetic
 of the composition is under test, so the expected values are exact. The
-expected `finding` text copies the module's prose, including its
-"12.25-sigma" phrase; the test pins that text, it does not vouch for it.
+expected `finding` text copies the module's prose. Until 2026-12-25 that
+prose quoted a "12.25-sigma" figure no solver returns; it now quotes the
+tail `truncation_distance.required_tail_for_target` computes, recomputed
+here, and `CodeFindingsFixed` pins the four code findings fixed that day.
 """
 
+import dataclasses
 import math
 import unittest
 from unittest import mock
@@ -33,6 +36,7 @@ from pqct.shvzk_bound import (
     LEMMA6_LOG2_DISTANCE,
     ResponseFamily,
     SHVZKBound,
+    SHVZKError,
     assessment,
     paper_profile_bound,
     required_tail_multiplier_for,
@@ -110,9 +114,6 @@ def reference_tail(target_log2, coords):
 class Constants(unittest.TestCase):
     def test_the_lemma6_constant_is_minus_100(self):
         self.assertEqual(LEMMA6_LOG2_DISTANCE, -100.0)
-
-    def test_the_commitment_distance_is_the_zero_sentinel(self):
-        self.assertEqual(SHVZKBound(()).commitment_distance_log2, -1e9)
 
 
 class Truncation(unittest.TestCase):
@@ -224,16 +225,20 @@ class Assessment(unittest.TestCase):
         toy_summary, toy_total, _ = reference_summary(6.0)
         needed = reference_tail(-100.0, 15872)
         tight_summary, tight_total, _ = reference_summary(needed)
+        solver = max(truncation_distance.required_tail_for_target(s, 15872) / s
+                     for s in (PHI * T1, PHI * T2))
+        covers = "covers" if shipped >= solver else "falls short of"
         finding = (
             f"At the shipped {shipped}-sigma sampler tail (ZK_TAIL_SIGMAS) "
             f"the SHVZK bound is 2^{total:.0f} (Lemma-6 floor "
             f"2^{floor:.0f}). The OLD 6-sigma toy default "
             f"gave a truncation-dominated 2^{toy_total:.0f} instead "
-            f"of that floor. Raising the tail to ~{needed:.1f} sigma reaches "
-            f"2^{tight_total:.0f}; that is the same 12.25-sigma "
-            f"figure truncation_distance found independently, and the "
-            f"shipped {shipped} is its integer ceiling with margin. SHVZK "
-            f"and the truncation item are the SAME parameter."
+            f"of that floor. Raising the tail to ~{needed:.2f} sigma reaches "
+            f"2^{tight_total:.0f}; truncation_distance's own solver "
+            f"(required_tail_for_target, the same 2^-100 over the same "
+            f"15872 coordinates) puts it at {solver:.2f} sigma, and the "
+            f"shipped {shipped} sigma {covers} it. SHVZK and the truncation "
+            f"item are the SAME parameter."
         )
         self.assertEqual(report, {
             "with_shipped_tail": {"tail_multiplier_sigmas": shipped, **shipped_summary},
@@ -249,6 +254,77 @@ class Assessment(unittest.TestCase):
     def test_the_report_follows_a_different_sampler_tail(self):
         with mock.patch.object(protocol1_sampling, "ZK_TAIL_SIGMAS", 9):
             self.check(9)
+
+
+class CodeFindingsFixed(unittest.TestCase):
+    """The four ROADMAP code findings on this module, fixed 2026-12-25.
+
+    Each test here failed on 1417fc8: the docstring put the 12.35-sigma
+    figure on a per-coordinate target, the finding quoted a 12.25-sigma
+    figure that no solver returns, `SHVZKError` was never raised (a tail of 0
+    reported a total of 2^13.95), and `commitment_distance_log2` was a field
+    nothing read.
+    """
+
+    def test_the_per_coordinate_and_all_coordinate_tails(self):
+        """2^-100 per coordinate needs ~11.54 sigma; 12.35 sigma gives 2^-114
+        per coordinate, which is 2^-100 over all 15872 coordinates."""
+        self.assertAlmostEqual(required_tail_multiplier_for(-100.0, 1), 11.544, places=3)
+        self.assertAlmostEqual(math.log2(math.erfc(12.35 / math.sqrt(2.0))), -114.0, places=1)
+        self.assertAlmostEqual(required_tail_multiplier_for(-100.0, 15872), 12.348, places=3)
+
+    def test_the_docstring_states_those_tails(self):
+        doc = " ".join(paper_profile_bound.__doc__.split())
+        self.assertNotIn("per coordinate needs ~12.35", doc)
+        self.assertIn("2^-100 per coordinate needs ~11.54 sigma", doc)
+        self.assertIn("~12.35 sigma is the tail for 2^-100 over all 15872 coordinates", doc)
+
+    def test_the_finding_quotes_the_truncation_solver_not_12_25(self):
+        finding = assessment()["finding"]
+        self.assertNotIn("12.25", finding)
+        bound = paper_profile_bound(13.0)
+        solver = max(
+            truncation_distance.required_tail_for_target(f.sigma, 15872) / f.sigma
+            for f in bound.families)
+        self.assertLess(abs(solver - required_tail_multiplier_for()), 0.01)
+        self.assertIn(f"puts it at {solver:.2f} sigma", finding)
+        self.assertIn("the shipped 13 sigma covers it", finding)
+
+    def test_the_finding_says_when_the_shipped_tail_falls_short(self):
+        with mock.patch.object(protocol1_sampling, "ZK_TAIL_SIGMAS", 9):
+            self.assertIn("the shipped 9 sigma falls short of it", assessment()["finding"])
+
+    def test_shvzk_error_is_a_value_error(self):
+        self.assertTrue(issubclass(SHVZKError, ValueError))
+
+    def test_a_tail_of_zero_is_refused(self):
+        with self.assertRaises(SHVZKError):
+            ResponseFamily("f", 1, 1000.0, 0)
+
+    def test_bad_family_fields_are_refused(self):
+        for args in (("f", 1, 10.0, -1), ("f", 1, 10.0, 1.5), ("f", 1, 10.0, True),
+                     ("f", 0, 10.0, 5), ("f", -4, 10.0, 5), ("f", 2.0, 10.0, 5),
+                     ("f", 1, 0.0, 5), ("f", 1, -3.0, 5),
+                     ("f", 1, math.nan, 5), ("f", 1, math.inf, 5)):
+            with self.subTest(args=args), self.assertRaises(SHVZKError):
+                ResponseFamily(*args)
+
+    def test_the_smallest_valid_family_is_accepted(self):
+        fam = ResponseFamily("f", 1, 1.0, 1)
+        self.assertAlmostEqual(fam.truncation_log2_per_coord,
+                               math.log2(math.erfc(1 / math.sqrt(2.0))), places=12)
+
+    def test_an_empty_bound_is_refused(self):
+        with self.assertRaises(SHVZKError):
+            SHVZKBound(())
+
+    def test_a_bad_tail_multiplier_is_refused(self):
+        for mult in (0.0, -1.0, math.nan, math.inf, 1e-9):
+            with self.subTest(mult=mult), self.assertRaises(SHVZKError):
+                paper_profile_bound(mult)
+
+    def test_the_unread_commitment_field_is_gone(self):
+        self.assertEqual([f.name for f in dataclasses.fields(SHVZKBound)], ["families"])
 
 
 if __name__ == "__main__":

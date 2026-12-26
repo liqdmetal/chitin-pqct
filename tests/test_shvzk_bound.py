@@ -59,7 +59,7 @@ class TheFindingTests(unittest.TestCase):
         self.assertTrue(bound.truncation_dominates)
 
     def test_required_tail_matches_truncation_module(self):
-        """Independent derivation must land on ~12.25-12.4 sigma."""
+        """Independent derivation must land on ~12.35 sigma (12.348)."""
         needed = required_tail_multiplier_for(-100.0, 15872)
         self.assertGreater(needed, 12.0)
         self.assertLess(needed, 12.6)

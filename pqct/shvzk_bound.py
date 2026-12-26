@@ -80,10 +80,19 @@ from dataclasses import dataclass
 
 
 class SHVZKError(ValueError):
-    """Bad input."""
+    """Bad input: a family, profile or tail that cannot carry the bound."""
 
 
 LEMMA6_LOG2_DISTANCE = -100.0   # Gao Lemma 6, stated constant
+
+
+def _is_count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_positive_real(value) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and value > 0)
 
 
 @dataclass(frozen=True)
@@ -94,6 +103,16 @@ class ResponseFamily:
     coordinates: int          # ring coefficients in this family
     sigma: float
     tail: int                 # finite-support tail actually used
+
+    def __post_init__(self) -> None:
+        # Until 2026-12-25 nothing was checked: a tail of 0 gave erfc(0) = 1
+        # per coordinate and a paper-profile total of 2^13.95, a vacuous bound.
+        if not _is_count(self.coordinates) or self.coordinates < 1:
+            raise SHVZKError("coordinates must be a positive integer")
+        if not _is_count(self.tail) or self.tail < 1:
+            raise SHVZKError("tail must be a positive integer")
+        if not _is_positive_real(self.sigma):
+            raise SHVZKError("sigma must be a positive finite number")
 
     @property
     def truncation_log2_per_coord(self) -> float:
@@ -118,7 +137,10 @@ class ResponseFamily:
 @dataclass(frozen=True)
 class SHVZKBound:
     families: tuple
-    commitment_distance_log2: float = -1e9   # exactly zero: data-processing
+
+    def __post_init__(self) -> None:
+        if not self.families:
+            raise SHVZKError("no response families")
 
     @property
     def total_coordinates(self) -> int:
@@ -179,13 +201,18 @@ def shipped_tail_sigmas() -> int:
 def paper_profile_bound(tail_multiplier: float | None = None) -> SHVZKBound:
     """Gao Section 8 profile: S=2, k=64 bits, d=64, m=60, phi=15.
 
-    tail_multiplier is the finite-support tail in units of sigma. Default
-    is the SHIPPED sampler tail (shipped_tail_sigmas() = ZK_TAIL_SIGMAS);
-    6 was the old toy default and truncation_distance showed 2^-100 per
-    coordinate needs ~12.35*sigma.
+    tail_multiplier is the finite-support tail in units of sigma, positive
+    and finite (SHVZKError otherwise). Default is the SHIPPED sampler tail
+    (shipped_tail_sigmas() = ZK_TAIL_SIGMAS); 6 was the old toy default.
+    truncation_distance's closed form erfc(c/sqrt2) shows 2^-100 per
+    coordinate needs ~11.54 sigma; ~12.35 sigma is the tail for 2^-100 over
+    all 15872 coordinates (required_tail_multiplier_for() returns 12.348),
+    which leaves each coordinate at 2^-114.
     """
     if tail_multiplier is None:
         tail_multiplier = float(shipped_tail_sigmas())
+    if not _is_positive_real(tail_multiplier):
+        raise SHVZKError("tail_multiplier must be a positive finite number")
     S, k, d, m = 2, 64, 64, 60
     # T values are the paper's shift bounds; sigma = phi*T.
     phi = 15.0
@@ -225,6 +252,11 @@ def assessment() -> dict:
     old_toy = paper_profile_bound(6.0)
     needed = required_tail_multiplier_for(-100.0, default.total_coordinates)
     tightened = paper_profile_bound(needed)
+    from .truncation_distance import required_tail_for_target
+    solver_sigmas = max(
+        required_tail_for_target(f.sigma, default.total_coordinates) / f.sigma
+        for f in default.families)
+    covers = "covers" if shipped >= solver_sigmas else "falls short of"
     return {
         "with_shipped_tail": {
             "tail_multiplier_sigmas": shipped,
@@ -240,11 +272,13 @@ def assessment() -> dict:
             f"the SHVZK bound is 2^{default.total_log2:.0f} (Lemma-6 floor "
             f"2^{default.lemma6_only_log2:.0f}). The OLD 6-sigma toy default "
             f"gave a truncation-dominated 2^{old_toy.total_log2:.0f} instead "
-            f"of that floor. Raising the tail to ~{needed:.1f} sigma reaches "
-            f"2^{tightened.total_log2:.0f}; that is the same 12.25-sigma "
-            f"figure truncation_distance found independently, and the "
-            f"shipped {shipped} is its integer ceiling with margin. SHVZK "
-            f"and the truncation item are the SAME parameter."
+            f"of that floor. Raising the tail to ~{needed:.2f} sigma reaches "
+            f"2^{tightened.total_log2:.0f}; truncation_distance's own solver "
+            f"(required_tail_for_target, the same 2^-100 over the same "
+            f"{default.total_coordinates} coordinates) puts it at "
+            f"{solver_sigmas:.2f} sigma, and the shipped {shipped} sigma "
+            f"{covers} it. SHVZK and the truncation item are the SAME "
+            f"parameter."
         ),
         "status": (
             "DISCHARGED as a computed bound: Lemma 6 (cited constant, rate "
