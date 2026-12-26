@@ -21,8 +21,10 @@ Here z is compared with a z written out in this file and checked against a
 second implementation of the negacyclic product, on a seeded key whose
 coefficients are pinned, and on stand-in keys (objects exposing only `params`
 and `commit`) where the norm of one part dominates or the norm is 1. A z of
-norm 0, reachable by passing a list and a tuple holding the same openings, is
-refused by the zero-norm gate. Every refusal is read by its message, including
+norm 0, reachable with equal openings whose elements compare by identity, is
+refused by the zero-norm gate; the same openings passed as a list and as a
+tuple are refused as no collision (fixed 2026-12-25, the gate compared
+containers). Every refusal is read by its message, including
 openings whose messages, or whose randomness, all carry one foreign parameter
 set, and Equation (2) is compared with a closed form computed with natural
 logarithms, at a capped and an uncapped point and at its boundary.
@@ -104,6 +106,13 @@ RELAX = el((0, 1, 0, 0))
 RELAX_BIG = el((0, 8, 0, 0))
 
 
+class IdentityElement(RingElement):
+    """A ring element that equals only itself, whatever its coefficients."""
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
 def vec(rows, params=P):
     return tuple(el(r, params) for r in rows)
 
@@ -179,11 +188,22 @@ class DeriveGateTests(unittest.TestCase):
     def test_same_randomness_other_message_is_checked_not_refused(self):
         self.refuse(r"does not satisfy G\.z=0", vec(M0), vec(R0), vec(M1), vec(R0))
 
-    def test_zero_norm_z_is_refused(self):
-        # A list and a tuple holding the same openings compare unequal, so the
-        # collision gate lets them through and z = 0; only the norm gate stops it.
-        self.refuse(r"^derived z has zero norm; not a valid M-SIS solution$",
+    def test_same_openings_as_list_and_tuple_are_not_a_collision(self):
+        # FIXED 2026-12-25: the collision gate compared containers, so a list
+        # and a tuple holding the same openings passed it as a collision and
+        # only the zero-norm gate stopped them. They are now compared as tuples.
+        self.refuse(r"^inputs are not a collision \(m0,r0\)=\(m1,r1\)$",
                     list(vec(M0)), vec(R0), vec(M0), vec(R0))
+        self.refuse(r"^inputs are not a collision \(m0,r0\)=\(m1,r1\)$",
+                    vec(M0), list(vec(R0)), vec(M0), tuple(vec(R0)))
+
+    def test_zero_norm_z_is_refused(self):
+        # Elements compared by identity are unequal even when their
+        # coefficients agree, so the collision gate lets equal openings
+        # through and z = 0; the norm gate (0 < ||z||) still stops them.
+        ident = lambda rows: tuple(IdentityElement(tuple(r), P) for r in rows)
+        self.refuse(r"^derived z has zero norm; not a valid M-SIS solution$",
+                    ident(M0), ident(R0), ident(M0), ident(R0))
 
     def test_message_width_both_directions(self):
         short = vec(M0[:1])
@@ -267,6 +287,37 @@ class EquationTwoTests(unittest.TestCase):
             check_binding_parameters(1, 1, 17, 1.0, 1)
         with self.assertRaisesRegex(BindingReductionError, r"^beta must be positive$"):
             check_binding_parameters(1, 1, 17, 1.01, 0)
+
+
+class ReviewFindingsTests(unittest.TestCase):
+    """Findings of the 2026-12-25 review, closed the same day."""
+
+    def test_docstring_does_not_claim_an_external_bound_is_checked(self):
+        # The published beta is the norm of z itself, so 0 < ||z|| <= beta
+        # holds by construction; the docstring said both conditions were checked.
+        doc = " ".join(derive_msis_solution.__doc__.split())
+        self.assertNotIn("checks both conditions", doc)
+        self.assertIn("beta is the infinity norm of z itself", doc)
+        self.assertIn("does not compare z with any external M-SIS bound", doc)
+
+    def test_a_large_z_is_returned_and_the_caller_must_check_its_bound(self):
+        inst = derive_msis_solution(KEY, RELAX, vec(M0), vec(R0), vec(M1), vec(R1))
+        self.assertEqual(inst.beta, 7)
+        self.assertFalse(check_binding_parameters(1, 1, 17, 1.01, inst.beta).passes)
+
+    def test_non_finite_delta_is_refused(self):
+        msg = r"^root Hermite factor delta must be a finite number$"
+        for delta in (math.nan, math.inf, -math.inf):
+            with self.assertRaisesRegex(BindingReductionError, msg):
+                check_binding_parameters(2, 8, 12289, delta, 100)
+
+    def test_non_integer_dimensions_and_beta_are_refused(self):
+        msg = r"^n, d, q and beta must be integers$"
+        for args in ((2, 8, 12289.5, 1.01, 100), (2, 8, 12289, 1.01, 100.5),
+                     (2.5, 8, 12289, 1.01, 100), (2, 8.0, 12289, 1.01, 100),
+                     (2, 8, 12289, 1.01, True)):
+            with self.assertRaisesRegex(BindingReductionError, msg):
+                check_binding_parameters(*args)
 
 
 if __name__ == "__main__":

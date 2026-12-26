@@ -144,7 +144,7 @@ MUTANTS = (
      '        raise BindingReductionError("derived z',
      "    if beta < 0:\n"
      '        raise BindingReductionError("derived z',
-     "a z of norm 0 (equal openings passed as a list and a tuple, which the collision gate does not see as equal) is returned as an M-SIS solution"),
+     "a z of norm 0 (equal openings whose elements compare by identity, which the collision gate does not see as equal) is returned as an M-SIS solution"),
     ("z_message_published_as_delta_r",
      "        z_message=delta_m,",
      "        z_message=delta_r,",

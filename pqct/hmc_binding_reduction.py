@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import log2
+from math import isfinite, log2
 
 from .hmc import HMCKey, infinity_norm
 from .ring_commitment import RingElement
@@ -36,9 +36,18 @@ def derive_msis_solution(
     Gao Lemma 1 / paper text (line 312-317): a collision
     (m0,r0) != (m1,r1) with G.(r0,m0) = G.(r1,m1) gives
     z = (m1-m0, r1-r0) solving G.z = 0 with 0 < ||z|| <= beta.
-    This function builds that z literally and checks both
-    conditions -- it does not merely restate the claim.
+    This function builds that z literally and checks G.z = 0 and
+    0 < ||z||. The published beta is the infinity norm of z itself,
+    so ||z|| <= beta holds by construction: this function does not
+    compare z with any external M-SIS bound. A caller that needs z
+    to meet the parameter set's bound must compare beta with it.
+
+    The openings are compared as tuples, so the same openings passed
+    as a list and as a tuple are refused as no collision.
     """
+    message0, randomness0, message1, randomness1 = (
+        tuple(v) for v in (message0, randomness0, message1, randomness1)
+    )
     if message0 == message1 and randomness0 == randomness1:
         raise BindingReductionError("inputs are not a collision (m0,r0)=(m1,r1)")
     if len(message0) != len(message1):
@@ -93,7 +102,15 @@ def check_binding_parameters(
     This checks whether the STATED necessary condition for beta-binding
     holds; it does not itself establish hardness of the underlying M-SIS
     instance (that requires the core-SVP estimate, see lattice_estimate.py).
+
+    n, d, q and beta must be integers (bool is refused) and delta a
+    finite number: a NaN delta would otherwise pass the delta gate and
+    collapse the bound to q.
     """
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (n, d, q, beta)):
+        raise BindingReductionError("n, d, q and beta must be integers")
+    if not isfinite(delta):
+        raise BindingReductionError("root Hermite factor delta must be a finite number")
     if n <= 0 or d <= 0 or q <= 2:
         raise BindingReductionError("n, d, q must be positive with q>2")
     if delta <= 1.0:
