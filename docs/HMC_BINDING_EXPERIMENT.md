@@ -16,5 +16,8 @@ falsification tool only:
 - no statement about the generated matrix family at real dimensions;
 - no production or 128-bit security claim.
 
-A zero-relaxation test intentionally finds collisions. A nonzero test can show that
-one small box has no collision for one explicit toy key, but cannot establish binding.
+A zero relaxation is refused (`BindingExperimentError`, "relaxation must be
+nonzero"). In its place, a test uses a zero-divisor relaxation (y = x - 4 against
+G_m = G_r = x + 4 in Z_17[x]/(x^2+1)) that sends every difference to zero, and so
+intentionally finds a collision. A test can show that one small box has no
+collision for one explicit toy key, but cannot establish binding.

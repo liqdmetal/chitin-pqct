@@ -9,11 +9,13 @@ sys.settrace across the whole suite (166 test modules) showed 6 of the 15
     line 99   genesis note has another commitment profile
     line 104  noncanonical genesis commitment
     line 125  duplicate input note
-    line 128  duplicate output note
+    line 128  duplicate output note (since removed from the node)
     line 141  output note already exists
 
-This file covers the ones a test can actually reach. The unreachable ones are
-recorded below rather than given a test that pretends otherwise.
+This file covers three of them (90, 99, 125). The other three were judged
+unreachable when it was written; they are recorded below with what is true
+since 2026-12-25: one gate was removed, and
+tests/test_mutation_survivors_experimental_node.py reaches the other two.
 
 WHY THESE MATTER (not just "a line was unexecuted"):
 

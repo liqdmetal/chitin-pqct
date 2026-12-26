@@ -255,9 +255,10 @@ def analyze_mixed_bounds(*, blocks, n_module: int, d: int, q: int,
             "estimate is meaningful"
         )
     elif relaxed_bound <= 1.0:
-        # Only reachable as the point interval tight == relaxed == 1 (the
-        # crossing gate holds relaxed >= tight > 0); the estimator's domain
-        # check would raise 'log2(beta) must be positive' here.
+        # Reachable only when tight <= 1 too (the crossing gate holds
+        # relaxed >= tight > 0): any tight <= 1 with relaxed in [tight, 1],
+        # not only the point interval tight == relaxed == 1. The estimator's
+        # domain check would raise 'log2(beta) must be positive' here.
         relaxed_verdict = (
             f"bound {relaxed_bound:g} <= 1: a vector this short is a "
             "degenerate target and no root-Hermite factor is defined for it"

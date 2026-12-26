@@ -13,9 +13,11 @@ as an `iff`. It is only necessary, and the toy parameters make the gap huge:
     Measured at n=8, q=12289, y a unit: **256 accepted, 2 are bits**. The other
     254 are idempotents `e` (`e*e == e`, hence `y^2*(e - e^2) = 0`) whose
     coefficient vectors are not 0, not y, and not bits.
-  * In an integral domain (q = 3 mod 8 with n a power of two) the same identity
-    has exactly 2 solutions, which is why the over-claim survived: it is true
-    of the ring the paper is written for and false of the ring this repo ships.
+  * In an integral domain the same identity has exactly 2 solutions, which is
+    why the over-claim survived. But q = 3 mod 8 with n a power of two does
+    not make R_q one: at q = 3 brute force finds 2 solutions for n = 2 and 4
+    for n = 4 and n = 8, where x^n + 1 is not irreducible mod 3 -- still far
+    from the 2**n of the ring this repo ships.
 
 The fix keeps the identity's role as a necessary condition and answers the
 actual question -- "is this a relaxed BIT?" -- by comparing to the only two

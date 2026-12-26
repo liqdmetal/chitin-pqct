@@ -233,7 +233,8 @@ therefore a commitment to bytes, not a unique name for a spend.
 2. `not envelope.is_expired(height)`, else `expired transaction`.
 3. `(chain_id, txid)` unseen, else `replay: transaction already accepted`.
 4. `envelope.prev_state_root == node.state_root`, else `stale state root`.
-5. For a note transfer: no duplicate input id, no duplicate output id; each input
+5. For a note transfer: no duplicate input id (output ids need no check: the codec
+   hashes each output's position into its id, so they are always distinct); each input
    note's commitment equals `note_commitment(verifier, proof.bit_commitments[i])`;
    each input signature verifies under that note's `owner`; each output note's commitment equals the proved one, its id is new, and no unspent note already holds that commitment.
 6. `verify_public_transaction(statement=transaction_statement(verifier, envelope), ...)`

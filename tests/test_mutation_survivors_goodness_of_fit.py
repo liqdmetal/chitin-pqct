@@ -118,9 +118,10 @@ class ClosedForms(unittest.TestCase):
     def test_the_seam_point_belongs_to_the_continued_fraction(self):
         # For a tiny shape a, Q(a, x) = a * E1(x) * (1 + O(a)), so at a = 1e-12
         # the oracle below is good to about 1e-12. Q itself is about 2e-13 there,
-        # so the series route (1 - P) loses about 1% to cancellation while the
-        # continued fraction keeps full precision: x = a + 1 and x = a + 1.5
-        # must both take the continued fraction.
+        # so forming 1 - P would lose about 1% to cancellation; shapes below 1/2
+        # no longer do that below the seam (they take _gammaincc_small_shape),
+        # and the continued fraction keeps full precision: x = a + 1 and
+        # x = a + 1.5 must both take the continued fraction.
         a = 1e-12
         for x in (a + 1.0, a + 1.5, a + 4.0):
             with self.subTest(x=x):

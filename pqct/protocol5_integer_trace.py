@@ -28,6 +28,8 @@ zero as their ring value, so agreement there means "zero mod q", and
 agreement plus the window means EXACTLY zero over Z. The f_0 reconstruction
 is compared with x*c_0 + d_0, which is itself an integer value, so that
 expression gets its own record (`f0_expected`) and its own window check.
+That record's ring value is the same integer reduced mod q, so its agreement
+flag is always true and the record only probes the window.
 
 Every ring element must live on the report's modulus q, the openings must
 all have the same width, and there must be one lambda per opening; anything

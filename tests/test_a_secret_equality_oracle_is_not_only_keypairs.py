@@ -43,8 +43,8 @@ the blinding factor.
 (4) REACHABILITY IS STATED, NOT IMPLIED, AND IT IS NOT LIVE. `grep` for equality
 against an `Opening` returns nothing. The three `RingElement` comparisons under
 `pqct/` are enumerated; the only one on a non-test path is
-`hmc_binding_experiment.search_relaxed_collisions:78`
-(`if message == zero_message and opening == zero_randomness`), which enumerates
+`hmc_binding_experiment.search_relaxed_collisions:87`
+(`if message == zero_message:`), which enumerates
 locally generated values to search a bounded box -- a research search, not a
 secret weighed against an attacker's guess. So NO LIVE ORACLE EXISTS TODAY.
 

@@ -60,7 +60,7 @@ instead of this file.
 | 24 | gate 3: independently re-derive special soundness and SHVZK | OPEN-CONFIRMED | same-author machine-checked sketches only: pqct/special_soundness.py:81-98, pqct/shvzk_bound.py:64-73 |
 | 25 | gate 4: parameter-estimate Module-SIS and completeness failure | STALE | estimates exist: docs/MSIS_HARDNESS.md:52-74, docs/estimate-evidence.txt, docs/COMPLETENESS_ERROR.md; none certified |
 | 26 | gate 5: second independent implementation and vector cross-check | STALE, partial | Python raw-tuple oracles (pqct/independent_oracle.py:14-56, pqct/protocol1_independent_oracle.py); 11 golden vectors for a Rust verifier (logs/rust-vectors.json, tools/emit_rust_vectors.py). The Rust verifier is not in this repository; whether it reproduces the vectors is UNVERIFIED. docs/HARD_BLOCKER_PROGRESS.md:195 still lists it open |
-| 27 | gate 6: recovery encryption, authorization, replay, shadow-ledger | STALE | pqct/recovery.py:282,357; pqct/authorization.py:56-64; pqct/experimental_node.py:110-148. Replay is txid plus spent notes only (docs/LIMITATIONS.md:49-58). Shadow-ledger semantics not reviewed by me |
+| 27 | gate 6: recovery encryption, authorization, replay, shadow-ledger | STALE | pqct/recovery.py:282,357; pqct/authorization.py:56-64; pqct/experimental_node.py:115-158. Replay is txid plus spent notes only (docs/LIMITATIONS.md:49-58). Shadow-ledger semantics not reviewed by me |
 | 29 | HMC and E/F/G exist as reference components only | BACKED, now understates the code | pqct/binary_protocol1_ring.py, pqct/protocol5.py, pqct/transaction_proof.py:133 |
 | 33-36 | tests show equations execute; nothing shows the construction is secure | BACKED, consistent with every later document | README.md:20; docs/SECURITY_FRAMEWORKS.md:6-10 |
 
@@ -72,16 +72,16 @@ matching line of code. Behavioural claims are UNTESTED.
 | line | claim | verdict | evidence |
 |---|---|---|---|
 | 3-7 | supersedes TESTNET_SCOPE's 477-byte example; closes no research gate; no network, money, certified level | BACKED | docs/TESTNET_SCOPE.md:4,30 |
-| 11-14 | `submit`/`validate` take complete bytes; caller cannot supply proof, key or bounds | BACKED | pqct/experimental_node.py:157-180, 110-111 |
+| 11-14 | `submit`/`validate` take complete bytes; caller cannot supply proof, key or bounds | BACKED | pqct/experimental_node.py:167-190, 115-116 |
 | 16-20 | node pins a `VerifierConfig`; the profile hash binds key, P1/P5 bounds, roles, proof-only flag | BACKED | pqct/experimental_node.py:89; pqct/public_transaction.py:71-109 |
-| 22-24 | statement includes profile hash, chain ID, previous state, nonce, expiry, dimensions; genesis commits to profile and note IDs | BACKED | pqct/public_transaction.py:120-124; pqct/experimental_node.py:106-108 |
+| 22-24 | statement includes profile hash, chain ID, previous state, nonce, expiry, dimensions; genesis commits to profile and note IDs | BACKED | pqct/public_transaction.py:120-124; pqct/experimental_node.py:111-113 |
 | 28-40 | private result type versus `PublicTransactionProof`; encoder refuses private types; verification uses `verify_public_transaction` | BACKED | pqct/transaction_proof.py:31,50,59,133; pqct/public_transaction.py:168-169 |
 | 46-52 | V2 field order, magic string | BACKED | pqct/public_transaction.py:22, 183-184, 226-262 |
 | 54-62 | counts checked against the profile; 2 MiB, 32 amounts, degree 4096, 512-bit modulus; limits are not cryptographic parameters | BACKED | pqct/public_transaction.py:23-24, 227, 237; pqct/encoding.py:7-8 |
-| 64-68 | txid hashes the full bytes; ML-DSA-65 signs a separate domain over the unsigned encoding | BACKED | pqct/experimental_node.py:113; pqct/public_transaction.py:146-148; pqct/authorization.py:56-64 |
-| 72-76 | input and output notes must equal the proved commitments; signatures also required | BACKED | pqct/experimental_node.py:130-141 |
-| 78-95 | expiry judged at the next height; sealing drops expired entries; replay by txid and spent notes, not a nonce | BACKED by reading; liveness behaviour UNTESTED | pqct/experimental_node.py:116-119, 192-204, 206-235; pqct/tx_envelope.py:141-142; agrees with docs/LIMITATIONS.md:49-58 |
-| 97-98 | atomicity is single-process only | BACKED | pqct/experimental_node.py:84, 235-253 |
+| 64-68 | txid hashes the full bytes; ML-DSA-65 signs a separate domain over the unsigned encoding | BACKED | pqct/experimental_node.py:118; pqct/public_transaction.py:146-148; pqct/authorization.py:56-64 |
+| 72-76 | input and output notes must equal the proved commitments; signatures also required | BACKED | pqct/experimental_node.py:134-148 |
+| 78-95 | expiry judged at the next height; sealing drops expired entries; replay by txid and spent notes, not a nonce | BACKED by reading; liveness behaviour UNTESTED | pqct/experimental_node.py:121-124, 202-214, 216-245; pqct/tx_envelope.py:141-142; agrees with docs/LIMITATIONS.md:49-58 |
+| 97-98 | atomicity is single-process only | BACKED | pqct/experimental_node.py:84, 245-263 |
 | 102-106 | transcripts versioned V2; wide moduli no longer overflow | BACKED by test presence, UNTESTED | tests/test_transaction_boundaries.py:107,113 |
 | 110-115 | verification commands | BACKED that the tools exist; UNTESTED. Command differs from docs/REVIEW_PACKAGE.md:38 and .github/workflows/ci.yml:40, which use pytest |
 | 117-119 | soundness, SHVZK, quantum Fiat-Shamir, parameter review, constant time, graph privacy remain open | OPEN-CONFIRMED | section 3 below |
@@ -227,7 +227,7 @@ Code it concerns:
   :371-372, the commitment equation at :390).
 - pqct/linear_equation_transcript.py:97 (integer reconstruction of f_0).
 - pqct/transaction_proof.py:133 (`verify_public_transaction`, the composition
-  over shared commitments); pqct/experimental_node.py:142-146.
+  over shared commitments); pqct/experimental_node.py:152-156.
 
 What is missing: there is no extractor, special-soundness argument or
 framework entry for Protocol 5 at all. The eight obligations in
@@ -750,7 +750,7 @@ Cannot be claimed:
     arithmetic, had no campaign. Done 2026-12-25:
     `tools/mutate_independent_oracle.py` measures 45 mutants with the control green
     (24 killed / 21 survived, score 0.533). Every dimension gate could be loosened unseen, and
-    the enumeration's modulus only set a range (FIXED 2026-12-25: it now gives exactly m centred residues, and empty or q-below-2 inputs are refused by name, pinned by `tests/test_independent_oracle_refuses_what_it_cannot_compute.py`).
+    the enumeration's modulus only sets the coefficient range, which had m + 1 values for an even m (FIXED 2026-12-25: the range now has exactly m centred residues, and empty or q-below-2 inputs are refused by name, pinned by `tests/test_independent_oracle_refuses_what_it_cannot_compute.py`).
     `tests/test_mutation_survivors_independent_oracle.py` kills all 21.
 56. `lattice_estimate`, the conservative core-SVP hardness
     estimate, had no campaign. Done 2026-12-25:
@@ -768,7 +768,7 @@ Cannot be claimed:
     bracket, had no campaign. Done 2026-12-25:
     `tools/mutate_mixed_bound_msis.py` measures 45 mutants with the control green
     (23 killed / 22 survived, score 0.511). No summary field was read whole, and the docstring's
-    equivalent-bound formula overstated the code by 0.5 (FIXED 2026-12-25 with the relaxed degenerate guard, the tight q check and the refusal of non-finite bounds; pinned by `tests/test_mixed_bound_msis_findings.py`).
+    equivalent-bound formula overstated the code by 0.5 (FIXED 2026-12-25: the docstring now states the code's formula. Separate fixes the same day added the relaxed degenerate guard, the tight q check and the refusal of non-finite bounds; all are pinned by `tests/test_mixed_bound_msis_findings.py`).
     `tests/test_mutation_survivors_mixed_bound_msis.py` kills all 22.
 59. `nonadaptive_zeta`, the non-adaptive zeta attempt to reduce
     mu from 2 to 1, had no campaign. Done 2026-12-25:

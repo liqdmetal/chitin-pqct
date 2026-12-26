@@ -207,7 +207,9 @@ def chi_square_goodness_of_fit(
     the caller's claimed distribution must cover the full observed
     support, or the test is not well-posed. An observation on a value the
     claimed law gives probability 0 refutes the law outright: the result
-    then carries statistic inf and p_value 0.0, whatever the other bins say.
+    then carries statistic inf and p_value 0.0, whatever the other bins say,
+    provided at least two merged bins remain; with fewer, the "fewer than 2
+    usable bins" refusal is raised instead.
     merged_low_expected_bins is the number of support values absorbed into a
     neighbour (or, with zero expectation and no observation, dropped), so it
     always equals the support size minus bins_used.

@@ -363,8 +363,12 @@ def compare_fixed_challenge(
     its randomness width, or an element from another ring) is refused with
     ``SHVZKComparisonError`` before any sample is drawn, rather than counted as
     an honest rejection. A refusal by the rejection-tuple audit of an honest
-    transcript the verifier accepted is raised the same way. Every Decimal in
-    the result is computed in the module's own context, not the caller's.
+    transcript the verifier accepted is raised the same way. Every Decimal
+    computed during this call, and both acceptance-rate properties of the
+    result, use the module's own context, not the caller's. The result's
+    ``binned_stats()`` and
+    ``digest_stats()`` methods are not covered: they compute when called, in
+    the caller's context.
     """
     if len(g_position) != 2 or g_position[0] < 0 or g_position[1] < 0:
         raise SHVZKComparisonError("g_position must be a nonnegative (row, column)")
