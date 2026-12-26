@@ -1,17 +1,39 @@
 """Collision-aware empirical diagnostics for fixed-challenge SHVZK experiments.
 
-These statistics do not replace a proof. They avoid the trivial ``TV=1`` result
-caused by serializing high-dimensional continuous-looking responses into exact
-histogram bins.
+These statistics do not replace a proof. Serializing high-dimensional
+continuous-looking responses into exact histogram bins gives the trivial ``TV=1``
+result; the bin counts, chi-square distance, collision probabilities and
+min-entropy estimates here are computed on coarse bins (a byte prefix or a
+SHA-256 digest prefix) to avoid it. ``exact_histogram_tv`` is still computed on
+the UNBINNED samples, as the reference that shows the artifact: two sets with no
+exact sample in common give 1 there even when every binned statistic matches.
+
+Every Decimal is computed in a fixed 80-digit context, not the caller's
+thread-local one, so a worker thread gets the same values as the main thread.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
+from functools import wraps
 from hashlib import sha256
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence, TypeVar
+
+_DECIMAL_PRECISION = 80
+_T = TypeVar("_T")
+
+
+def _fixed_precision(function: Callable[..., _T]) -> Callable[..., _T]:
+    """Run `function` in an 80-digit Decimal context, whatever the caller's is."""
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return function(*args, **kwargs)
+
+    return wrapper
 
 
 class EmpiricalStatsError(ValueError):
@@ -20,12 +42,21 @@ class EmpiricalStatsError(ValueError):
 
 @dataclass(frozen=True)
 class CollisionAwareStats:
+    """Binned diagnostics for two byte-string sample sets.
+
+    ``bins`` is the number of distinct bins over both sets (the pooled
+    histogram has exactly these keys). ``exact_histogram_tv`` compares the
+    unbinned samples. The ``*_min_entropy_lower_bound`` fields are each the
+    plug-in estimate -log2(max bin count / samples) of one set's binned
+    histogram. They have no sample-size or confidence term, so they are not a
+    statistical lower bound on the true min-entropy.
+    """
+
     samples_left: int
     samples_right: int
     bins: int
     left_distinct: int
     right_distinct: int
-    pooled_distinct: int
     exact_histogram_tv: Decimal
     chi_square_distance: Decimal
     collision_probability_left: Decimal
@@ -35,7 +66,7 @@ class CollisionAwareStats:
     right_min_entropy_lower_bound: Decimal
 
 
-def _check_samples(values: Sequence[bytes], name: str) -> tuple[bytes, ...]:
+def _check_samples(values: Iterable[bytes], name: str) -> tuple[bytes, ...]:
     normalized = tuple(values)
     if not normalized:
         raise EmpiricalStatsError(f"{name} sample set cannot be empty")
@@ -58,9 +89,10 @@ def _counter_digest(values: Iterable[bytes], digest_bytes: int) -> Counter[bytes
     return Counter(_digest_coarsen(value, digest_bytes) for value in values)
 
 
+@_fixed_precision
 def collision_aware_digest_stats(
-    left: Sequence[bytes],
-    right: Sequence[bytes],
+    left: Iterable[bytes],
+    right: Iterable[bytes],
     *,
     digest_bytes: int = 2,
 ) -> CollisionAwareStats:
@@ -78,11 +110,10 @@ def collision_aware_digest_stats(
         bins=len(set(left_hist) | set(right_hist)),
         left_distinct=len(left_hist),
         right_distinct=len(right_hist),
-        pooled_distinct=len(pooled_hist),
         exact_histogram_tv=_tv(exact_left, exact_right),
         chi_square_distance=sum(
             (Decimal(left_hist[key]) - Decimal(right_hist[key])) ** 2
-            / Decimal(max(1, left_hist[key] + right_hist[key]))
+            / Decimal(left_hist[key] + right_hist[key])
             for key in set(left_hist) | set(right_hist)
         ),
         collision_probability_left=_collision_probability(left_hist),
@@ -116,13 +147,12 @@ class MarginalIntegerStats:
 
 def _int_stats(values: Sequence[int]) -> tuple[Decimal, Decimal]:
     count = len(values)
-    if count == 0:
-        return Decimal(0), Decimal(0)
     mean = Decimal(sum(values)) / Decimal(count)
     variance = sum((Decimal(v) - mean) ** 2 for v in values) / Decimal(count)
     return mean, variance
 
 
+@_fixed_precision
 def marginal_integer_stats(
     left: Sequence[int],
     right: Sequence[int],
@@ -153,8 +183,6 @@ def _counter(values: Iterable[bytes], prefix_bytes: int) -> Counter[bytes]:
 def _tv(left: Counter[bytes], right: Counter[bytes]) -> Decimal:
     n_left = sum(left.values())
     n_right = sum(right.values())
-    if n_left <= 0 or n_right <= 0:
-        raise EmpiricalStatsError("histograms cannot be empty")
     keys = set(left) | set(right)
     return min(
         Decimal(1),
@@ -179,9 +207,10 @@ def _min_entropy_lower_bound(counter: Counter[bytes]) -> Decimal:
     return -(Decimal(maximum) / Decimal(total)).ln() / Decimal(2).ln()
 
 
+@_fixed_precision
 def collision_aware_stats(
-    left: Sequence[bytes],
-    right: Sequence[bytes],
+    left: Iterable[bytes],
+    right: Iterable[bytes],
     *,
     prefix_bytes: int = 2,
 ) -> CollisionAwareStats:
@@ -199,11 +228,10 @@ def collision_aware_stats(
         bins=len(set(left_hist) | set(right_hist)),
         left_distinct=len(left_hist),
         right_distinct=len(right_hist),
-        pooled_distinct=len(pooled_hist),
         exact_histogram_tv=_tv(exact_left, exact_right),
         chi_square_distance=sum(
             (Decimal(left_hist[key]) - Decimal(right_hist[key])) ** 2
-            / Decimal(max(1, left_hist[key] + right_hist[key]))
+            / Decimal(left_hist[key] + right_hist[key])
             for key in set(left_hist) | set(right_hist)
         ),
         collision_probability_left=_collision_probability(left_hist),

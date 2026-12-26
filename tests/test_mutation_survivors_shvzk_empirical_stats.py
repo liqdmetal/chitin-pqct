@@ -13,7 +13,7 @@ and any TV below 1 are never read, so neither is the TV's halving or its cap
 at 1; the one- and two-sample collision branches, the zero-width prefix, the
 default prefix width and the nonnegative-prefix gate are never exercised, and
 the private TV's own empty-histogram gate is not reachable through the public
-functions. `collision_aware_digest_stats`
+functions (it was removed as dead code on 2026-12-25). `collision_aware_digest_stats`
 and `marginal_integer_stats` are never called at all, so the digest width,
 its 1..32 gate, the hash prefix it keeps, the marginal means, variances,
 distinct count, TV and gate can all be wrong unseen.
@@ -30,13 +30,11 @@ is checked on input where unclamped Decimal rounding lands above 1.
 
 import math
 import unittest
-from collections import Counter
 from dataclasses import asdict
 from decimal import Context, Decimal, localcontext
 from fractions import Fraction
 from hashlib import sha256
 
-from pqct import shvzk_empirical_stats as S
 from pqct.shvzk_empirical_stats import (
     EmpiricalStatsError,
     MarginalIntegerStats,
@@ -56,7 +54,6 @@ P_EXPECTED = {
     "bins": 5,
     "left_distinct": 3,
     "right_distinct": 4,
-    "pooled_distinct": 5,
     # exact: |2-1|/5 + 3 left-only/5 + 4 right-only/5 = 8/5, halved
     "exact_histogram_tv": Fraction(4, 5),
     # a: 2^2/4, b: 1^2/3, c, d, e: 1^2/1 each
@@ -84,7 +81,6 @@ D_EXPECTED = {
     "bins": 2,
     "left_distinct": 1,
     "right_distinct": 2,
-    "pooled_distinct": 2,
     # exact: |2/3 - 0| + |1/3 - 1/2| + |0 - 1/2| = 4/3, halved
     "exact_histogram_tv": Fraction(2, 3),
     # 6b: (3-1)^2/4, 2d: (0-1)^2/1
@@ -238,22 +234,15 @@ class MarginalStats(unittest.TestCase):
 
 class TotalVariation(unittest.TestCase):
     def test_the_tv_is_capped_at_exactly_one(self):
-        # One value against 28 disjoint ones: at Decimal's default 28 digits
-        # the sum of 1/2 and 28 halves of 1/28 rounds to
-        # 1.000000000000000000000000001. The module computes in the caller's
-        # thread-local context, which importing pqct raises to 80 digits in
-        # the importing thread, so the 28-digit context is set here.
+        # One value against 17 disjoint ones: in the module's fixed 80-digit
+        # context the sum of 1/2 and 17 halves of 1/17 rounds to 1 + 1e-79,
+        # wherever the 1/2 falls in the summation order. The caller's own
+        # context is set to 28 digits to show it is not used.
         with localcontext(Context(prec=28)):
-            self.assertEqual(marginal_integer_stats([0], list(range(1, 29))).exact_tv,
+            self.assertEqual(marginal_integer_stats([0], list(range(1, 18))).exact_tv,
                              Decimal(1))
-            stats = collision_aware_stats((b"L",), tuple(b"%02d" % i for i in range(28)))
+            stats = collision_aware_stats((b"L",), tuple(b"%02d" % i for i in range(17)))
             self.assertEqual(stats.exact_histogram_tv, Decimal(1))
-
-    def test_an_empty_histogram_is_refused_by_message(self):
-        with self.assertRaisesRegex(EmpiricalStatsError, r"^histograms cannot be empty$"):
-            S._tv(Counter(), Counter({b"a": 1}))
-        with self.assertRaisesRegex(EmpiricalStatsError, r"^histograms cannot be empty$"):
-            S._tv(Counter({b"a": 1}), Counter())
 
 
 if __name__ == "__main__":
