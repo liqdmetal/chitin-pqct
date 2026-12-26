@@ -51,9 +51,10 @@ as such and never converts slack into bits.
 For the geometric-mean bound (the scalar an estimator would need to model
 the same volume) it also reports
 
-    equivalent_uniform_bound = ( prod_j (2 b_j + 1) )^(1/(total columns)) / 2
+    equivalent_uniform_bound = ( prod_j (2 b_j + 1)^(1/(total columns)) - 1 ) / 2
 
-which is the single bound reproducing the true box volume. That is the most
+which is the single bound reproducing the true box volume: a uniform bound
+b gives 2b + 1 values per column, so b is (geometric-mean count - 1) / 2. That is the most
 defensible scalar substitute, and it is what a mixed-bound-aware estimate
 would have to beat.
 
@@ -86,6 +87,10 @@ class ColumnBlock:
     def __post_init__(self) -> None:
         if self.columns <= 0:
             raise HardnessError(f"{self.name}: column count must be positive")
+        if not math.isfinite(self.bound):
+            # NaN compares false with everything, so the gate below would
+            # admit it and every volume, slack and verdict would turn NaN.
+            raise HardnessError(f"{self.name}: bound must be a finite number")
         if self.bound <= 0:
             raise HardnessError(f"{self.name}: bound must be positive")
 
@@ -170,6 +175,12 @@ def analyze_mixed_bounds(*, blocks, n_module: int, d: int, q: int,
     log2_q = math.log2(q)
     total_columns = sum(b.columns for b in block_tuple)
 
+    if not math.isfinite(relaxed_bound):
+        # NaN slips past the crossing and >= q comparisons (both false) and
+        # would be published as an interval end with a cost verdict.
+        raise HardnessError(
+            f"relaxed_bound {relaxed_bound:g} is not a finite number")
+
     tight = max(b.bound for b in block_tuple)
     if relaxed_bound < tight:
         # AN INVERTED BRACKET IS NOT A BRACKET.
@@ -213,6 +224,13 @@ def analyze_mixed_bounds(*, blocks, n_module: int, d: int, q: int,
             f"bound {tight:g} <= 1: a vector this short is a degenerate "
             "target and no root-Hermite factor is defined for it"
         )
+    elif tight >= q:
+        # The same Eq.(2) check the relaxed extreme gets: a bound at or
+        # above q is not a short-vector bound, whichever end it sits at.
+        tight_verdict = (
+            f"bound {tight:.3e} >= q, so Eq.(2) cannot hold and no "
+            "estimate is meaningful"
+        )
     else:
         tight_report = analyze_msis(
             n_module=n_module, d=d, q=q, beta=tight
@@ -235,6 +253,14 @@ def analyze_mixed_bounds(*, blocks, n_module: int, d: int, q: int,
         relaxed_verdict = (
             f"bound {relaxed_bound:.3e} >= q, so Eq.(2) cannot hold and no "
             "estimate is meaningful"
+        )
+    elif relaxed_bound <= 1.0:
+        # Only reachable as the point interval tight == relaxed == 1 (the
+        # crossing gate holds relaxed >= tight > 0); the estimator's domain
+        # check would raise 'log2(beta) must be positive' here.
+        relaxed_verdict = (
+            f"bound {relaxed_bound:g} <= 1: a vector this short is a "
+            "degenerate target and no root-Hermite factor is defined for it"
         )
     else:
         relaxed_report = analyze_msis(
