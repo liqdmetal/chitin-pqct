@@ -89,21 +89,28 @@ HONEST LIMITS
    it by brute force at tiny n, where exhaustive search is feasible.
 2. A structured lattice can have unusually short vectors if the challenge
    is degenerate -- e.g. a zeta that is a zero divisor, or one with a small
-   inverse. `degenerate_challenge_check` tests for that case explicitly
-   rather than assuming genericity.
+   inverse. `degenerate_challenge_check` decides exactly whether zeta is a
+   zero divisor (the determinant of its negacyclic circulant shares a
+   factor with q). It also screens the monomials c*x^i, c in {1, -1, 2, -2},
+   for an annihilator of norm at most 2, but at odd q (every `ToyParameters`
+   q) each such monomial is a unit, so that screen can flag only zeta = 0.
+   A zero divisor whose annihilators are larger is reported by the exact
+   test and not by the screen; no small non-monomial annihilator is
+   searched for, and the small-inverse case is not tested at all.
 3. This covers S = 2. For S > 2 the lattice has dimension (S)n and the same
-   determinant argument gives sqrt-of-q growth with a larger dimension
-   factor, so the bound only improves; that is argued, not computed here.
+   determinant q^n, so the heuristic is sqrt(S*n / (2*pi*e)) * q^(1/S),
+   which shrinks as S grows once q is large: more accounts make the
+   determinant argument WEAKER, not stronger. Nothing here is computed for
+   S > 2.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .hmc import bounded_ring_element, centered_coefficients
-from .ring_commitment import RingElement, ToyParameters
+from .ring_commitment import RingElement
 
 
 class BoundError(ValueError):
@@ -120,14 +127,15 @@ class LatticeBound:
     cancellations never wrap modulo q, so the determinant plays no role.
     Ratios measured as low as 0.02.
 
-    `refuted` is True by construction so no caller can mistake this for a
-    live bound.
+    `refuted` is always True: it is not an __init__ argument, the instance
+    is frozen and `dataclasses.replace` refuses it, so no caller can build
+    a LatticeBound that claims to be a live bound.
     """
 
     ring_degree: int
     modulus: int
     accounts: int
-    refuted: bool = True
+    refuted: bool = field(default=True, init=False)
 
     @property
     def dimension(self) -> int:
@@ -250,21 +258,62 @@ def exhaustive_shortest(zeta_coeffs, n: int, q: int,
         "shortest_found": best_norm,
         "witness_d": best_d,
         "note": (
-            "brute force over ||d||_inf <= radius; the true lambda_1 could "
-            "be smaller only if it needs coefficients outside that radius, "
-            "which would make it LARGER in the d block, so this is a valid "
-            "upper bound on the minimum over this box"
+            "brute force over ||d||_inf <= radius: this is the exact minimum "
+            "over that box, and so an upper bound on the true minimum over "
+            "all nonzero d. A shorter vector outside the box would need "
+            "||d||_inf > radius, so when the box minimum is at most "
+            "radius + 1 it is the true minimum"
         ),
     }
+
+
+def _negacyclic_determinant(coeffs, n: int) -> int:
+    """Integer determinant of the negacyclic circulant of `coeffs`.
+
+    Column j holds the coefficients of coeffs * x^j in Z[x]/(x^n + 1).
+    Fraction-free (Bareiss) elimination keeps every step in the integers.
+    """
+    matrix = [
+        [coeffs[i - j] if i >= j else -coeffs[n + i - j] for j in range(n)]
+        for i in range(n)
+    ]
+    sign = 1
+    previous = 1
+    for k in range(n - 1):
+        if matrix[k][k] == 0:
+            swap = next((r for r in range(k + 1, n) if matrix[r][k] != 0),
+                        None)
+            if swap is None:
+                return 0
+            matrix[k], matrix[swap] = matrix[swap], matrix[k]
+            sign = -sign
+        pivot = matrix[k][k]
+        for i in range(k + 1, n):
+            for j in range(k + 1, n):
+                matrix[i][j] = (
+                    matrix[i][j] * pivot - matrix[i][k] * matrix[k][j]
+                ) // previous
+        previous = pivot
+    return sign * matrix[n - 1][n - 1]
 
 
 def degenerate_challenge_check(zeta: RingElement) -> dict:
     """Is this challenge degenerate enough to admit a cheap cancellation?
 
     The bound assumes a generic challenge. Two degeneracies would break it:
-    a zeta that is a zero divisor (then zeta*d = 0 for some small d, giving
-    a cancellation of norm ||d||), or a zeta with an unusually small
-    inverse. Testing for the first directly: search small d for zeta*d = 0.
+    a zeta that is a zero divisor (then zeta*d = 0 for some d, giving a
+    cancellation of norm ||d|| when d is small), or a zeta with an unusually
+    small inverse. The second is not tested.
+
+    `is_zero_divisor` decides the first exactly: R_q is finite, so zeta is
+    a zero divisor iff it is not a unit, iff the determinant of its
+    negacyclic circulant shares a factor with q. It says nothing about how
+    small an annihilator is.
+
+    `zero_divisor_found`, `annihilators` and `verdict` come from a screen
+    of the monomials c*x^i, c in {1, -1, 2, -2}. At odd q (every
+    `ToyParameters` q) each of those is a unit, so the screen can flag only
+    zeta = 0; it is not a zero-divisor test and searches no non-monomial d.
     """
     params = zeta.params
     n, q = params.n, params.q
@@ -279,7 +328,10 @@ def degenerate_challenge_check(zeta: RingElement) -> dict:
             if all(entry == 0 for entry in product):
                 annihilators.append((position, value))
 
+    determinant = _negacyclic_determinant(_centered(zeta_coeffs, q), n)
+
     return {
+        "is_zero_divisor": math.gcd(determinant, q) != 1,
         "zero_divisor_found": bool(annihilators),
         "annihilators": annihilators[:4],
         "verdict": (

@@ -26,7 +26,8 @@ arguments chosen so that each term shows: three accounts, a budget of one
 half, a budget equal to the heuristic, a dense zeta at q = 17 whose
 lexicographically first minimal witness uses the coefficient +radius, the zero
 element, which at odd q is the only element the degeneracy check can flag, and
-the zero divisor 3 at q = 9, which it must not flag. The size limit is tested on
+the zero divisor 3 at q = 9, which its monomial screen must not flag (its
+exact zero-divisor test must). The size limit is tested on
 both sides of three million with `itertools.product` replaced by an empty
 iterator, so no large search actually runs.
 """
@@ -251,6 +252,8 @@ class Degeneracy(unittest.TestCase):
             RingElement.from_coeffs((3, 0, 0, 0), params))
         self.assertEqual((report["zero_divisor_found"], report["annihilators"]),
                          (False, []))
+        # The exact test, unlike the monomial screen, does see it.
+        self.assertIs(report["is_zero_divisor"], True)
 
     def test_zero_element_is_flagged(self):
         report = degenerate_challenge_check(RingElement.zero(self.P))

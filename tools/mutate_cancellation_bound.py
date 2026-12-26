@@ -46,8 +46,8 @@ def discover_slice(target: str = TARGET) -> tuple[str, ...]:
 
 MUTANTS = (
     ("lattice_bound_not_refuted_by_default",
-     "    refuted: bool = True",
-     "    refuted: bool = False",
+     "    refuted: bool = field(default=True, init=False)",
+     "    refuted: bool = field(default=False, init=False)",
      "a LatticeBound built without the flag no longer marks itself refuted"),
     ("dimension_ignores_accounts",
      "        return self.accounts * self.ring_degree",

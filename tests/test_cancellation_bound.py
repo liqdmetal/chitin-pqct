@@ -102,16 +102,114 @@ class DegeneracyTests(unittest.TestCase):
             self.assertIn("non-degenerate", report["verdict"])
 
     def test_detects_an_actual_annihilator(self):
-        """x^n + 1 factors when q permits, so zero divisors can exist; the
-        check must catch one when present rather than assume genericity."""
+        """x^4 + 1 splits mod 17 (2^4 = 16 = -1), so x - 2 is a zero divisor:
+        (x - 2)(x^3 + 2x^2 + 4x + 8) = x^4 - 16 = x^4 + 1 = 0. Every monomial
+        c*x^i with c in {1, -1, 2, -2} is a unit at odd q, so the monomial
+        screen cannot see it; the exact test must."""
+        params = ToyParameters(n=4, q=17, k=2)
+        zeta = bounded_ring_element((-2, 1, 0, 0), params)
+        partner = bounded_ring_element((8, 4, 2, 1), params)
+        self.assertTrue(all(c == 0 for c in zeta.mul(partner).coeffs))
+        report = degenerate_challenge_check(zeta)
+        self.assertTrue(report["is_zero_divisor"])
+        self.assertFalse(report["zero_divisor_found"])
+        self.assertEqual(report["annihilators"], [])
+
+    def test_unit_is_not_a_zero_divisor(self):
+        """(1 + x^2)(1 - x^2) = 1 - x^4 = 2, a unit mod 97: no annihilator."""
         params = ToyParameters(n=4, q=97, k=2)
-        # 2*(1 + x^2) has (1 - x^2) as a partner: (1+x^2)(1-x^2) = 1-x^4
-        # and x^4 = -1, so the product is 1-(-1) = 2, not 0 -- so this is
-        # NOT an annihilator. Assert the checker does not false-positive.
         candidate = bounded_ring_element((1, 0, 1, 0), params)
-        self.assertFalse(
-            degenerate_challenge_check(candidate)["zero_divisor_found"]
-        )
+        report = degenerate_challenge_check(candidate)
+        self.assertFalse(report["zero_divisor_found"])
+        self.assertFalse(report["is_zero_divisor"])
+
+    def test_composite_modulus_zero_divisor_is_seen(self):
+        """3 is a zero divisor mod 9 (3 * 3 = 0) with no monomial annihilator."""
+        params = ToyParameters(n=4, q=9, k=1)
+        report = degenerate_challenge_check(
+            bounded_ring_element((3, 0, 0, 0), params))
+        self.assertTrue(report["is_zero_divisor"])
+        self.assertFalse(report["zero_divisor_found"])
+
+    def test_zero_element_is_a_zero_divisor(self):
+        params = ToyParameters(n=4, q=97, k=1)
+        report = degenerate_challenge_check(
+            bounded_ring_element((0, 0, 0, 0), params))
+        self.assertTrue(report["is_zero_divisor"])
+        self.assertTrue(report["zero_divisor_found"])
+
+    def test_exact_test_agrees_with_brute_force_at_tiny_size(self):
+        """At n = 2, q = 5 every zeta is checked against an exhaustive search
+        for a nonzero d with zeta*d = 0 (x^2 + 1 = (x - 2)(x + 2) mod 5)."""
+        import itertools
+        params = ToyParameters(n=2, q=5, k=1)
+        seen = set()
+        for zeta in itertools.product(range(5), repeat=2):
+            element = bounded_ring_element(zeta, params)
+            brute = any(
+                all(c == 0 for c in element.mul(
+                    bounded_ring_element(d, params)).coeffs)
+                for d in itertools.product(range(5), repeat=2) if any(d)
+            )
+            report = degenerate_challenge_check(element)
+            self.assertEqual(report["is_zero_divisor"], brute, zeta)
+            seen.add(brute)
+        self.assertEqual(seen, {True, False})
+
+    def test_docstrings_state_the_monomial_limit(self):
+        """At odd q the monomial screen can flag only zeta = 0; the docs must
+        say so rather than claim an explicit zero-divisor search."""
+        import pqct.cancellation_bound as module
+        self.assertIn("can flag only zeta = 0", " ".join(module.__doc__.split()))
+        self.assertIn("can flag only zeta = 0",
+                      " ".join(degenerate_challenge_check.__doc__.split()))
+
+
+class DocumentedClaimTests(unittest.TestCase):
+    """Claims in the module text that a reader would otherwise trust."""
+
+    def test_heuristic_shrinks_as_accounts_grow(self):
+        """q^(1/S) dominates, so more accounts give a SMALLER estimate."""
+        estimates = [paper_bound(s).gaussian_heuristic for s in (2, 3, 4)]
+        self.assertGreater(estimates[0], estimates[1])
+        self.assertGreater(estimates[1], estimates[2])
+        import pqct.cancellation_bound as module
+        text = " ".join(module.__doc__.split())
+        self.assertNotIn("only improves", text)
+        self.assertIn("shrinks as S grows", text)
+
+    def test_refuted_cannot_be_overridden(self):
+        import dataclasses
+        with self.assertRaises(TypeError):
+            LatticeBound(64, 12289, 2, refuted=False)
+        with self.assertRaises(TypeError):
+            LatticeBound(64, 12289, 2, False)
+        with self.assertRaises(ValueError):
+            dataclasses.replace(paper_bound(), refuted=False)
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            paper_bound().refuted = False
+        self.assertIs(LatticeBound(64, 12289, 2).refuted, True)
+
+    def test_brute_force_note_calls_its_result_the_box_minimum(self):
+        note = exhaustive_shortest((3, 1, 0, 5), 4, 17)["note"]
+        self.assertIn("exact minimum", note)
+        self.assertIn("upper bound on the true minimum", note)
+        self.assertNotIn("upper bound on the minimum over this box", note)
+
+    def test_every_import_is_used(self):
+        import ast
+        import pathlib
+        import pqct.cancellation_bound as module
+        tree = ast.parse(pathlib.Path(module.__file__).read_text("utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                if getattr(node, "module", None) == "__future__":
+                    continue
+                for alias in node.names:
+                    imported.add((alias.asname or alias.name).split(".")[0])
+        used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        self.assertEqual(sorted(imported - used), [])
 
 
 class HonestyTests(unittest.TestCase):
