@@ -15,12 +15,23 @@ rest of the chain, so a wraparound anywhere else cannot hide:
   * the response  f_j = x*c_j + d_j
   * the f_0 reconstruction  f_0 = -sum_{j>=1} 2^j f_j
   * the weighted column sum  sum_j 2^j c_j
-  * the randomness aggregation  r_c = sum_i lambda_i r_{b,i}
-  * the z response  z = x*r_c + r_d
+  * the z response  z = x*r_c + r_d, where the randomness aggregation
+    r_c = sum_i lambda_i r_{b,i} is computed over Z and enters ONLY through
+    this record (r_c has no observation of its own)
 
 For each it records the unreduced integer value, the R_q value, whether they
 AGREE after canonical reduction, and whether the integer value stayed inside
-the centered mod-q window. "Agrees but overflowed" is the interesting case:
+the centered mod-q window (exactly q residues wide, -(q-1)//2 .. q//2, the
+range `centered_coefficients` maps onto). Two records have no R_q
+computation behind them: the two weighted sums record the claimed target
+zero as their ring value, so agreement there means "zero mod q", and
+agreement plus the window means EXACTLY zero over Z. The f_0 reconstruction
+is compared with x*c_0 + d_0, which is itself an integer value, so that
+expression gets its own record (`f0_expected`) and its own window check.
+
+Every ring element must live on the report's modulus q, the openings must
+all have the same width, and there must be one lambda per opening; anything
+else is refused with `Protocol5TraceError`. "Agrees but overflowed" is the interesting case:
 it means the R_q check passed while the integer statement was false, which
 is exactly the cheat Protocol 5 exists to stop.
 
@@ -93,14 +104,33 @@ def _canonical(values: Sequence[int], q: int) -> Poly:
     return tuple(value % q for value in values)
 
 
+def _centered_mod(values: Sequence[int], q: int) -> Poly:
+    """Reduce integers mod q onto the centered representatives."""
+    return tuple(
+        value % q if value % q <= q // 2 else value % q - q for value in values
+    )
+
+
 def _in_centered_window(values: Sequence[int], q: int) -> bool:
     """True when every coefficient fits the centered interval for q.
 
+    The interval is the one `centered_coefficients` maps onto: exactly q
+    residues, -(q-1)//2 .. q//2, so at even q it admits q/2 but not -q/2.
     Outside it, reduction mod q changes the value, so an R_q identity can
     hold while the integer identity does not.
     """
-    half = q // 2
-    return all(-half <= value <= half for value in values)
+    low = -((q - 1) // 2)
+    high = q // 2
+    return all(low <= value <= high for value in values)
+
+
+def _check_modulus(elements, q: int) -> None:
+    """Refuse ring elements whose modulus is not the report's q."""
+    for element in elements:
+        if element.params.q != q:
+            raise Protocol5TraceError(
+                f"ring element modulus {element.params.q} is not the trace q {q}"
+            )
 
 
 @dataclass(frozen=True)
@@ -202,6 +232,7 @@ def trace_cycle_mask(mask: Sequence[RingElement], q: int) -> Observation:
     """
     if not mask:
         raise Protocol5TraceError("mask must not be empty")
+    _check_modulus(mask, q)
     n = len(mask[0].coeffs)
     total = _zero(n)
     for index, element in enumerate(mask):
@@ -230,6 +261,13 @@ def trace_protocol5(
     """
     if not mask or not response_tail:
         raise Protocol5TraceError("mask and response tail must not be empty")
+    if len(lambdas) != len(openings):
+        raise Protocol5TraceError("need exactly one lambda per opening")
+    if any(len(opening) != len(openings[0]) for opening in openings):
+        raise Protocol5TraceError("openings must all have the same width")
+    _check_modulus((challenge,), q)
+    for group in (mask, response_tail, mask_randomness, response_z, *openings):
+        _check_modulus(group, q)
     n = len(mask[0].coeffs)
     report = Protocol5TraceReport(q=q)
     x_int = _center(challenge)
@@ -241,6 +279,7 @@ def trace_protocol5(
     report.record("cycle_mask_weighted_sum", total, _zero(n))
 
     # 2. Weighted column sum: sum_j 2^j c_j == 0 over Z for a conserving tx.
+    #    Like the mask sum, its ring value is the claimed target zero.
     column_sum = 0
     for index, value in enumerate(columns):
         column_sum += (1 << index) * int(value)
@@ -266,6 +305,8 @@ def trace_protocol5(
     c0_poly = (int(columns[0]),) + (0,) * (n - 1) if columns else _zero(n)
     expected_f0 = _add(_mul(x_int, c0_poly), _center(mask[0]))
     report.record("f0_reconstruction", reconstructed, expected_f0)
+    # x*c_0 + d_0 is an integer value too: give it its own window check.
+    report.record("f0_expected", expected_f0, _centered_mod(expected_f0, q))
 
     # 5. Randomness aggregation r_c = sum_i lambda_i r_{b,i} over Z.
     if openings:

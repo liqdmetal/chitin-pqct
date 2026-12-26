@@ -96,6 +96,8 @@ FULL = [
     Observation("response_f2", (0, -1, 0, 5), (-5, 0, 2, 0), Q),
     # x*3 + d0 = (3,-3,0,6) + (1,0,-2,0)
     Observation("f0_reconstruction", F0_RECONSTRUCTED, (4, -3, -2, 6), Q),
+    # x*c_0 + d_0 again, with its own window; it is in range and agrees.
+    Observation("f0_expected", (4, -3, -2, 6), (4, -3, -2, 6), Q),
     Observation("response_z0", Z0, (5, -2, 1, 0), Q),
     Observation("response_z1", Z1, (-8, 0, -8, 0), Q),
 ]
@@ -114,7 +116,7 @@ def obs_summary(name, agrees, in_window, max_abs):
 
 FULL_SUMMARY = {
     "q": 17,
-    "recorded": 7,
+    "recorded": 8,
     "all_agree_mod_q": False,
     "any_overflow": True,
     "safe": False,
@@ -132,6 +134,7 @@ FULL_SUMMARY = {
         obs_summary("response_f1", True, True, 5),
         obs_summary("response_f2", False, True, 5),
         obs_summary("f0_reconstruction", False, False, 18),
+        obs_summary("f0_expected", True, True, 6),
         obs_summary("response_z0", False, True, 8),
         obs_summary("response_z1", True, False, 9),
     ],
@@ -261,7 +264,7 @@ class TraceProtocol5Tests(unittest.TestCase):
             run(response_tail=())
 
     def test_mask_shorter_than_tail_stops_the_responses(self):
-        report = run(columns=(1, 0, -1, 2), mask=MASK[:3], openings=())
+        report = run(columns=(1, 0, -1, 2), mask=MASK[:3], openings=(), lambdas=())
         self.assertEqual(
             report.observations,
             [
@@ -275,25 +278,27 @@ class TraceProtocol5Tests(unittest.TestCase):
                 Observation("response_f2", (-2, 1, 0, 1), (-5, 0, 2, 0), Q),
                 # x*1 + d0 = (1,-1,0,2) + (1,0,-2,0)
                 Observation("f0_reconstruction", F0_RECONSTRUCTED, (2, -1, -2, 2), Q),
+                Observation("f0_expected", (2, -1, -2, 2), (2, -1, -2, 2), Q),
             ],
         )
 
     def test_no_columns(self):
-        report = run(columns=(), openings=())
+        report = run(columns=(), openings=(), lambdas=())
         self.assertEqual(
             report.observations,
             [
                 Observation("cycle_mask_weighted_sum", CYCLE_SUM, ZERO, Q),
                 Observation("column_weighted_sum", ZERO, ZERO, Q),
                 Observation("f0_reconstruction", F0_RECONSTRUCTED, (1, 0, -2, 0), Q),
+                Observation("f0_expected", (1, 0, -2, 0), (1, 0, -2, 0), Q),
             ],
         )
 
     def test_z_needs_both_mask_randomness_and_response(self):
         report = run(mask_randomness=MASK_RANDOMNESS[:1])
-        self.assertEqual(report.observations, FULL[:6])
+        self.assertEqual(report.observations, FULL[:7])
         report = run(response_z=RESPONSE_Z[:1])
-        self.assertEqual(report.observations, FULL[:6])
+        self.assertEqual(report.observations, FULL[:7])
 
 
 if __name__ == "__main__":

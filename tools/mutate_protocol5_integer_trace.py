@@ -91,18 +91,18 @@ MUTANTS = (
      "    return tuple(abs(value) % q for value in values)",
      "canonical reduction drops the sign, so -1 no longer reduces to q-1"),
     ("window_half_shrunk",
-     "    half = q // 2\n"
-     "    return all",
-     "    half = q // 2 - 1\n"
-     "    return all",
-     "the centered window excludes the values plus and minus q//2"),
+     "    low = -((q - 1) // 2)\n"
+     "    high = q // 2",
+     "    low = -((q - 1) // 2) + 1\n"
+     "    high = q // 2 - 1",
+     "the centered window excludes both of its end values"),
     ("window_lower_strict",
-     "    return all(-half <= value <= half for value in values)",
-     "    return all(-half < value <= half for value in values)",
-     "the value -q//2 is counted as outside the centered window"),
+     "    return all(low <= value <= high for value in values)",
+     "    return all(low < value <= high for value in values)",
+     "the value -(q-1)//2 is counted as outside the centered window"),
     ("window_upper_strict",
-     "    return all(-half <= value <= half for value in values)",
-     "    return all(-half <= value < half for value in values)",
+     "    return all(low <= value <= high for value in values)",
+     "    return all(low <= value < high for value in values)",
      "the value q//2 is counted as outside the centered window"),
     ("agrees_compares_integer_with_itself",
      "        return _canonical(self.integer_value, self.q) == _canonical(\n"
