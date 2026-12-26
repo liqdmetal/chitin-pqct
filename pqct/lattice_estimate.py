@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import log2, pi, e
+from numbers import Integral
 
 
 class LatticeEstimateError(ValueError):
@@ -40,7 +41,9 @@ def beta_from_delta(delta: float, *, lo: float = 50.0, hi: float = 200000.0) -> 
     is monotonic and considered valid (see delta_from_beta docstring); the
     function is non-monotonic and asymptotically invalid below that.
     """
-    if delta <= 1.0:
+    # Written as "not >" so a nan delta is refused here: every comparison
+    # with nan is false, and the bisection would otherwise return beta=50.
+    if not delta > 1.0:
         raise LatticeEstimateError("delta must exceed 1.0")
     if lo < 50.0:
         raise LatticeEstimateError(
@@ -48,12 +51,17 @@ def beta_from_delta(delta: float, *, lo: float = 50.0, hi: float = 200000.0) -> 
         )
     if delta_from_beta(hi) > delta:
         raise LatticeEstimateError(
-            "delta too large for search range; increase hi"
+            "delta too small for search range (would need beta>hi); increase hi"
         )
     if delta_from_beta(lo) < delta:
+        if delta_from_beta(50.0) < delta:
+            raise LatticeEstimateError(
+                "delta too large for beta>=50 domain (would need beta<50, "
+                "where the Chen-Nguyen approximation is not monotonic/valid)"
+            )
         raise LatticeEstimateError(
-            "delta too large for beta>=50 domain (would need beta<50, "
-            "where the Chen-Nguyen approximation is not monotonic/valid)"
+            f"delta too large for search range (would need 50<=beta<lo={lo!r}); "
+            "decrease lo"
         )
     for _ in range(200):
         mid = (lo + hi) / 2.0
@@ -120,7 +128,14 @@ def estimate_sis_hardness(
     verified tool such as the Albrecht/Player/Scott `lattice-estimator`,
     and it ignores many refinements that tool includes (e.g. dual attacks,
     hybrid attacks, BKZ 2.0 simulators, exact GSA slope).
+
+    n, d, q and beta_bound must be integers (bool is refused). A float rank
+    such as nan or 2.5 is not a lattice dimension, and nan passes every
+    ordering gate below because each comparison with it is false.
     """
+    for name, value in (("n", n), ("d", d), ("q", q), ("beta_bound", beta_bound)):
+        if isinstance(value, bool) or not isinstance(value, Integral):
+            raise LatticeEstimateError(f"{name} must be an integer, got {value!r}")
     if n <= 0 or d <= 0 or q <= 2:
         raise LatticeEstimateError("n, d, q must be positive with q>2")
     if beta_bound <= 0:
@@ -139,9 +154,8 @@ def estimate_sis_hardness(
             "no hardness estimate is meaningful"
         )
     log2_beta = log2(float(beta_bound))
+    # n, d >= 1 and q >= 3 are integers here, so denominator >= 4*log2(3) > 0.
     denominator = 4.0 * n * d * log2(float(q))
-    if denominator <= 0:
-        raise LatticeEstimateError("invalid n/d/q for hardness estimate")
     required_log2_delta = (log2_beta ** 2) / denominator
     required_delta = 2.0 ** required_log2_delta
     max_beta = 200000.0

@@ -13,14 +13,12 @@ weak-parameter refusal, nor an instance whose blocksize lies between 50 and
 60. The solver's search bounds, its defaults and its precision are never
 probed. Only two gates are met at their boundary (a zero norm bound, and a
 bound equal to q, whose "trivially easy" message is read); a rank of 0 is
-refused without its message being read, so any LatticeEstimateError passes,
-including the one the denominator guard would raise if the rank gate let 0
-through. A modulus of 2, a
+refused without its message being read, so any LatticeEstimateError passes.
+A modulus of 2, a
 blocksize of 1 or 0, a delta of 1.0, a search floor below 50, and a delta
 equal to the factor at a search bound are never tried, and the out-of-domain
 delta that is tried is matched without its message. The default model of
-`core_svp_bits` is never used. With the module intact nothing reaches the
-denominator guard, a
+`core_svp_bits` is never used. With the module intact nothing reaches a
 norm bound of 1, a modulus of 3, a norm bound of q-1, or a required delta
 that ties the factor at blocksize 200000 or 50, and nothing tries to
 assign to a field of the frozen dataclass.
@@ -38,10 +36,12 @@ branch shows:
     exchange of the two shows;
   * a norm bound of 1, whose required delta is exactly 1.0, so the instance
     is capped whatever its size;
-  * ranks chosen in floating point so that the required delta equals, bit
-    for bit, the factor at blocksize 200000 (which is capped) or at
-    blocksize 50 (which is refused), and ranks of 1e-200 whose product
-    underflows to a zero denominator;
+  * a required delta that equals, bit for bit, the factor at blocksize
+    200000 (which is capped) or at blocksize 50 (which is refused); the
+    ranks are integers, so the tie is made by serving the module a
+    delta_from_beta that returns the instance's own required delta at that
+    one blocksize, and a nan or fractional norm bound, which the integer
+    gate refuses;
   * an instance (n=d=4, q=12289, bound 14) whose blocksize lies between
     50 and 60, and one (n=d=4, q=257, bound 8) whose blocksize lies between
     40 and 50 and must be refused;
@@ -50,9 +50,12 @@ branch shows:
 """
 
 import dataclasses
+import inspect
 import math
 import unittest
+from unittest import mock
 
+from pqct import lattice_estimate as _module
 from pqct.lattice_estimate import (
     LatticeEstimateError,
     SISHardnessEstimate,
@@ -216,26 +219,33 @@ class EstimateTests(unittest.TestCase):
         self.assertEstimate(estimate_sis_hardness(3, 5, 257, 1),
                             self.capped(3, 5, 257, 1, 1.0))
 
+    def tie_at(self, beta, tie):
+        """Serve a delta_from_beta that returns `tie` exactly at `beta`."""
+        real = _module.delta_from_beta
+
+        def served(b):
+            return tie if b == beta else real(b)
+        return mock.patch.object(_module, "delta_from_beta", served)
+
     def test_required_delta_tying_the_cap_is_capped(self):
-        tie = delta_from_beta(200000.0)
-        self.assertAlmostEqual(tie, 1.0000234210472051, places=15)
-        n = 195.45284301856105
-        # Precondition on the input: the required delta hits the tie exactly.
-        self.assertEqual(eq2_delta(n, 7, 12289, 3), tie)
-        self.assertEstimate(estimate_sis_hardness(n, 7, 12289, 3),
-                            self.capped(n, 7, 12289, 3, tie))
+        tie = eq2_delta(16, 40, 12289, 600)
+        self.assertGreater(tie, delta_from_beta(200000.0))
+        with self.tie_at(200000.0, tie):
+            got = estimate_sis_hardness(16, 40, 12289, 600)
+        self.assertEstimate(got, self.capped(16, 40, 12289, 600, tie))
 
     def test_required_delta_tying_the_floor_is_refused(self):
-        tie = delta_from_beta(50.0)
-        self.assertAlmostEqual(tie, 1.0120648635548530, places=15)
-        n = 0.3817047612539661
-        self.assertEqual(eq2_delta(n, 7, 12289, 3), tie)
-        with self.assertRaisesRegex(LatticeEstimateError, "beta_bound too large"):
-            estimate_sis_hardness(n, 7, 12289, 3)
+        tie = eq2_delta(16, 40, 12289, 600)
+        self.assertLess(tie, delta_from_beta(50.0))
+        with self.tie_at(50.0, tie):
+            with self.assertRaisesRegex(LatticeEstimateError, "beta_bound too large"):
+                estimate_sis_hardness(16, 40, 12289, 600)
 
-    def test_underflowing_denominator_is_refused(self):
-        with self.assertRaisesRegex(LatticeEstimateError, "invalid n/d/q"):
-            estimate_sis_hardness(1e-200, 1e-200, 257, 10)
+    def test_non_integer_norm_bound_is_refused(self):
+        for bound in (math.nan, 10.5, 10.0):
+            with self.assertRaisesRegex(LatticeEstimateError,
+                                        "^beta_bound must be an integer"):
+                estimate_sis_hardness(16, 40, 12289, bound)
 
     def test_smallest_modulus_and_largest_bound_are_accepted(self):
         self.assertEstimate(estimate_sis_hardness(3, 5, 3, 2),
@@ -274,6 +284,73 @@ class EstimateTests(unittest.TestCase):
         got = estimate_sis_hardness(16, 40, 12289, 600)
         with self.assertRaises(dataclasses.FrozenInstanceError):
             got.bkz_blocksize = 1.0
+
+
+class ReviewFindingsTests(unittest.TestCase):
+    """Defects the 2026-12-25 review measured, each pinned after its fix."""
+
+    def test_nan_rank_is_refused_not_estimated(self):
+        # Before the fix this returned required delta nan, blocksize 50,
+        # 14.6 classical bits, not flagged as a lower bound.
+        with self.assertRaisesRegex(LatticeEstimateError, "n must be an integer"):
+            estimate_sis_hardness(n=math.nan, d=64, q=12289, beta_bound=100)
+
+    def test_nan_norm_bound_is_refused(self):
+        with self.assertRaisesRegex(LatticeEstimateError,
+                                    "beta_bound must be an integer"):
+            estimate_sis_hardness(n=8, d=64, q=12289, beta_bound=math.nan)
+
+    def test_fractional_and_bool_inputs_are_refused(self):
+        cases = (
+            ((2.5, 64, 12289, 100), "^n must be an integer"),
+            ((8, 64.0, 12289, 100), "^d must be an integer"),
+            ((8, 64, 12289.0, 100), "^q must be an integer"),
+            ((8, 64, 12289, 100.5), "^beta_bound must be an integer"),
+            ((True, 64, 12289, 100), "^n must be an integer"),
+            ((8, 64, 12289, True), "^beta_bound must be an integer"),
+            ((1e-200, 1e-200, 257, 10), "^n must be an integer"),
+        )
+        for args, msg in cases:
+            with self.assertRaisesRegex(LatticeEstimateError, msg, msg=args):
+                estimate_sis_hardness(*args)
+
+    def test_nan_delta_is_refused_by_the_solver(self):
+        # Before the fix the bisection returned blocksize 50 for a nan delta.
+        with self.assertRaisesRegex(LatticeEstimateError, "delta must exceed 1.0"):
+            beta_from_delta(math.nan)
+
+    def test_delta_below_ceiling_factor_is_called_too_small(self):
+        # This delta is SMALLER than the factor at hi; the message used to
+        # call it "too large".
+        delta = delta_from_beta(400000.0)
+        with self.assertRaises(LatticeEstimateError) as caught:
+            beta_from_delta(delta)
+        message = str(caught.exception)
+        self.assertIn("delta too small", message)
+        self.assertNotIn("too large", message)
+        self.assertIn("increase hi", message)
+
+    def test_blocksize_between_fifty_and_lo_names_lo(self):
+        # Block size 70 lies in the valid domain but below a caller's lo=100.
+        delta = delta_from_beta(70.0)
+        with self.assertRaises(LatticeEstimateError) as caught:
+            beta_from_delta(delta, lo=100.0)
+        message = str(caught.exception)
+        self.assertNotIn("beta<50", message)
+        self.assertIn("decrease lo", message)
+        # A delta that needs beta < 50 still gets the domain message.
+        with self.assertRaisesRegex(LatticeEstimateError, "would need beta<50"):
+            beta_from_delta(1.2, lo=100.0)
+
+    def test_integer_ranks_cannot_reach_a_non_positive_denominator(self):
+        # The old `denominator <= 0` guard was reachable only through
+        # underflowing float ranks; with integer ranks the smallest
+        # denominator is 4*1*1*log2(3) > 0, and the guard is gone.
+        source = inspect.getsource(_module.estimate_sis_hardness)
+        self.assertNotIn("denominator <= 0", source)
+        # The smallest admissible instance reaches the weak-parameter gate.
+        with self.assertRaisesRegex(LatticeEstimateError, "beta_bound too large"):
+            estimate_sis_hardness(1, 1, 3, 2)
 
 
 if __name__ == "__main__":
