@@ -11,7 +11,13 @@ from itertools import product
 from typing import Sequence
 
 
+def _require_modulus(q: int) -> None:
+    if q < 2:
+        raise ValueError("modulus q must be at least 2")
+
+
 def negacyclic_mul(left: Sequence[int], right: Sequence[int], q: int) -> tuple[int, ...]:
+    _require_modulus(q)
     if len(left) != len(right) or not left:
         raise ValueError("polynomial dimensions must match")
     n = len(left)
@@ -25,7 +31,8 @@ def negacyclic_mul(left: Sequence[int], right: Sequence[int], q: int) -> tuple[i
 
 
 def add(left: Sequence[int], right: Sequence[int], q: int) -> tuple[int, ...]:
-    if len(left) != len(right):
+    _require_modulus(q)
+    if not left or len(left) != len(right):
         raise ValueError("vector dimensions must match")
     return tuple((a + b) % q for a, b in zip(left, right))
 
@@ -37,9 +44,12 @@ def matrix_commit(
     message: Sequence[Sequence[int]],
     q: int,
 ) -> tuple[tuple[int, ...], ...]:
+    _require_modulus(q)
     rows = len(gr)
     if rows == 0 or len(gm) != rows:
         raise ValueError("matrix row dimensions differ")
+    if not randomness:
+        raise ValueError("randomness vector is empty")
     result = []
     for row in range(rows):
         if len(gr[row]) != len(randomness) or len(gm[row]) != len(message):
@@ -54,10 +64,17 @@ def matrix_commit(
 
 
 def exhaustive_scalar_relations(width: int, modulus: int) -> tuple[tuple[int, ...], ...]:
-    """Enumerate exact weighted-zero vectors for tiny bounded tests."""
+    """Enumerate exact weighted-zero vectors for tiny bounded tests.
+
+    Each coordinate ranges over the `modulus` centred residues
+    -(modulus // 2) .. (modulus - 1) // 2, exactly `modulus` values for odd and
+    even moduli alike. The weighted sum sum(2**i * v[i]) must be exactly zero
+    over the integers; it is not reduced modulo `modulus`, which only sets the
+    coefficient range.
+    """
     if width <= 0 or modulus <= 2:
         raise ValueError("invalid exhaustive dimensions")
     return tuple(
-        values for values in product(range(-(modulus // 2), modulus // 2 + 1), repeat=width)
+        values for values in product(range(-(modulus // 2), (modulus - 1) // 2 + 1), repeat=width)
         if sum((1 << index) * value for index, value in enumerate(values)) == 0
     )

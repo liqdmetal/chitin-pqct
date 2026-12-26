@@ -164,9 +164,10 @@ class ExhaustiveRelationTests(unittest.TestCase):
         ])
 
     def test_width_two(self):
-        # Modulus 4 and modulus 5 both give the range -2..2.
+        # Modulus 5 gives the range -2..2; modulus 4 gives its four centred
+        # residues -2..1, so (2, -1) is not enumerated.
         self.assertEqual(sorted(exhaustive_scalar_relations(2, 5)), [(-2, 1), (0, 0), (2, -1)])
-        self.assertEqual(sorted(exhaustive_scalar_relations(2, 4)), [(-2, 1), (0, 0), (2, -1)])
+        self.assertEqual(sorted(exhaustive_scalar_relations(2, 4)), [(-2, 1), (0, 0)])
 
     def test_smallest_valid_arguments(self):
         self.assertEqual(sorted(exhaustive_scalar_relations(2, 3)), [(0, 0)])
