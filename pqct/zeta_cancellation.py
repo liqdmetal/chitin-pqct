@@ -59,7 +59,12 @@ class CancellationError(ValueError):
 
 @dataclass(frozen=True)
 class CancellationResult:
-    """Whether small cancelling deviations were found for a known zeta."""
+    """A constructed cancellation for a known zeta, and whether it fits the budget.
+
+    `found` is the re-check that the constructed deviations really cancel in
+    the aggregate; `trivial_cancellation` builds them so that they do, so it
+    is True for every nonzero zeta. It is a construction, not a hunt.
+    """
 
     accounts: int
     zeta_known: bool
@@ -91,31 +96,43 @@ class CancellationResult:
                 "known: small deviations cancel in the aggregate, so "
                 "security rests entirely on the per-account equations"
                 if self.exploitable else
-                "no small cancellation found by this search; the aggregate "
-                "check retains some soundness even with zeta known "
-                "(NOT a proof -- absence of a found attack is not security)"
+                "the constructed cancellation d_0 = -zeta*d_1 does not pass "
+                "the norm gate here; the aggregate check retains some "
+                "soundness against it even with zeta known (NOT a proof -- "
+                "only this one construction was tried, and a shorter "
+                "cancellation may exist)"
             ),
         }
 
 
 def trivial_cancellation(zeta: RingElement, accounts: int,
                          norm_budget: int = 1) -> CancellationResult:
-    """The simplest cancellation: alternating deviations for S = 2.
+    """The simplest cancellation, built by construction: d_0 = -zeta, d_1 = 1.
 
     For two accounts the aggregate is d_0 + zeta*d_1. Choosing
     d_1 = 0 and d_0 = 0 is the trivial zero solution and proves nothing, so
-    the search is for NONZERO deviations.
+    the deviations must be NONZERO.
 
     For S = 2 a nonzero cancellation needs d_0 = -zeta*d_1. That is
-    computable directly -- no search required -- but the product zeta*d_1
+    computable directly, with nothing to hunt for, so the result's `found`
+    re-checks the construction and is True for every nonzero zeta. Any
+    further accounts get zero deviations. The product zeta*d_1
     is generally NOT small: multiplying by a sparse challenge with
-    coefficients +-p inflates the norm by roughly p*w. So the interesting
+    coefficients +-p raises the infinity norm of d_1 = 1 to p. So the interesting
     question is not whether a cancellation EXISTS (it always does) but
     whether one exists inside the verifier's norm budget.
+
+    A zero zeta is refused: it is no challenge, since it drops every account
+    after the first from the aggregate.
     """
     if accounts < 2:
         raise CancellationError("need at least two accounts to cancel")
     params = zeta.params
+    if not any(zeta.coeffs):
+        raise CancellationError(
+            "zeta must be nonzero: a zero challenge drops every account "
+            "after the first from the aggregate"
+        )
 
     # Smallest possible nonzero deviation on the second account.
     unit = bounded_ring_element((1,) + (0,) * (params.n - 1), params)
@@ -151,14 +168,14 @@ def trivial_cancellation(zeta: RingElement, accounts: int,
 
 
 def norm_inflation_factor(zeta: RingElement) -> dict:
-    """How much does multiplying by zeta inflate a unit deviation?
+    """How much does multiplying by zeta inflate the unit deviation d_1 = 1?
 
-    This is the quantity that decides the attack. A sparse challenge with w
-    nonzero coefficients of magnitude p inflates an infinity-norm-1 input
-    to roughly p (per coefficient) and its L2 norm by ~p*sqrt(w). If the
-    verifier's budget is far below that, forced cancellations are always
-    out of bounds and the aggregate check keeps its soundness even with
-    zeta public.
+    This is the quantity that decides the cheapest cancellation. The unit
+    deviation is the ring identity, so the product is zeta itself and the
+    reported inflation equals zeta's own peak coefficient by construction;
+    the product is computed anyway as a check on the ring arithmetic. Only
+    infinity norms are reported. If the verifier's budget is below the
+    peak, the forced cancellation d_0 = -zeta is out of bounds.
     """
     params = zeta.params
     unit = bounded_ring_element((1,) + (0,) * (params.n - 1), params)
@@ -187,7 +204,7 @@ def norm_inflation_factor(zeta: RingElement) -> dict:
 
 
 def assessment(zeta: RingElement, norm_budget: int = 1) -> dict:
-    """Combine the search and the inflation bound into one finding."""
+    """Combine the constructed cancellation and its inflation into one finding."""
     result = trivial_cancellation(zeta, accounts=2, norm_budget=norm_budget)
     inflation = norm_inflation_factor(zeta)
 

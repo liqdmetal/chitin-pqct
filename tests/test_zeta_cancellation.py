@@ -16,6 +16,7 @@ from pqct.ring_challenge import challenge_ring_element
 from pqct.ring_commitment import RingElement, ToyParameters
 from pqct.zeta_cancellation import (
     CancellationError,
+    CancellationResult,
     assessment,
     norm_inflation_factor,
     trivial_cancellation,
@@ -124,6 +125,62 @@ class HonestyTests(unittest.TestCase):
     def test_negative_result_is_not_called_security(self):
         result = trivial_cancellation(self.zeta, accounts=2, norm_budget=1)
         self.assertIn("NOT a proof", result.summary()["verdict"])
+
+
+class ReviewFindingsTests(unittest.TestCase):
+    """The four code findings of the adversarial review, fixed 2026-12-25."""
+
+    def setUp(self):
+        self.params = ToyParameters(n=8, q=12289, k=5)
+
+    def test_zero_zeta_is_refused_not_assessed_exploitable(self):
+        """A zero zeta is no challenge: it drops every account after the
+        first from the aggregate. It used to be assessed as exploitable at
+        the default budget; it is now malformed input."""
+        zero = RingElement.zero(self.params)
+        with self.assertRaisesRegex(CancellationError, r"^zeta must be nonzero"):
+            trivial_cancellation(zero, accounts=2)
+        with self.assertRaisesRegex(CancellationError, r"^zeta must be nonzero"):
+            assessment(zero)
+
+    def test_a_nonzero_zeta_with_a_zero_constant_term_is_accepted(self):
+        zeta = RingElement.from_coeffs((0, 0, 0, 0, 0, 0, 0, 3), self.params)
+        self.assertTrue(trivial_cancellation(zeta, accounts=2).found)
+
+    def test_the_cancellation_is_described_as_a_construction_not_a_search(self):
+        """`found` re-checks a cancellation built by construction, so it is
+        True for every nonzero zeta; nothing is searched for."""
+        verdict = trivial_cancellation(
+            challenge_ring_element(
+                sample_sparse_challenge(b"construction", self.params, 4, 8)
+            ),
+            accounts=2,
+        ).summary()["verdict"]
+        self.assertNotIn("search", verdict)
+        self.assertIn("constructed", verdict)
+        self.assertIn("NOT a proof", verdict)
+        for text in (trivial_cancellation.__doc__, CancellationResult.__doc__,
+                     assessment.__doc__):
+            self.assertNotIn("search", text)
+        self.assertIn("construction", trivial_cancellation.__doc__)
+
+    def test_inflation_is_zetas_peak_because_the_unit_is_the_identity(self):
+        """The unit deviation is the ring identity, so the product is zeta
+        itself and the inflation equals zeta's peak by construction. The
+        docstring says so and no longer claims an L2 growth it never
+        computes."""
+        for coeffs in ((3, 0, -5, 0, 2, 0, 0, 1), (0, -9, 0, 0, 4, 0, 0, 0),
+                       (1, 1, 1, 1, 1, 1, 1, 1)):
+            report = norm_inflation_factor(
+                RingElement.from_coeffs(coeffs, self.params)
+            )
+            self.assertEqual(report["inflation"], report["zeta_peak_coefficient"])
+            self.assertEqual(report["product_infinity_norm"],
+                             report["zeta_peak_coefficient"])
+        doc = norm_inflation_factor.__doc__
+        self.assertIn("identity", doc)
+        self.assertNotIn("L2", doc)
+        self.assertNotIn("sqrt(w)", doc)
 
 
 if __name__ == "__main__":

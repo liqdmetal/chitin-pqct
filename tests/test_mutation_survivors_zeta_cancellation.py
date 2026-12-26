@@ -51,9 +51,11 @@ VERDICT_YES = (
     "security rests entirely on the per-account equations"
 )
 VERDICT_NO = (
-    "no small cancellation found by this search; the aggregate "
-    "check retains some soundness even with zeta known "
-    "(NOT a proof -- absence of a found attack is not security)"
+    "the constructed cancellation d_0 = -zeta*d_1 does not pass "
+    "the norm gate here; the aggregate check retains some "
+    "soundness against it even with zeta known (NOT a proof -- "
+    "only this one construction was tried, and a shorter "
+    "cancellation may exist)"
 )
 INTERPRETATION = (
     "a forced cancellation d_0 = -zeta*d_1 inflates the deviation "
