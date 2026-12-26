@@ -455,5 +455,47 @@ class WitnessDefectsAreNamedTests(unittest.TestCase):
                     run(self.sq, p=p, w=w)
 
 
+class PublishedChallengesAreVerifiedTests(unittest.TestCase):
+    """The verifier's verdict covers the published zeta and x.
+
+    From the adversarial review: the wrapper derived x a second time, fed it
+    to the rejection step and published it, but never handed it to the
+    verifier, so a wrapper-side x that differed from the x inside the proof
+    was published and used for the rejection decision unseen. The wrapper now
+    passes its zeta and x to the verifier, which refuses either one if it
+    differs from its own Fiat-Shamir derivation. Both tests fail on the module
+    as it stood at 1417fc8.
+    """
+
+    def setUp(self):
+        self.sq = Square()
+
+    def test_verifier_is_handed_the_published_zeta_and_x(self):
+        seen = []
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs)
+            return verify_protocol1_ring(*args, **kwargs)
+
+        with mock.patch.object(M, "verify_protocol1_ring", side_effect=spy):
+            got = run(self.sq, max_attempts=512)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].get("zeta"), got.zeta)
+        self.assertEqual(seen[0].get("challenge_x"), got.x)
+        self.assertNotIn("enforce_fiat_shamir", seen[0])
+
+    def test_a_wrapper_x_that_differs_from_the_proof_is_refused(self):
+        real = M._derive_x
+
+        def off_by_one(*args, **kwargs):
+            return real(*args, **kwargs).add(el(1))
+
+        with mock.patch.object(M, "_derive_x", side_effect=off_by_one):
+            with self.assertRaisesRegex(
+                    SampledProtocol1Error,
+                    "^accepted transcript failed independent verification$"):
+                run(self.sq, max_attempts=512)
+
+
 if __name__ == "__main__":
     unittest.main()

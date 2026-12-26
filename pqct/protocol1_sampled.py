@@ -123,7 +123,10 @@ def prove_protocol1_ring_sampled(
 
     The transcript is accepted only when both paper-shaped rejection stages
     pass, the declared verifier norm bounds pass, and the independent verifier
-    accepts the resulting proof. Every attempt uses a domain-separated XOF
+    accepts the resulting proof. The verifier is handed the published zeta and
+    x and refuses either one that differs from its own Fiat-Shamir
+    derivation, so its verdict also covers the x that fed the rejection
+    decision. Every attempt uses a domain-separated XOF
     stream, so an accepted vector is reproducible from ``seed`` and the attempt
     number.
     """
@@ -225,6 +228,8 @@ def prove_protocol1_ring_sampled(
             commitments_tuple,
             proof,
             params,
+            zeta=zeta,
+            challenge_x=x,
         ):
             raise SampledProtocol1Error("accepted transcript failed independent verification")
         return SampledProtocol1Result(proof, masks, rejection, zeta, x, attempt)
