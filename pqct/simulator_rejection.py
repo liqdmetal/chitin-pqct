@@ -44,9 +44,10 @@ aborts) so that empirical comparison is a fair test rather than a rigged one.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Context, Decimal, Overflow, localcontext
 
 from .protocol1_sampling import (
+    _DECIMAL_PRECISION,
     RejectionPolicy,
     SamplingError,
     XofByteSource,
@@ -69,7 +70,10 @@ class SimulatorRejection:
 
     @property
     def target_rate(self) -> Decimal:
-        return Decimal(1) / self.policy_mu
+        # At the declared precision, like the draw: a worker thread's default
+        # context has 28 digits, not the 80 the importing thread was given.
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return Decimal(1) / self.policy_mu
 
 
 def simulator_acceptance_probability(policy: RejectionPolicy) -> Decimal:
@@ -78,8 +82,19 @@ def simulator_acceptance_probability(policy: RejectionPolicy) -> Decimal:
     Deliberately does NOT depend on the response or any shift: the whole
     point of Lemma 6 is that the accepted distribution is independent of the
     witness-dependent shift, so the simulator must not consult one.
+
+    The quotient is taken at the declared precision, the one the draw it is
+    compared with uses, not at the calling thread's. A phi small enough that
+    mu(phi) overflows (below about 4.7e-4) is refused by name instead of
+    escaping as a bare `decimal.Overflow`.
     """
-    return Decimal(1) / policy.mu
+    try:
+        with localcontext(Context(prec=_DECIMAL_PRECISION)):
+            return Decimal(1) / policy.mu
+    except Overflow as exc:
+        raise SimulatorRejectionError(
+            f"mu(phi) overflows at phi={policy.phi}; no acceptance probability"
+        ) from exc
 
 
 def simulate_rejection(
@@ -110,16 +125,23 @@ class RejectionRateComparison:
     simulator_accepts: int
     target_rate: Decimal
 
+    def __post_init__(self) -> None:
+        """Refuse counts that cannot describe a run.
+
+        Zero attempts used to report a rate of 0, so an empty comparison
+        passed `within` whenever target_rate <= tolerance, and negative or
+        oversized counts gave rates outside [0, 1]:
+        `RejectionRateComparison(4, 9, -4, 1, 0.5)` reported 2.25 and -0.25.
+        """
+        _check_counts("honest", self.honest_attempts, self.honest_accepts)
+        _check_counts("simulator", self.simulator_attempts, self.simulator_accepts)
+
     @property
     def honest_rate(self) -> Decimal:
-        if not self.honest_attempts:
-            return Decimal(0)
         return Decimal(self.honest_accepts) / Decimal(self.honest_attempts)
 
     @property
     def simulator_rate(self) -> Decimal:
-        if not self.simulator_attempts:
-            return Decimal(0)
         return Decimal(self.simulator_accepts) / Decimal(self.simulator_attempts)
 
     @property
@@ -127,9 +149,11 @@ class RejectionRateComparison:
         return abs(self.honest_rate - self.simulator_rate)
 
     def within(self, tolerance: Decimal) -> bool:
-        """True when both rates sit within `tolerance` of 1/mu AND each other.
+        """True when both rates sit within `tolerance` of the target AND each other.
 
-        Checking both matters: two runs could agree with each other while
+        The target is the caller's `target_rate` field: this class does not
+        compute 1/mu and cannot tell whether the field holds it. Checking both
+        matters: two runs could agree with each other while
         both drifting from the Lemma 6 target, which would mean the shared
         implementation is wrong rather than the comparison being fair.
         """
@@ -148,6 +172,18 @@ class RejectionRateComparison:
             "honest": f"{self.honest_accepts}/{self.honest_attempts}",
             "simulator": f"{self.simulator_accepts}/{self.simulator_attempts}",
         }
+
+
+def _check_counts(side: str, attempts: int, accepts: int) -> None:
+    for value in (attempts, accepts):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise SimulatorRejectionError(f"{side} counts must be integers")
+    if attempts < 1:
+        raise SimulatorRejectionError(
+            f"{side} attempts must be positive, got {attempts}")
+    if not 0 <= accepts <= attempts:
+        raise SimulatorRejectionError(
+            f"{side} accepts {accepts} outside [0, {attempts}]")
 
 
 def measure_simulator_rate(

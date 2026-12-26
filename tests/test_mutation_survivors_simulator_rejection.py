@@ -13,7 +13,8 @@ to the probability is never produced, and the zero-sample refusal is checked
 with a bare `assertRaises`, so its message and the boundary at one sample are
 free. Of `RejectionRateComparison` only `within` on clearly passing or clearly
 failing inputs and `rate_gap` against a loose bound are read, always with
-equal attempt counts on both sides; the zero-attempt rates, each boundary of
+equal attempt counts on both sides; the zero-attempt refusal (zero attempts
+read as a rate of 0 until 2026-12-25), each boundary of
 `within`, each term of `within` taken one at a time, and
 every line of `summary` are free.
 
@@ -24,7 +25,7 @@ decision is driven with an injected byte source that yields the exact draws
 its message and exception class checked, through a policy subclass whose mu is
 0.8 or infinite (a genuine RejectionPolicy has phi > 0, so mu >= 1, and a phi
 small enough to push 1/mu towards zero overflows inside `policy.mu` before the
-gate runs); its upper boundary is met with phi = 1e90, where mu rounds to
+gate runs, and is refused by name as SimulatorRejectionError); its upper boundary is met with phi = 1e90, where mu rounds to
 exactly 1; the draw of a real decision and the acceptance counts are compared
 with a second implementation of the XOF stream written here; and comparison
 rates are built from fractions whose decimal values are exact, with each term
@@ -222,10 +223,12 @@ class Comparison(unittest.TestCase):
     def test_gap_is_unsigned(self):
         self.assertEqual(cmp(4, 1, 4, 3).rate_gap, Decimal("0.5"))
 
-    def test_zero_attempts_give_zero_rates(self):
-        c = cmp(0, 0, 0, 0)
-        self.assertEqual(c.honest_rate, Decimal(0))
-        self.assertEqual(c.simulator_rate, Decimal(0))
+    def test_zero_attempts_are_refused(self):
+        # Zero attempts used to read as a rate of 0; they are now refused.
+        for args in ((0, 0, 4, 2), (4, 2, 0, 0)):
+            with self.assertRaisesRegex(
+                    SimulatorRejectionError, r"attempts must be positive, got 0$"):
+                cmp(*args)
 
     def test_within_at_every_boundary(self):
         # honest exactly tol from target, gap exactly tol
