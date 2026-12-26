@@ -31,6 +31,14 @@ chosen so that each branch shows:
     one sample is what the limited length uses;
   * a block size between 50 and 60, and an instance whose block size cannot
     be resolved at all.
+
+Two code findings of the campaign are pinned here as well (fixed
+2026-12-25). The costs used to come only from the block size at the required
+delta, which ignores the sample cap, so the SAMPLE-LIMITED note's "HARDER"
+reached no published figure: the report now also carries the delta, block
+size and costs the attacker needs at the capped sample count. And the
+paper-delta note printed its two lengths to two decimals, where on the paper
+profile both read 2^50.19: it now prints four decimals and the gap.
 """
 
 import math
@@ -101,24 +109,38 @@ def expected(secret_rank, samples_rank, d, q, bound, paper_delta=DELTA):
     log_paper = math.log2(paper_delta)
     optimum_at_paper = math.sqrt(n * log_q / log_paper)
     unconstrained = 2 * math.sqrt(n * log_q * log_paper)
-    used = min(columns, math.floor(optimum_at_paper))
+    used = min(columns, max(1, math.floor(optimum_at_paper)))
     limited = used * log_paper + log_q * n / used
     operative = limited if optimum_at_paper > columns else unconstrained
     k = blocksize_on_the_decreasing_branch(required)
-    costs = {
-        "ADPS16_classical": 0.292 * k,
-        "ADPS16_quantum": 0.265 * k,
-        "BDGL16_classical": 0.292 * k + 16.4,
-        "MATZOV22_quantum": 0.2645 * k + 16.4 + math.log2(k),
-        "legacy_delta_1_0045_is_128bit": None,
-    }
+    costs = closed_form_costs(k)
+    # The attacker held to `columns` samples needs
+    # columns*log2(delta) + log2(q)*n/columns == log2(beta).
+    if optimum > columns:
+        log_capped = (log_beta - log_q * n / columns) / columns
+        capped = 2 ** log_capped if log_capped > 0 else None
+    else:
+        capped = required
+    k_capped = None if capped is None else blocksize_on_the_decreasing_branch(capped)
+    costs_capped = {} if k_capped is None else closed_form_costs(k_capped)
     return dict(
         n=n, columns=columns, sigma=sigma, log_beta=log_beta,
         required=required, optimum=optimum, optimum_at_paper=optimum_at_paper,
         unconstrained=unconstrained, limited=limited,
         limiting=optimum > columns, holds=operative > log_beta,
         blocksize=k, costs=costs,
+        capped=capped, blocksize_capped=k_capped, costs_capped=costs_capped,
     )
+
+
+def closed_form_costs(k):
+    return {
+        "ADPS16_classical": 0.292 * k,
+        "ADPS16_quantum": 0.265 * k,
+        "BDGL16_classical": 0.292 * k + 16.4,
+        "MATZOV22_quantum": 0.2645 * k + 16.4 + math.log2(k),
+        "legacy_delta_1_0045_is_128bit": None,
+    }
 
 
 def expected_summary(e):
@@ -136,7 +158,46 @@ def expected_summary(e):
         "bits_range": f"{min(numbers):.1f}-{max(numbers):.1f}",
         "costs_bits": {name: (None if v is None else round(v, 1))
                        for name, v in e["costs"].items()},
+        "required_delta_sample_limited": (
+            None if e["capped"] is None else round(e["capped"], 7)),
+        "required_blocksize_sample_limited": (
+            None if e["blocksize_capped"] is None
+            else round(e["blocksize_capped"], 1)),
+        "costs_bits_sample_limited": {
+            name: (None if v is None else round(v, 1))
+            for name, v in e["costs_capped"].items()},
     }
+
+
+def sample_limited_note(e):
+    head = (
+        f"SAMPLE-LIMITED: the optimal dual dimension {e['optimum']:.0f} "
+        f"exceeds the {e['columns']} columns the HMC exposes, so the attacker "
+        "is forced off-optimum and the instance is HARDER than the "
+        "unconstrained formula suggests."
+    )
+    if e["capped"] is None:
+        return head + (
+            f" At {e['columns']} samples no root-Hermite factor above 1 "
+            "reaches beta, so this dual attack fails at any block size; "
+            "costs_bits keeps the unconstrained, conservative figures."
+        )
+    return head + (
+        f" At {e['columns']} samples the attack needs delta "
+        f"{e['capped']:.7f} (block size {e['blocksize_capped']:.1f}) instead "
+        f"of {e['required']:.7f}; "
+        "costs_bits_sample_limited carries those costs, costs_bits keeps the "
+        "unconstrained, conservative ones."
+    )
+
+
+def paper_delta_note(e):
+    return (
+        f"at the paper's delta the optimum wants {e['optimum_at_paper']:.0f} "
+        f"samples but only {e['columns']} exist; the limited length "
+        f"2^{e['limited']:.4f} is used instead of 2^{e['unconstrained']:.4f} "
+        f"(exponent {e['limited'] - e['unconstrained']:+.2e})."
+    )
 
 
 def summary_without_notes(report):
@@ -212,20 +273,54 @@ class PaperProfile(unittest.TestCase):
         self.assertEqual(
             list(self.report.notes),
             [
-                f"SAMPLE-LIMITED: the optimal dual dimension {e['optimum']:.0f} "
-                f"exceeds the 3840 columns the HMC exposes, so the attacker is "
-                "forced off-optimum and the instance is HARDER than the "
-                "unconstrained formula suggests.",
-                f"at the paper's delta the optimum wants "
-                f"{e['optimum_at_paper']:.0f} samples but only 3840 exist; the "
-                f"limited length 2^{e['limited']:.2f} is used instead of "
-                f"2^{e['unconstrained']:.2f}.",
+                sample_limited_note(e),
+                paper_delta_note(e),
                 BETA_NOTE,
                 TERNARY_NOTE,
                 MODEL_NOTE,
             ],
         )
         self.assertEqual(self.report.summary()["notes"], list(self.report.notes))
+
+    def test_the_paper_delta_note_tells_its_two_lengths_apart(self):
+        """Finding, fixed 2026-12-25: the note printed both lengths as
+        2^50.19. Read back from the note text, they must differ."""
+        import re
+        note = next(n for n in self.report.notes
+                    if n.startswith("at the paper's delta"))
+        printed = re.findall(r"2\^([0-9]+\.[0-9]+)", note)
+        self.assertEqual(len(printed), 2)
+        self.assertNotEqual(printed[0], printed[1])
+        self.assertEqual(printed, [f"{self.e['limited']:.4f}",
+                                   f"{self.e['unconstrained']:.4f}"])
+        self.assertGreater(self.e["limited"], self.e["unconstrained"])
+
+    def test_the_sample_limited_costs_are_published(self):
+        """Finding, fixed 2026-12-25: the HARDER of the SAMPLE-LIMITED note
+        now reaches a published figure. At the 3840 columns the attacker
+        needs a smaller delta, so a larger block size and every cost higher."""
+        e = self.e
+        r = self.report
+        log_capped = (e["log_beta"] - math.log2(Q_PAPER) * 1984 / 3840) / 3840
+        self.assertAlmostEqual(r.required_delta_sample_limited, 2 ** log_capped,
+                               places=14)
+        self.assertLess(r.required_delta_sample_limited, r.required_delta)
+        self.assertAlmostEqual(r.required_blocksize_sample_limited,
+                               e["blocksize_capped"], places=6)
+        self.assertGreater(r.required_blocksize_sample_limited,
+                           r.required_blocksize)
+        self.assertEqual(set(r.costs_bits_sample_limited), set(r.costs_bits))
+        for name, value in r.costs_bits.items():
+            capped = r.costs_bits_sample_limited[name]
+            if value is None:
+                self.assertIsNone(capped)
+                continue
+            self.assertAlmostEqual(capped, e["costs_capped"][name], places=6)
+            self.assertGreater(capped, value)
+        # costs_bits stays the unconstrained, conservative figure
+        for name, value in r.costs_bits.items():
+            if value is not None:
+                self.assertAlmostEqual(value, e["costs"][name], places=6)
 
 
 class CriterionHoldsOnlyThroughTheSampleCap(unittest.TestCase):
@@ -256,26 +351,29 @@ class CriterionHoldsOnlyThroughTheSampleCap(unittest.TestCase):
         self.assertEqual(summary_without_notes(self.report), expected_summary(self.e))
 
     def test_the_notes_in_full(self):
-        """Here the two lengths differ at two decimals (on the paper profile
-        both print as 2^50.19), so a swap of them in the note shows."""
+        """Here the two lengths differ at four decimals, so a swap of them in
+        the note shows. At 112 samples q^(n/m) = 257 already exceeds beta, so
+        no delta reaches beta and the note says the attack fails."""
         e = self.e
-        self.assertNotEqual(f"{e['limited']:.2f}", f"{e['unconstrained']:.2f}")
+        self.assertNotEqual(f"{e['limited']:.4f}", f"{e['unconstrained']:.4f}")
+        self.assertIsNone(e["capped"])
         self.assertEqual(
             list(self.report.notes),
             [
-                f"SAMPLE-LIMITED: the optimal dual dimension {e['optimum']:.0f} "
-                f"exceeds the 112 columns the HMC exposes, so the attacker is "
-                "forced off-optimum and the instance is HARDER than the "
-                "unconstrained formula suggests.",
-                f"at the paper's delta the optimum wants "
-                f"{e['optimum_at_paper']:.0f} samples but only 112 exist; the "
-                f"limited length 2^{e['limited']:.2f} is used instead of "
-                f"2^{e['unconstrained']:.2f}.",
+                sample_limited_note(e),
+                paper_delta_note(e),
                 BETA_NOTE,
                 TERNARY_NOTE,
                 MODEL_NOTE,
             ],
         )
+
+    def test_no_delta_reaches_beta_at_the_capped_samples(self):
+        r = self.report
+        self.assertIsNone(r.required_delta_sample_limited)
+        self.assertTrue(math.isnan(r.required_blocksize_sample_limited))
+        self.assertEqual(r.costs_bits_sample_limited, {})
+        self.assertNotEqual(r.costs_bits, {})
 
     def test_a_non_default_paper_delta_is_used(self):
         report = analyze_mlwe(**SMALL, paper_delta=1.01)
@@ -302,6 +400,12 @@ class WideInstance(unittest.TestCase):
         self.assertIs(self.e["holds"], True)
         self.assertEqual(summary_without_notes(self.report), expected_summary(self.e))
 
+    def test_unlimited_means_the_sample_limited_figures_are_the_same(self):
+        r = self.report
+        self.assertEqual(r.required_delta_sample_limited, r.required_delta)
+        self.assertEqual(r.required_blocksize_sample_limited, r.required_blocksize)
+        self.assertEqual(r.costs_bits_sample_limited, r.costs_bits)
+
     def test_only_the_three_standing_notes(self):
         self.assertEqual(list(self.report.notes), [BETA_NOTE, TERNARY_NOTE, MODEL_NOTE])
 
@@ -324,10 +428,7 @@ class MiddleInstance(unittest.TestCase):
         self.assertEqual(
             list(self.report.notes),
             [
-                f"SAMPLE-LIMITED: the optimal dual dimension {self.e['optimum']:.0f} "
-                f"exceeds the 3904 columns the HMC exposes, so the attacker is "
-                "forced off-optimum and the instance is HARDER than the "
-                "unconstrained formula suggests.",
+                sample_limited_note(self.e),
                 BETA_NOTE,
                 TERNARY_NOTE,
                 MODEL_NOTE,
@@ -404,6 +505,44 @@ class OptimumBelowOneSample(unittest.TestCase):
         self.assertIs(report.criterion_holds_at_paper_delta, True)
 
 
+class CappedBlockSizeUnresolved(unittest.TestCase):
+    """Rank 8 over d=1024, q=257: the required delta resolves, but at the
+    8192 capped samples the attacker needs delta 2^(log2(1/sigma)/8192),
+    which no block size below 100000 reaches."""
+
+    def test_the_capped_delta_is_published_without_costs(self):
+        report = analyze_mlwe(secret_rank=8, samples_rank=8, d=1024, q=257, bound=1)
+        log_capped = math.log2(1 / math.sqrt(2 / 3)) / 8192
+        self.assertIs(report.samples_are_limiting, True)
+        self.assertNotEqual(report.costs_bits, {})
+        self.assertAlmostEqual(report.required_delta_sample_limited,
+                               2 ** log_capped, places=14)
+        self.assertTrue(math.isnan(report.required_blocksize_sample_limited))
+        self.assertEqual(report.costs_bits_sample_limited, {})
+        self.assertEqual(
+            report.notes[0].split("suggests.", 1)[1],
+            f" At 8192 samples the attack needs delta {2 ** log_capped:.7f}, "
+            f"whose block size is unresolved (delta={2 ** log_capped} "
+            "unreachable below block size 100000); costs_bits keeps the "
+            "unconstrained, conservative figures.",
+        )
+        summary = report.summary()
+        self.assertEqual(summary["required_delta_sample_limited"],
+                         round(2 ** log_capped, 7))
+        self.assertIsNone(summary["required_blocksize_sample_limited"])
+
+
+class SampleLimitedRootHermite(unittest.TestCase):
+    def test_the_gate_and_the_closed_form(self):
+        from pqct.mlwe_hardness import sample_limited_root_hermite
+        with self.assertRaisesRegex(HardnessError, "sample count must be positive"):
+            sample_limited_root_hermite(10.0, 4, 2.0, 0)
+        # (10 - 2*4/4) / 4 = 2
+        self.assertEqual(sample_limited_root_hermite(10.0, 4, 2.0, 4), 4.0)
+        # (2 - 2*4/4) / 4 = 0: nothing above 1 reaches beta
+        self.assertIsNone(sample_limited_root_hermite(2.0, 4, 2.0, 4))
+
+
 class BlockSizeJustAboveFifty(unittest.TestCase):
     def test_no_regime_note_and_the_costs_follow_the_block_size(self):
         report = analyze_mlwe(**EDGE)
@@ -423,6 +562,9 @@ class UnresolvedBlockSize(unittest.TestCase):
         summary = report.summary()
         self.assertEqual(summary["bits_range"], "n/a")
         self.assertEqual(summary["costs_bits"], {})
+        self.assertEqual(report.costs_bits_sample_limited, {})
+        self.assertEqual(summary["costs_bits_sample_limited"], {})
+        self.assertIsNone(summary["required_blocksize_sample_limited"])
         self.assertTrue(
             any(note.startswith("block size unresolved: delta=")
                 for note in report.notes)

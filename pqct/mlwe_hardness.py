@@ -60,7 +60,17 @@ length is LONGER (delta^m'*q^(N/m') evaluated off-optimum), and the instance
 is HARDER than the unconstrained formula suggests. Reporting the
 unconstrained number in that regime would understate security -- which is
 the safe direction, but it is still wrong, so both are computed and the
-binding regime is stated explicitly.
+binding regime is stated explicitly. `costs_bits` keeps the unconstrained,
+conservative figures (what `security_budget` reads); the delta, block size
+and costs the attacker needs at the capped sample count m are published
+beside them as `required_delta_sample_limited`,
+`required_blocksize_sample_limited` and `costs_bits_sample_limited`, from
+
+    m*log2(delta) + log2(q)*N/m = log2(beta).
+
+When q^(N/m) alone already exceeds beta, no delta above 1 reaches beta at m
+samples: the dual attack as modelled fails, and those three read None, nan
+and {}.
 
 HONEST SCOPE
 ------------
@@ -74,7 +84,7 @@ has happened. It moves M-LWE from "unanalysed" to "analysed, uncertified".
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .msis_hardness import (
     COST_MODELS,
@@ -114,6 +124,19 @@ def achievable_length_log2_at(n_int: int, log2_q: float, log2_delta: float,
     return samples * log2_delta + log2_q * n_int / samples
 
 
+def sample_limited_root_hermite(log2_beta: float, n_int: int, log2_q: float,
+                                samples: int) -> float | None:
+    """The delta at which delta^samples * q^(n_int/samples) equals beta.
+
+    None when q^(n_int/samples) alone is at least beta: then no root-Hermite
+    factor above 1 brings the length down to beta at that sample count.
+    """
+    if samples < 1:
+        raise HardnessError("sample count must be positive")
+    log2_capped = (log2_beta - log2_q * n_int / samples) / samples
+    return 2.0 ** log2_capped if log2_capped > 0 else None
+
+
 def optimal_samples(n_int: int, log2_q: float, log2_delta: float) -> float:
     if log2_delta <= 0:
         raise HardnessError("log2(delta) must be positive")
@@ -138,6 +161,9 @@ class MLWEHardnessReport:
     criterion_holds_at_paper_delta: bool
     costs_bits: dict
     notes: tuple
+    required_delta_sample_limited: float | None = None
+    required_blocksize_sample_limited: float = float("nan")
+    costs_bits_sample_limited: dict = field(default_factory=dict)
 
     @property
     def min_cost_bits(self) -> float:
@@ -166,6 +192,15 @@ class MLWEHardnessReport:
             ),
             "costs_bits": {k: (None if v is None else round(v, 1))
                            for k, v in self.costs_bits.items()},
+            "required_delta_sample_limited": (
+                None if self.required_delta_sample_limited is None
+                else round(self.required_delta_sample_limited, 7)),
+            "required_blocksize_sample_limited": (
+                None if math.isnan(self.required_blocksize_sample_limited)
+                else round(self.required_blocksize_sample_limited, 1)),
+            "costs_bits_sample_limited": {
+                k: (None if v is None else round(v, 1))
+                for k, v in self.costs_bits_sample_limited.items()},
             "notes": list(self.notes),
         }
 
@@ -205,19 +240,53 @@ def analyze_mlwe(*, secret_rank: int, samples_rank: int, d: int, q: int,
     operative = limited if opt_at_paper > available else unconstrained
     holds = operative > log2_beta
 
+    capped_delta = (
+        sample_limited_root_hermite(log2_beta, n_int, log2_q, available)
+        if limiting else required_delta
+    )
+    capped_blocksize = float("nan")
+    capped_error = None
+    if capped_delta is not None:
+        try:
+            capped_blocksize = blocksize_for_root_hermite(capped_delta)
+        except HardnessError as error:
+            capped_error = error
+
     notes = []
     if limiting:
+        if capped_delta is None:
+            consequence = (
+                f" At {available} samples no root-Hermite factor above 1 "
+                "reaches beta, so this dual attack fails at any block size; "
+                "costs_bits keeps the unconstrained, conservative figures."
+            )
+        elif capped_error is not None:
+            consequence = (
+                f" At {available} samples the attack needs delta "
+                f"{capped_delta:.7f}, whose block size is unresolved "
+                f"({capped_error}); costs_bits keeps the unconstrained, "
+                "conservative figures."
+            )
+        else:
+            consequence = (
+                f" At {available} samples the attack needs delta "
+                f"{capped_delta:.7f} (block size {capped_blocksize:.1f}) "
+                f"instead of {required_delta:.7f}; "
+                "costs_bits_sample_limited carries those costs, costs_bits "
+                "keeps the unconstrained, conservative ones."
+            )
         notes.append(
             f"SAMPLE-LIMITED: the optimal dual dimension {opt:.0f} exceeds the "
             f"{available} columns the HMC exposes, so the attacker is forced "
             "off-optimum and the instance is HARDER than the unconstrained "
-            "formula suggests."
+            "formula suggests." + consequence
         )
     if opt_at_paper > available:
         notes.append(
             f"at the paper's delta the optimum wants {opt_at_paper:.0f} samples "
             f"but only {available} exist; the limited length "
-            f"2^{limited:.2f} is used instead of 2^{unconstrained:.2f}."
+            f"2^{limited:.4f} is used instead of 2^{unconstrained:.4f} "
+            f"(exponent {limited - unconstrained:+.2e})."
         )
     notes.append(
         "beta = q/sigma_e is the DISTINGUISHING threshold for the dual "
@@ -248,6 +317,11 @@ def analyze_mlwe(*, secret_rank: int, samples_rank: int, d: int, q: int,
                 "regime, core-SVP costs are not meaningful"
             )
 
+    capped_costs = {}
+    if not math.isnan(capped_blocksize):
+        for name, fn in COST_MODELS.items():
+            capped_costs[name] = None if fn is None else fn(capped_blocksize)
+
     return MLWEHardnessReport(
         n_int=n_int,
         available_samples=available,
@@ -263,6 +337,9 @@ def analyze_mlwe(*, secret_rank: int, samples_rank: int, d: int, q: int,
         criterion_holds_at_paper_delta=holds,
         costs_bits=costs,
         notes=tuple(notes),
+        required_delta_sample_limited=capped_delta,
+        required_blocksize_sample_limited=capped_blocksize,
+        costs_bits_sample_limited=capped_costs,
     )
 
 
@@ -282,5 +359,6 @@ __all__ = [
     "distinguishing_beta",
     "optimal_samples",
     "paper_mlwe_report",
+    "sample_limited_root_hermite",
     "uniform_ternary_sigma",
 ]
