@@ -1,6 +1,10 @@
-# Behavioural kill audit of the 34 campaigns touched on 2026-12-25
+# Behavioural kill audit of all 71 mutation campaigns (2026-12-26)
 
-Run on 2026-12-26 on the 5090 rig (CPU only), on the master tree of commit 27521c1, with no local changes.
+All runs: 2026-12-26, 5090 rig, CPU only, `tools/audit_behavioural_kills.py <campaign> --workers 11`, one campaign at a time.
+
+## The 34 campaigns touched on 2026-12-25
+
+The first 34 ran on the master tree of commit 27521c1, with no local changes.
 
 **Why.** A mutation campaign rewrites the module on disk. A test that reads the module source as text can fail on the edit itself and score a kill that no running code earned. `tools/audit_behavioural_kills.py` reruns the same mutants with the file left pristine: the mutated source is served only when Python imports the module, through a `sitecustomize` hook. The 34 campaigns below were closed on 2026-12-25 with survivor-killer files. Their ROADMAP entries did not all carry a behavioural-audit result, so each was run here.
 
@@ -47,3 +51,81 @@ Run on 2026-12-26 on the 5090 rig (CPU only), on the master tree of commit 27521
 | 33 | `statistical_distance` | 97 passed, 108 subtests passed | 45 | 45 | 0 |
 | 34 | `truncation_distance` | 128 passed, 67 subtests passed | 45 | 45 | 0 |
 | | **Total** | | **1498** | **1498** | **0** |
+
+## The remaining 37 campaigns
+
+Run later on 2026-12-26, by the same method on the same rig, on the master tree of commit d323c89 with no local changes. These 37 are every other `tools/mutate_*.py` campaign. With the 34 above, all 71 campaigns have now been through the audit. Afterwards `git status --short` on the rig was empty.
+
+**Result.** 37 of 37 campaigns audited, every control green. 968 mutants: 946 killed, 22 survived, 0 not measured, 0 not applicable. Thirty campaigns read every mutant killed; seven have survivors. Per the request for this pass, no survivor was fixed and no test or module was changed. The survivors are listed after the table.
+
+| # | Campaign | Control through the hook (unmutated) | Mutants | Killed | Survived | Not measured |
+|---|---|---|---|---|---|---|
+| 1 | `authorization` | 365 passed, 32 subtests passed | 57 | 57 | 0 | 0 |
+| 2 | `balance_composition` | 369 passed, 298 subtests passed | 12 | 12 | 0 | 0 |
+| 3 | `balance_transcript` | 192 passed, 22 subtests passed | 12 | 7 | 5 | 0 |
+| 4 | `binary_protocol1_ring` | 697 passed, 309 subtests passed | 28 | 28 | 0 | 0 |
+| 5 | `challenge` | 1739 passed, 2 warnings, 941 subtests passed | 12 | 12 | 0 | 0 |
+| 6 | `encoding` | 1579 passed, 2 warnings, 258 subtests passed | 16 | 16 | 0 | 0 |
+| 7 | `fiat_shamir_framework` | 121 passed, 2 warnings, 23 subtests passed | 50 | 50 | 0 | 0 |
+| 8 | `forking_bound` | 115 passed, 2 warnings, 16 subtests passed | 40 | 40 | 0 | 0 |
+| 9 | `gaussian` | 691 passed, 251 subtests passed | 16 | 16 | 0 | 0 |
+| 10 | `hmc` | 1258 passed, 745 subtests passed | 21 | 19 | 2 | 0 |
+| 11 | `matrix_generation` | 734 passed, 624 subtests passed | 14 | 14 | 0 | 0 |
+| 12 | `msis_hardness` | 194 passed, 71 subtests passed | 45 | 45 | 0 | 0 |
+| 13 | `multiround_qrom` | 45 passed, 17 subtests passed | 35 | 35 | 0 | 0 |
+| 14 | `parameters` | 988 passed, 519 subtests passed | 12 | 12 | 0 | 0 |
+| 15 | `protocol1_extraction` | 47 passed, 42 subtests passed | 35 | 35 | 0 | 0 |
+| 16 | `protocol1_family` | 75 passed, 55 subtests passed | 28 | 28 | 0 | 0 |
+| 17 | `protocol1_sampling` | 757 passed, 221 subtests passed | 27 | 27 | 0 | 0 |
+| 18 | `protocol5` | 407 passed, 320 subtests passed | 20 | 12 | 8 | 0 |
+| 19 | `public_transaction` | 290 passed, 92 subtests passed | 14 | 10 | 4 | 0 |
+| 20 | `qrom_bound` | 33 passed, 10 subtests passed | 35 | 35 | 0 | 0 |
+| 21 | `range_policy` | 361 passed, 22 subtests passed | 10 | 9 | 1 | 0 |
+| 22 | `recovery` | 275 passed, 16 subtests passed | 25 | 25 | 0 | 0 |
+| 23 | `reduced_transcript` | 77 passed, 26 subtests passed | 40 | 40 | 0 | 0 |
+| 24 | `rejection_sampling` | 20 passed, 10 subtests passed | 23 | 23 | 0 | 0 |
+| 25 | `relations` | 281 passed, 48 subtests passed | 9 | 9 | 0 | 0 |
+| 26 | `ring_challenge` | 189 passed, 13 subtests passed | 21 | 21 | 0 | 0 |
+| 27 | `ring_commitment` | 1707 passed, 1007 subtests passed | 17 | 15 | 2 | 0 |
+| 28 | `ring_units` | 44 passed, 98 subtests passed | 45 | 45 | 0 | 0 |
+| 29 | `security_budget` | 119 passed, 2 warnings, 30 subtests passed | 33 | 33 | 0 | 0 |
+| 30 | `special_soundness` | 105 passed, 36 subtests passed | 21 | 21 | 0 | 0 |
+| 31 | `three_transcript_extraction` | 135 passed, 83 subtests passed | 40 | 40 | 0 | 0 |
+| 32 | `transaction_proof` | 268 passed, 38 subtests passed | 12 | 12 | 0 | 0 |
+| 33 | `two_transcript_extraction` | 45 passed, 51 subtests passed | 45 | 45 | 0 | 0 |
+| 34 | `tx_envelope` | 392 passed, 52 subtests passed | 14 | 14 | 0 | 0 |
+| 35 | `wire_codec` | 313 passed, 47 subtests passed | 11 | 11 | 0 | 0 |
+| 36 | `zeta_cancellation` | 35 passed, 12 subtests passed | 45 | 45 | 0 | 0 |
+| 37 | `zeta_grinding` | 162 passed, 10 subtests passed | 28 | 28 | 0 | 0 |
+| | **Total** | | **968** | **946** | **22** | **0** |
+
+### The 22 survivors
+
+Every survivor matches the record in `docs/ROADMAP.md` as surviving, redundant or unreachable (for seven of the eight `protocol5` survivors the match is by count, as noted), so the audit agrees with the record and found no new hole. Where a test names a survivor, that test builds its own copy of the module from the file text and applies the mutant itself. That is the tool's stated limit: the hook serves the mutant at import, but such a test reads the pristine file. Those tests show the guard is redundant or unreachable. They do not catch the mutant in running code, so the audit correctly counts these as survivors.
+
+| Campaign | Mutant | What it does | Status already recorded |
+|---|---|---|---|
+| `balance_transcript` | `opening_and_proof_share_one_domain` | the opening and the proof hash under one domain tag | ROADMAP: a domain-separation question; `tests/test_balance_transcript_domain_survivors.py` builds its own copy |
+| `balance_transcript` | `proof_domain_drops_the_amount_index` | the proof domain no longer binds the amount index | ROADMAP: a domain-separation question; same test file |
+| `balance_transcript` | `combination_check_not_compared` | eq.(11) is computed and its comparison ignored | ROADMAP and `tests/test_combination_check_is_provably_redundant.py`: provably redundant with the conservation check |
+| `balance_transcript` | `proof_parameters_may_forbid_all_vectors` | parameters that admit no vector are accepted | ROADMAP: a boundary refusal; `tests/test_mutation_survivors_shape_guards.py` measures it as unable to change an answer |
+| `balance_transcript` | `empty_amount_set_accepted` | the empty-set refusal is removed | the column builder refuses the same input with the same class and message (`tests/test_mutation_survivors_shape_guards.py`) |
+| `hmc` | `commitment_row_count_not_checked` | `verify_opening` drops its row-count check | redundant: the whole-tuple comparison is already unequal (`tests/test_mutation_survivors_shape_guards.py`) |
+| `hmc` | `commitment_params_not_checked` | `verify_opening` drops its ring-parameter check | redundant for the same reason (same test) |
+| `protocol5` | `challenge_params_not_checked` | the derived challenge's ring is not checked | ROADMAP: a derived challenge is always in its ring; same test file |
+| `protocol5` | `verifier_bounds_not_checked` | non-positive `f_bound` or `z_bound` is accepted | the ROADMAP gives the campaign as 12 killed / 8 survived, which matches this audit by count; it names only `challenge_params_not_checked` of the 8 |
+| `protocol5` | `account_counts_not_checked` | non-positive `omega_l1` or `account_count` is accepted | same record |
+| `protocol5` | `t3_dimensions_not_checked` | `compute_t3` accepts a non-positive p, w or k | same record |
+| `protocol5` | `phi_bounds_not_checked` | non-positive `phi2` or `phi3` is accepted | same record |
+| `protocol5` | `p5_dimensions_not_checked` | a `Protocol5Parameters` with a non-positive dimension is built | same record |
+| `protocol5` | `message_width_not_matched` | the HMC message width need not equal k | same record |
+| `protocol5` | `response_z_width_not_matched` | `response_z` is accepted at any width | same record |
+| `public_transaction` | `profile_not_compared` | the verifier profile is not compared | ROADMAP (10 killed / 4 survived): the decoder's final round-trip is the backstop, shown by a double-mutant experiment |
+| `public_transaction` | `note_id_length_not_checked` | the note-id length is not checked | same record |
+| `public_transaction` | `responses_g_count_not_checked` | the G-response count is not checked | same record |
+| `public_transaction` | `trailing_bytes_accepted` | trailing bytes after the body are accepted | same record |
+| `range_policy` | `witness_equal_guard` | the witness-equality guard is removed | ROADMAP: provably unreachable (score 9 of 10) |
+| `ring_commitment` | `matrix_vector_param_mismatch_accepted` | a matrix and vector over different rings are accepted | ROADMAP: one of the surviving parameter-agreement guards; `tests/test_mutation_survivors_ring_commitment_params.py` builds its own copy |
+| `ring_commitment` | `from_rows_length_not_checked` | `from_rows` does not check row lengths | same record and test file |
+
+**One record the audit contradicts in the favourable direction.** The ROADMAP's `transaction_proof` entry gives its campaign as 12 mutants, 2 killed, 10 survived. Today all 12 are killed behaviourally. The tests added since then evidently catch them, but the ROADMAP score was not updated. This pass records the audit figure beside it and leaves the older figure in place.
