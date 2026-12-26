@@ -98,10 +98,6 @@ def _weighted(rows: Sequence[Sequence[Poly]], zeta: Poly, q: int) -> Vector:
     return tuple(total)
 
 
-def _flatten(rows: Sequence[Sequence[Poly]]) -> Vector:
-    return tuple(value for row in rows for value in row)
-
-
 def _check_vector(values: Sequence[Poly], n: int, label: str) -> Vector:
     result = tuple(tuple(value) for value in values)
     if any(len(value) != n for value in result):
@@ -136,6 +132,8 @@ class RawHMCKey:
             for value in row
         ):
             raise IndependentProtocol1Error("raw key polynomial dimensions differ")
+        if n == 0:
+            raise IndependentProtocol1Error("raw key polynomial width is zero")
 
     @property
     def n(self) -> int:
@@ -256,7 +254,6 @@ def build_independent_transcript(
         for i in range(count)
         for j in range(width)
     )
-    powers = _powers(zeta, count, base_key.q)
     g_message = _weighted(mask_rows, zeta, base_key.q)
     g_opening = _weighted(rt_rows, zeta, base_key.q)
     commitment_e = key_e.commit(e_message, re)
@@ -303,7 +300,6 @@ def verify_independent_transcript(
         width = len(proof.responses_g[0])
         if width == 0 or any(len(row) != width for row in proof.responses_g):
             return False
-        powers = _powers(transcript.zeta, count, base_key.q)
         weighted_public = _weighted(public, transcript.zeta, base_key.q)
         weighted_g = _weighted(proof.responses_g, transcript.zeta, base_key.q)
         lhs_g = _vector_add(

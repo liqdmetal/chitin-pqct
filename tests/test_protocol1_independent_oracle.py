@@ -121,5 +121,41 @@ class IndependentProtocol1OracleTests(unittest.TestCase):
         self.assertFalse(hasattr(RawHMCKey, "commit") and RawHMCKey.commit.__module__ == "pqct.hmc")
 
 
+class ZeroWidthKeyAndDeadCode(unittest.TestCase):
+    """Fixed 2026-12-25: zero-width key polynomials and dead code."""
+
+    def test_zero_width_key_polynomials_refused_with_module_error(self):
+        # Before the fix this key was accepted and its commit escaped from
+        # matrix_commit as a bare ValueError.
+        from pqct.protocol1_independent_oracle import IndependentProtocol1Error
+        with self.assertRaisesRegex(IndependentProtocol1Error,
+                                    "^raw key polynomial width is zero$"):
+            RawHMCKey(G_r=(((),),), G_m=(((),),), q=17)
+
+    def test_module_has_no_dead_flatten_helper(self):
+        from pqct import protocol1_independent_oracle as module
+        self.assertFalse(hasattr(module, "_flatten"))
+
+    def test_every_assigned_local_is_read(self):
+        import ast
+        import inspect
+        from pqct import protocol1_independent_oracle as module
+        tree = ast.parse(inspect.getsource(module))
+        unused = []
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            stored, loaded = set(), set()
+            for node in ast.walk(function):
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            stored.add(target.id)
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    loaded.add(node.id)
+            unused.extend(f"{function.name}.{name}" for name in sorted(stored - loaded))
+        self.assertEqual(unused, [])
+
+
 if __name__ == "__main__":
     unittest.main()
