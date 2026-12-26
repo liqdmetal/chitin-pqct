@@ -25,10 +25,12 @@ beta in (0, 1], or reach the small-block-size path at all.
 Every expected value here is computed from the closed forms written below,
 or by a second bisection over a second copy of the Chen-Nguyen formula.
 `SearchFloor` is the exception: it pins the search floor of 2.0 as a
-literal. delta(k) is not monotone (it peaks near k = 40), so for a delta
-above about 1.012 the bisection collapses onto its floor instead of
-inverting the formula. That test records the current behaviour, which is a
-defect in the module, not a correct answer.
+literal. delta(k) is not monotone (it peaks near k = 36 at about 1.01261).
+For a delta at or above the peak value every block size reaches it, so the
+floor is the right answer. A delta just below the peak used to collapse onto
+the floor too, because the bisection treated delta(k) as monotone; the
+module now bisects on the falling branch only, and `InversionBelowThePeak`
+pins that.
 """
 
 import math
@@ -318,7 +320,8 @@ class SmallBeta(unittest.TestCase):
 
 
 class SearchFloor(unittest.TestCase):
-    """Pins the search-floor defect described in this file's docstring."""
+    """Above the peak of delta(k) every block size reaches delta, so the
+    search floor is returned (see this file's docstring)."""
 
     def test_delta_above_the_peak_returns_the_floor(self):
         self.assertEqual(blocksize_for_root_hermite(1.5), 2.0)
@@ -345,6 +348,60 @@ class SearchFloor(unittest.TestCase):
                 gaussian_note(dim),
             ),
         )
+
+
+def ref_peak_blocksize():
+    """The block size where ref_delta peaks, by a grid scan then refinement."""
+    best = max((k / 10.0 for k in range(15, 2000)), key=ref_delta)
+    lo, hi = best - 0.1, best + 0.1
+    for _ in range(200):
+        a, b = lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0
+        if ref_delta(a) < ref_delta(b):
+            lo = a
+        else:
+            hi = b
+    return (lo + hi) / 2.0
+
+
+class InversionBelowThePeak(unittest.TestCase):
+    """delta(k) rises to a peak near k = 36 and then falls. A delta just
+    below the peak value is reached on the rising branch at small k and
+    again on the falling branch; the block size BKZ needs is the falling
+    branch's, past which every larger block size also reaches delta."""
+
+    def test_peak_location_and_value(self):
+        peak = ref_peak_blocksize()
+        self.assertAlmostEqual(peak, 35.75, delta=0.05)
+        self.assertAlmostEqual(ref_delta(peak), 1.01261, delta=1e-5)
+        self.assertLess(root_hermite_from_blocksize(20.0), ref_delta(peak))
+        self.assertLess(root_hermite_from_blocksize(60.0), ref_delta(peak))
+
+    def test_delta_just_below_the_peak_inverts_on_the_falling_branch(self):
+        peak = ref_peak_blocksize()
+        for delta in (1.0121, 1.0123, 1.0125, 1.0119, 1.012):
+            with self.subTest(delta=delta):
+                k = blocksize_for_root_hermite(delta)
+                self.assertGreater(k, peak)
+                self.assertAlmostEqual(ref_delta(k), delta, places=10)
+
+    def test_block_size_never_rises_with_delta(self):
+        previous = None
+        for step in range(0, 64):
+            delta = 1.0100 + step * 0.00004
+            k = blocksize_for_root_hermite(delta)
+            if previous is not None:
+                self.assertLessEqual(k, previous, "delta=%r" % delta)
+            previous = k
+
+
+class NonFiniteBeta(unittest.TestCase):
+    def test_nan_and_infinite_beta_are_refused(self):
+        for beta in (float("nan"), float("inf")):
+            with self.subTest(beta=beta):
+                with self.assertRaisesRegex(
+                    HardnessError, "^beta must be a finite number$"
+                ):
+                    analyze_msis(n_module=4, d=16, q=2 ** 20, beta=beta)
 
 
 class UnresolvedBlocksize(unittest.TestCase):

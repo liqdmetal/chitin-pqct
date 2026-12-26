@@ -81,15 +81,48 @@ def root_hermite_from_blocksize(k: float) -> float:
     return inner ** (1.0 / (2.0 * (k - 1.0)))
 
 
+def _peak_blocksize() -> float:
+    """The block size where delta(k) peaks (about 35.75, delta ~ 1.01261).
+
+    delta(k) is not monotone: it rises from below 1 near k = 1 to this peak
+    and only then falls towards 1. A ternary search over [2, 1000] finds it.
+    """
+    a, b = 2.0, 1000.0
+    for _ in range(200):
+        m1 = a + (b - a) / 3.0
+        m2 = b - (b - a) / 3.0
+        if root_hermite_from_blocksize(m1) < root_hermite_from_blocksize(m2):
+            a = m1
+        else:
+            b = m2
+    return 0.5 * (a + b)
+
+
+PEAK_BLOCKSIZE = _peak_blocksize()
+
+
 def blocksize_for_root_hermite(delta: float, *, lo: float = 2.0,
                                hi: float = 100_000.0) -> float:
-    """Invert delta(k) numerically. delta decreases as k grows."""
+    """Invert delta(k) numerically: the smallest block size k in [lo, hi]
+    such that every block size from k to hi reaches delta.
+
+    delta(k) is NOT monotone. It rises to a peak near k = 36 and falls after
+    it, so a delta just below the peak value is met at small k on the rising
+    branch and again on the falling branch. The bisection runs on the
+    falling branch only, from max(lo, PEAK_BLOCKSIZE). When delta is at or
+    above delta at that start, every block size in [lo, hi] reaches it and
+    the floor lo is returned.
+    """
     if delta <= 1.0:
         raise HardnessError("root-Hermite factor must exceed 1")
     if root_hermite_from_blocksize(hi) > delta:
         raise HardnessError(
             f"delta={delta} unreachable below block size {hi:.0f}"
         )
+    start = min(max(lo, PEAK_BLOCKSIZE), hi)
+    if root_hermite_from_blocksize(start) <= delta:
+        return lo
+    lo = start
     for _ in range(300):
         mid = 0.5 * (lo + hi)
         if root_hermite_from_blocksize(mid) > delta:
@@ -181,6 +214,8 @@ def analyze_msis(*, n_module: int, d: int, q: int, beta: float,
     """
     if min(n_module, d) <= 0 or q <= 1:
         raise HardnessError("invalid ring/modulus parameters")
+    if not math.isfinite(beta):
+        raise HardnessError("beta must be a finite number")
     if beta <= 0:
         raise HardnessError("beta must be positive")
 
