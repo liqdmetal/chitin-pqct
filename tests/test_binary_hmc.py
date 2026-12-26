@@ -36,7 +36,7 @@ class BinaryHMCTranscriptTests(unittest.TestCase):
         )
         self.re = (r((1, 0)),)
         self.rf = (r((2, 0)),)
-        self.rg = (r((3, 0)),)
+        self.rg = ((r((3, 0)),), (r((4, 0)),))  # one G mask opening per bit vector
         self.params = BinaryProofParameters(response_bound=1000, opening_bound=1000)
 
     def make_proof(self):

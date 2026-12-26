@@ -4,7 +4,8 @@ This module intentionally does *not* claim to implement Gao et al.'s complete
 proof. It preserves the algebraic E/F/G transcript shape while enforcing the
 public bit-commitment relation at the API boundary. Exact D1/D2/SB sampling,
 rejection sampling, ring-valued Fiat-Shamir, and the security reduction remain
-separate unfinished work.
+separate unfinished work. Each bit commitment has its own G equation (see
+`verify_binary`).
 """
 
 from __future__ import annotations
@@ -39,10 +40,6 @@ def _encode_vector(values: Sequence[RingElement]) -> bytes:
 
 def _encode_commitments(values: Sequence[Sequence[RingElement]]) -> bytes:
     return _frame(*(_encode_vector(row) for row in values))
-
-
-def _zero(params) -> RingElement:
-    return RingElement.zero(params)
 
 
 def _add(left: Sequence[RingElement], right: Sequence[RingElement]) -> tuple[RingElement, ...]:
@@ -93,10 +90,10 @@ class BinaryProofParameters:
 class BinaryProof:
     commitment_e: tuple[RingElement, ...]
     commitment_f: tuple[RingElement, ...]
-    commitment_g: tuple[RingElement, ...]
+    commitment_g: tuple[tuple[RingElement, ...], ...]  # G_i, one per bit vector
     responses_g: tuple[tuple[RingElement, ...], ...]
     response_zg: tuple[RingElement, ...]
-    response_zb: tuple[RingElement, ...]
+    response_zb: tuple[tuple[RingElement, ...], ...]  # z_b,i, one per bit vector
 
 
 def derive_binary_challenge(
@@ -108,15 +105,18 @@ def derive_binary_challenge(
     bit_commitments: Sequence[Sequence[RingElement]],
     commitment_e: Sequence[RingElement],
     commitment_f: Sequence[RingElement],
-    commitment_g: Sequence[RingElement],
+    commitment_g: Sequence[Sequence[RingElement]],
 ) -> int:
-    """Derive the bounded scalar challenge used only by this toy harness."""
+    """Derive the bounded scalar challenge used only by this toy harness.
+
+    `commitment_g` is the tuple of per-vector G_i, hashed as rows.
+    """
     if not statement:
         raise BinaryTranscriptError("statement cannot be empty")
     transcript = _frame(
         b"challenge", statement, base_key.encode(), key_e.encode(), key_f.encode(), key_g.encode(),
         _encode_commitments(bit_commitments),
-        _encode_vector(commitment_e), _encode_vector(commitment_f), _encode_vector(commitment_g),
+        _encode_vector(commitment_e), _encode_vector(commitment_f), _encode_commitments(commitment_g),
     )
     return 1 + (int.from_bytes(sha256(transcript).digest(), "big") % min(31, base_key.params.q - 1))
 
@@ -152,10 +152,14 @@ def prove_binary(
     masks: Sequence[Sequence[Sequence[RingElement]]],
     mask_opening_e: Sequence[RingElement],
     mask_opening_f: Sequence[RingElement],
-    mask_opening_g: Sequence[RingElement],
+    mask_openings_g: Sequence[Sequence[RingElement]],
     params: BinaryProofParameters,
 ) -> BinaryProof:
-    """Create the algebraic scaffold after checking every public opening."""
+    """Create the algebraic scaffold after checking every public opening.
+
+    `mask_openings_g[i]` is rho_i, the opening of G_i = Com_G(t_i; rho_i), one
+    per bit vector.
+    """
     try:
         count = len(bits)
         if count == 0 or count > 2:
@@ -185,22 +189,22 @@ def prove_binary(
             raise BinaryTranscriptError("toy scaffold requires G and B commitments to share a key")
         if key_e.message_width != count * width or key_g.message_width != width:
             raise BinaryTranscriptError("E/F/G HMC message widths do not match")
-        if len(mask_opening_e) != key_e.randomness_width or len(mask_opening_f) != key_f.randomness_width or len(mask_opening_g) != key_g.randomness_width:
+        if len(mask_opening_e) != key_e.randomness_width or len(mask_opening_f) != key_f.randomness_width:
             raise BinaryTranscriptError("mask opening dimensions differ")
+        if len(mask_openings_g) != count or any(len(opening) != key_g.randomness_width for opening in mask_openings_g):
+            raise BinaryTranscriptError("G mask openings must be one per bit vector")
         e_message = _flatten(tuple(tuple(t[i][j].scalar_mul(1 - 2 * checked_bits[i][j]) for j in range(width)) for i in range(count)))
         f_message = _flatten(tuple(tuple(t[i][j].mul(t[i][j]).scalar_mul(-1) for j in range(width)) for i in range(count)))
-        g_message = tuple(t[1][j] if count == 2 else t[0][j].scalar_mul(0) for j in range(width))
         commitment_e = key_e.commit(e_message, mask_opening_e)
         commitment_f = key_f.commit(f_message, mask_opening_f)
-        commitment_g = key_g.commit(g_message, mask_opening_g)
+        commitment_g = tuple(key_g.commit(t[i], tuple(mask_openings_g[i])) for i in range(count))
         challenge = derive_binary_challenge(statement, base_key, key_e, key_f, key_g, bit_commitments, commitment_e, commitment_f, commitment_g)
         responses = tuple(tuple(t[i][j].add(_scalar_ring(t[i][j].params, challenge * checked_bits[i][j])) for j in range(width)) for i in range(count))
         response_zg = _add(_scale(challenge, mask_opening_e), mask_opening_f)
-        weighted_opening = checked_openings[1] if count == 2 else tuple(_zero(base_key.params) for _ in range(key_g.randomness_width))
-        response_zb = _add(_scale(challenge, weighted_opening), mask_opening_g)
-        if infinity_norm((*_flatten(responses), *response_zg, *response_zb)) > params.response_bound:
+        response_zb = tuple(_add(_scale(challenge, checked_openings[i]), mask_openings_g[i]) for i in range(count))
+        if infinity_norm((*_flatten(responses), *response_zg, *_flatten(response_zb))) > params.response_bound:
             raise BinaryTranscriptError("binary response exceeds configured bound")
-        if infinity_norm((*mask_opening_e, *mask_opening_f, *mask_opening_g)) > params.opening_bound:
+        if infinity_norm((*mask_opening_e, *mask_opening_f, *_flatten(mask_openings_g))) > params.opening_bound:
             raise BinaryTranscriptError("binary opening exceeds configured bound")
         return BinaryProof(commitment_e, commitment_f, commitment_g, responses, response_zg, response_zb)
     except (HMCError, EncodingError, TypeError, ValueError) as error:
@@ -219,15 +223,39 @@ def verify_binary(
     proof: BinaryProof,
     params: BinaryProofParameters,
 ) -> bool:
-    """Verify the algebraic scaffold; no soundness/security claim."""
+    """Verify the scaffold's public equations; no soundness/security claim.
+
+    ONE G EQUATION PER BIT VECTOR. The proof carries G_i = Com_G(t_i; rho_i) and
+    z_b,i = c * r_i + rho_i for every vector i, and the verifier checks
+
+        c * B_i + G_i == Com_G(f_i; z_b,i)        for every i,
+        c * E + F    == Com_E(f o (c - f); z_g),
+
+    with f_i = t_i + c * b_i. Up to 2026-12-25 there was one G and one z_b, and
+    the G check weighted B_i by its index i: B_0 entered with weight 0, so with
+    one vector no bit commitment was checked at all, and with two vectors B_0
+    could commit (2, 2). The verifier also refuses key_f != key_e and
+    key_g != base_key, as the prover does; up to 2026-12-25 it accepted a
+    transcript hashed with an F key that the prover refuses.
+
+    No soundness or zero-knowledge claim: the toy keys are not binding at the
+    bounds used in tests, the scalar challenge is guessable with probability
+    about 1/31, and no rejection sampling is applied.
+    """
     try:
         count = len(bit_commitments)
         width = base_key.message_width
         if count == 0 or count > 2 or len(proof.responses_g) != count:
             return False
+        if len(proof.commitment_g) != count or len(proof.response_zb) != count:
+            return False
         if any(len(response) != width for response in proof.responses_g):
             return False
-        if infinity_norm((*_flatten(proof.responses_g), *proof.response_zg, *proof.response_zb)) > params.response_bound:
+        if key_e != key_f:
+            return False
+        if key_g != base_key:
+            return False
+        if infinity_norm((*_flatten(proof.responses_g), *proof.response_zg, *_flatten(proof.response_zb))) > params.response_bound:
             return False
         challenge = derive_binary_challenge(statement, base_key, key_e, key_f, key_g, bit_commitments, proof.commitment_e, proof.commitment_f, proof.commitment_g)
         quadratic_message = _flatten(tuple(tuple(response.scalar_mul(challenge).sub(response.mul(response)) for response in vector) for vector in proof.responses_g))
@@ -235,14 +263,11 @@ def verify_binary(
         lhs_e = _add(_scale(challenge, proof.commitment_e), proof.commitment_f)
         if lhs_e != expected_e:
             return False
-        aggregate_g = tuple(proof.responses_g[1][j] if count == 2 else proof.responses_g[0][j].scalar_mul(0) for j in range(width))
-        if len(proof.response_zb) != key_g.randomness_width:
-            return False
-        aggregate_b = tuple(_zero(base_key.params) for _ in range(base_key.ring_rows))
-        for index, commitment in enumerate(bit_commitments):
-            aggregate_b = _add(aggregate_b, _scale(index, commitment))
-        lhs_g = _add(_scale(challenge, aggregate_b), proof.commitment_g)
-        expected_g = key_g.commit(aggregate_g, proof.response_zb)
-        return lhs_g == expected_g
+        for i in range(count):
+            lhs_g = _add(_scale(challenge, bit_commitments[i]), proof.commitment_g[i])
+            expected_g = key_g.commit(proof.responses_g[i], proof.response_zb[i])
+            if lhs_g != expected_g:
+                return False
+        return True
     except (HMCError, BinaryTranscriptError, EncodingError, TypeError, ValueError, OverflowError):
         return False

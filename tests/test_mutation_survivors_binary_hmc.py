@@ -33,10 +33,19 @@ implementation forges: shapes it must refuse (three vectors, extra responses,
 regrouped response widths), and transcripts in which exactly one of the two
 equations fails (a wrong E message, a wrong G message, E and F committed
 under key F), so that each equation is shown to be checked on its own.
+
+FIXED 2026-12-25: the verifier's single G equation weighted B_i by i, so B_0
+was never checked algebraically. The proof now carries one G_i and one z_b,i
+per vector and the verifier checks c*B_i + G_i == Com(f_i; z_b,i) for each i;
+`EveryBitCommitmentIsChecked` forges commitments to other vectors at each
+position and must see every one refused. The verifier also refuses the
+key_f != key_e and key_g != base_key transcripts the prover refuses
+(`VerifierRefusesKeysTheProverRefuses`). Both classes fail on 1417fc8.
 """
 
 import unittest
 from hashlib import sha256
+from unittest import mock
 
 from pqct import binary_hmc as M
 from pqct.binary_hmc import (
@@ -125,30 +134,32 @@ def ref_challenge(statement, base, ke, kf, kg, commitments, e, f, g):
     transcript = ref_frame(
         b"challenge", statement, base.encode(), ke.encode(), kf.encode(), kg.encode(),
         ref_frame(*(ref_vec(row, params) for row in commitments)),
-        ref_vec(e, params), ref_vec(f, params), ref_vec(g, params),
+        ref_vec(e, params), ref_vec(f, params),
+        ref_frame(*(ref_vec(row, params) for row in g)),
     )
     return 1 + int.from_bytes(sha256(transcript).digest(), "big") % min(31, params.q - 1)
 
 
 def ref_prove(statement, base, ke, kg, commitments, bits, rb, t, re, rf, rg,
               kf=None, commit_key=None, e_sign=1, g_msg=None, layout=None):
-    """E/F/responses over `bits`; G commits t_1 only at two commitments; z_b weights r_b,i by i.
+    """E/F/responses over `bits`; one G_i = Com(t_i; rg_i) and z_b,i = c*r_b,i + rg_i per commitment.
 
     The keyword arguments forge transcripts: `kf` is the F key hashed into the
     challenge, `commit_key` the key E and F are committed under (default `ke`),
-    `e_sign=-1` commits t*(2b-1) in E, `g_msg` replaces the G message, and
-    `layout` regroups the flattened responses into vectors of the given lengths.
+    `e_sign=-1` commits t*(2b-1) in E, `g_msg` replaces the per-vector G
+    messages, and `layout` regroups the flattened responses into vectors of
+    the given lengths.
     """
     kf = ke if kf is None else kf
     commit_key = ke if commit_key is None else commit_key
     e_msg = [pscale(t[i][j], e_sign * (1 - 2 * bits[i][j])) for i in range(len(bits)) for j in range(len(bits[i]))]
     f_msg = [pscale(pmul(t[i][j], t[i][j]), -1) for i in range(len(bits)) for j in range(len(bits[i]))]
-    width = len(base.G_m[0])
+    count = len(commitments)
     if g_msg is None:
-        g_msg = [t[1][j] for j in range(width)] if len(commitments) == 2 else [zero()] * width
+        g_msg = [list(t[i]) for i in range(count)]
     e = ref_commit(commit_key, e_msg, re)
     f = ref_commit(commit_key, f_msg, rf)
-    g = ref_commit(kg, g_msg, rg)
+    g = tuple(ref_commit(kg, g_msg[i], rg[i]) for i in range(count))
     c = ref_challenge(statement, base, ke, kf, kg, commitments, e, f, g)
     responses = tuple(tuple(padd(t[i][j], scal(c * bits[i][j])) for j in range(len(bits[i])))
                       for i in range(len(bits)))
@@ -161,16 +172,17 @@ def ref_prove(statement, base, ke, kg, commitments, bits, rb, t, re, rf, rg,
         assert start == len(flat)
         responses = tuple(regrouped)
     zg = tuple(padd(pscale(a, c), b) for a, b in zip(re, rf))
-    weighted = [zero()] * len(rg)
-    for i, opening in enumerate(rb):
-        weighted = [padd(w, pscale(o, i)) for w, o in zip(weighted, opening)]
-    zb = tuple(padd(pscale(w, c), b) for w, b in zip(weighted, rg))
+    zb = tuple(tuple(padd(pscale(o, c), m) for o, m in zip(rb[i], rg[i])) for i in range(count))
     return {"e": e, "f": f, "g": g, "c": c, "responses": responses, "zg": zg, "zb": zb}
 
 
 def centered(x, q=Q):
     x %= q
     return x if x <= q // 2 else q - x
+
+
+def flat_zb(ref):
+    return [z for vector in ref["zb"] for z in vector]
 
 
 def norm(vectors):
@@ -192,8 +204,8 @@ def coeffs(elements):
 
 def to_proof(ref):
     return BinaryProof(
-        els(ref["e"]), els(ref["f"]), els(ref["g"]),
-        tuple(els(r) for r in ref["responses"]), els(ref["zg"]), els(ref["zb"]),
+        els(ref["e"]), els(ref["f"]), tuple(els(g) for g in ref["g"]),
+        tuple(els(r) for r in ref["responses"]), els(ref["zg"]), tuple(els(z) for z in ref["zb"]),
     )
 
 
@@ -208,7 +220,10 @@ T = (
 )
 RE = (mod((1, 2, -1, 0)), mod((0, -1, 2, 1)))
 RF = (mod((2, 0, 1, -3)), mod((-1, 1, 0, 2)))
-RG = (mod((700, -3, 0, 1)), mod((-2, 5, 1, 0)))   # z_b dominates every norm
+RG = (                                              # rho_i, one G opening per vector
+    (mod((700, -3, 0, 1)), mod((-2, 5, 1, 0))),     # z_b,0 dominates every norm
+    (mod((1, 0, -2, 3)), mod((0, 2, -1, 1))),
+)
 WIDE = BinaryProofParameters(response_bound=10 ** 6, opening_bound=10 ** 6)
 
 
@@ -217,7 +232,7 @@ def public(bits, rb, key=BASE):
 
 
 def module_args(count=2, bits=BITS, rb=RB, t=T, ke=KE2, kf=None, kg=BASE, commitments=None,
-                statement=STATEMENT, params=WIDE, masks=None, openings=None, re=RE):
+                statement=STATEMENT, params=WIDE, masks=None, openings=None, re=RE, rg=RG):
     bits = bits[:count]
     rb = rb[:count]
     pub = public(bits, rb) if commitments is None else commitments
@@ -226,7 +241,8 @@ def module_args(count=2, bits=BITS, rb=RB, t=T, ke=KE2, kf=None, kg=BASE, commit
         bit_commitments=tuple(els(row) for row in pub), bits=bits,
         bit_openings=tuple(els(o) for o in rb) if openings is None else openings,
         masks=tuple(tuple((el(x),) for x in row) for row in t[:count]) if masks is None else masks,
-        mask_opening_e=els(re), mask_opening_f=els(RF), mask_opening_g=els(RG), params=params,
+        mask_opening_e=els(re), mask_opening_f=els(RF),
+        mask_openings_g=tuple(els(o) for o in rg[:count]), params=params,
     )
 
 
@@ -235,9 +251,9 @@ def reference(count=2, ke=KE2):
     return ref_prove(STATEMENT, BASE, ke, BASE, public(bits, rb), bits, rb, T[:count], RE, RF, RG)
 
 
-def verify_args(proof, count=2, ke=KE2, params=WIDE, commitments=None, statement=STATEMENT, kf=None):
+def verify_args(proof, count=2, ke=KE2, params=WIDE, commitments=None, statement=STATEMENT, kf=None, kg=BASE):
     pub = public(BITS[:count], RB[:count]) if commitments is None else commitments
-    return (statement, BASE, ke, ke if kf is None else kf, BASE, tuple(els(row) for row in pub), proof, params)
+    return (statement, BASE, ke, ke if kf is None else kf, kg, tuple(els(row) for row in pub), proof, params)
 
 
 class ProofMatchesSecondImplementation(unittest.TestCase):
@@ -246,25 +262,31 @@ class ProofMatchesSecondImplementation(unittest.TestCase):
         ref = reference(count, ke)
         self.assertEqual(coeffs(proof.commitment_e), ref["e"])
         self.assertEqual(coeffs(proof.commitment_f), ref["f"])
-        self.assertEqual(coeffs(proof.commitment_g), ref["g"])
+        self.assertEqual(tuple(coeffs(g) for g in proof.commitment_g), ref["g"])
         self.assertEqual(tuple(coeffs(r) for r in proof.responses_g), ref["responses"])
         self.assertEqual(coeffs(proof.response_zg), ref["zg"])
-        self.assertEqual(coeffs(proof.response_zb), ref["zb"])
+        self.assertEqual(tuple(coeffs(z) for z in proof.response_zb), ref["zb"])
         return proof, ref
 
     def test_two_vectors(self):
         proof, ref = self.check(2, KE2)
         c = ref["c"]
-        # closed forms: responses t + c*b, z_b = c*r_b1 + r_g
+        # closed forms: responses t + c*b, G_i = Com(t_i; rho_i), z_b,i = c*r_b,i + rho_i
         self.assertEqual(coeffs(proof.responses_g[0]), (T[0][0], padd(T[0][1], scal(c))))
-        self.assertEqual(coeffs(proof.response_zb),
-                         tuple(padd(pscale(a, c), b) for a, b in zip(RB[1], RG)))
+        for i in range(2):
+            self.assertEqual(coeffs(proof.commitment_g[i]), ref_commit(BASE, list(T[i]), RG[i]))
+            self.assertEqual(coeffs(proof.response_zb[i]),
+                             tuple(padd(pscale(a, c), b) for a, b in zip(RB[i], RG[i])))
         self.assertTrue(verify_binary(*verify_args(proof)))
 
     def test_one_vector(self):
         proof, ref = self.check(1, KE1)
-        self.assertEqual(coeffs(proof.response_zb), RG)       # c*0 + r_g
-        self.assertEqual(coeffs(proof.commitment_g), ref_commit(BASE, [zero(), zero()], RG))
+        c = ref["c"]
+        # the single bit commitment has its own G equation: G_0 = Com(t_0; rho_0)
+        self.assertEqual(len(proof.commitment_g), 1)
+        self.assertEqual(coeffs(proof.commitment_g[0]), ref_commit(BASE, list(T[0]), RG[0]))
+        self.assertEqual(coeffs(proof.response_zb[0]),
+                         tuple(padd(pscale(a, c), b) for a, b in zip(RB[0], RG[0])))
         self.assertTrue(verify_binary(*verify_args(proof, count=1, ke=KE1)))
 
     def test_reference_transcripts_verify(self):
@@ -276,10 +298,10 @@ class ChallengeMatchesSecondImplementation(unittest.TestCase):
     def challenge_pair(self, statement, base, ke, kf, kg, pub, params):
         e = ((statement[0] % params.q,) + (1, 2, 3),) * base.ring_rows
         f = ((5, 4, 3, 2), (1, 0, 9 % params.q, 7))
-        g = ((6, 0, 1, 2), (3, 3, 0, 1))
+        g = (((6, 0, 1, 2), (3, 3, 0, 1)), ((1, 2, 3, 4), (0, 0, 1 % params.q, 0)))   # G_0, G_1
         got = derive_binary_challenge(statement, base, ke, kf, kg,
                                       tuple(els(r, params) for r in pub), els(e, params),
-                                      els(f, params), els(g, params))
+                                      els(f, params), tuple(els(row, params) for row in g))
         return got, ref_challenge(statement, base, ke, kf, kg, pub, e, f, g)
 
     def test_large_q_with_distinct_keys(self):
@@ -306,14 +328,14 @@ class ChallengeMatchesSecondImplementation(unittest.TestCase):
         pub = public(BITS, RB)
         e, f, g = reference(2)["e"], reference(2)["f"], reference(2)["g"]
         got = derive_binary_challenge(STATEMENT, BASE, KE2, KE2, BASE, tuple(els(r) for r in pub),
-                                      els(e), els(f), els(g))
+                                      els(e), els(f), tuple(els(row) for row in g))
         self.assertEqual(got, ref_challenge(STATEMENT, BASE, KE2, KE2, BASE, pub, e, f, g))
 
     def test_empty_statement_refused(self):
         pub = public(BITS, RB)
         with self.assertRaisesRegex(BinaryTranscriptError, "statement cannot be empty"):
             derive_binary_challenge(b"", BASE, KE2, KE2, BASE, tuple(els(r) for r in pub),
-                                    els(pub[0]), els(pub[0]), els(pub[0]))
+                                    els(pub[0]), els(pub[0]), (els(pub[0]),))
 
 
 class Gates(unittest.TestCase):
@@ -378,6 +400,8 @@ class Gates(unittest.TestCase):
 
     def test_mask_opening_width(self):
         self.refuse("mask opening dimensions differ", re=RE[:1])
+        self.refuse("G mask openings must be one per bit vector", rg=RG[:1])
+        self.refuse("G mask openings must be one per bit vector", rg=(RG[0], RG[1][:1]))
 
     def test_keys(self):
         self.refuse("compatible E/F commitment keys", kf=KE2_B)
@@ -388,7 +412,7 @@ class Gates(unittest.TestCase):
 
     def test_response_bound(self):
         ref = reference(2)
-        want = norm(ref["zb"])
+        want = norm(flat_zb(ref))
         self.assertGreater(want, norm([*(e for r in ref["responses"] for e in r), *ref["zg"]]))
         exact = BinaryProofParameters(response_bound=want, opening_bound=10 ** 6)
         prove_binary(**module_args(params=exact))
@@ -396,7 +420,7 @@ class Gates(unittest.TestCase):
                     params=BinaryProofParameters(response_bound=want - 1, opening_bound=10 ** 6))
 
     def test_opening_bound(self):
-        want = norm([*RE, *RF, *RG])
+        want = norm([*RE, *RF, *RG[0], *RG[1]])
         self.assertEqual(want, 700)
         prove_binary(**module_args(params=BinaryProofParameters(10 ** 6, want)))
         self.refuse("binary opening exceeds", params=BinaryProofParameters(10 ** 6, want - 1))
@@ -411,29 +435,31 @@ class VerifierRefusals(unittest.TestCase):
     def test_response_bound(self):
         ref = reference(2)
         proof = to_proof(ref)
-        want = norm([*(e for r in ref["responses"] for e in r), *ref["zg"], *ref["zb"]])
-        self.assertGreater(norm(ref["zb"]), norm([*(e for r in ref["responses"] for e in r), *ref["zg"]]))
+        want = norm([*(e for r in ref["responses"] for e in r), *ref["zg"], *flat_zb(ref)])
+        self.assertGreater(norm(flat_zb(ref)), norm([*(e for r in ref["responses"] for e in r), *ref["zg"]]))
         self.assertTrue(verify_binary(*verify_args(proof, params=BinaryProofParameters(want, 0))))
         self.assertFalse(verify_binary(*verify_args(proof, params=BinaryProofParameters(want - 1, 0))))
 
     def test_three_vectors_refused(self):
-        # At three vectors the aggregate G message is zero, so B_1 + 2*B_2 must
-        # commit zero: bits 1 and 2 are zero and the transcript is otherwise honest.
+        # Every equation holds at three vectors; only the count gate refuses.
         bits = (BITS[0], (0, 0), (0, 0))
         rb = RB + (RB[0],)
         t = T + (T[1],)
         pub = public(bits, rb)
-        ref = ref_prove(STATEMENT, BASE, KE3, BASE, pub, bits, rb, t, RE, RF, RG)
+        ref = ref_prove(STATEMENT, BASE, KE3, BASE, pub, bits, rb, t, RE, RF, RG + (RG[1],))
         self.assertFalse(verify_binary(*verify_args(to_proof(ref), ke=KE3, commitments=pub)))
 
     def test_more_responses_than_commitments_refused(self):
+        # One commitment, one G and z_b, two response vectors: E (four wide)
+        # and the single G equation hold, so only the response count refuses.
         pub = public(BITS[:1], RB[:1])
         ref = ref_prove(STATEMENT, BASE, KE2, BASE, pub, BITS, RB[:1], T, RE, RF, RG)
         self.assertFalse(verify_binary(*verify_args(to_proof(ref), commitments=pub)))
 
     def test_wrong_g_refused(self):
-        # G commits t_0 instead of t_1: the E check still holds, the G check fails.
-        ref = ref_prove(STATEMENT, BASE, KE2, BASE, public(BITS, RB), BITS, RB, T, RE, RF, RG, g_msg=list(T[0]))
+        # G_1 commits t_0 instead of t_1: the E check still holds, the G_1 check fails.
+        ref = ref_prove(STATEMENT, BASE, KE2, BASE, public(BITS, RB), BITS, RB, T, RE, RF, RG,
+                        g_msg=[list(T[0]), list(T[0])])
         self.assertFalse(verify_binary(*verify_args(to_proof(ref))))
 
     def test_wrong_e_refused(self):
@@ -443,23 +469,83 @@ class VerifierRefusals(unittest.TestCase):
 
     def test_e_and_f_opened_under_key_e(self):
         # E and F committed under key F while key E differs: cE + F opens under
-        # key F but not under key E, and the G check holds.
+        # key F but not under key E, and the G checks hold. The verifier now
+        # also refuses key_f != key_e outright.
         ref = ref_prove(STATEMENT, BASE, KE2, BASE, public(BITS, RB), BITS, RB, T, RE, RF, RG,
                         kf=KE2_B, commit_key=KE2_B)
         self.assertFalse(verify_binary(*verify_args(to_proof(ref), kf=KE2_B)))
 
     def test_response_widths_refused(self):
-        # Bits (0,1),(1,1) and G = Com((t_01, t_10); r_g), responses regrouped as
-        # widths 1 and 3. The flattened E check and the G check on responses_g[1][:2]
-        # both hold, so only the per-vector width check refuses this transcript.
+        # Bits (0,1),(1,1), responses regrouped as widths 1 and 3. The flattened
+        # E check holds; the per-vector width check (and each G_i, whose key is
+        # two wide) refuses this transcript.
         bits = ((0, 1), (1, 1))
         pub = public(bits, RB)
         ref = ref_prove(STATEMENT, BASE, KE2, BASE, pub, bits, RB, T, RE, RF, RG,
-                        g_msg=[T[0][1], T[1][0]], layout=(1, 3))
+                        layout=(1, 3))
         self.assertFalse(verify_binary(*verify_args(to_proof(ref), commitments=pub)))
 
     def test_type_error_is_a_rejection(self):
         self.assertFalse(verify_binary(*verify_args(to_proof(reference(2)), statement="text")))
+
+
+class EveryBitCommitmentIsChecked(unittest.TestCase):
+    """Each public B_i must be tied to its own response f_i by the verifier.
+
+    Up to 2026-12-25 the G check weighted B_i by its index i, so B_0 entered
+    with weight 0 (only through the challenge hash), and a single bit
+    commitment was never checked at all. Here the prover's witness check is
+    switched off so that B_0 (or B_1) commits any vector while E, F, G and the
+    responses are made honestly for BITS; the verifier must refuse every one.
+    """
+
+    def forge(self, count, index, vector):
+        forged = list(public(BITS[:count], RB[:count]))
+        forged[index] = public((vector,), (RB[index],))[0]
+        with mock.patch.object(M, "_check_public_bit_commitments", lambda *args: None):
+            proof = prove_binary(**module_args(count=count, ke=KE2 if count == 2 else KE1,
+                                               commitments=tuple(forged)))
+        return proof, tuple(forged)
+
+    def verdict(self, count, index, vector):
+        proof, forged = self.forge(count, index, vector)
+        return verify_binary(*verify_args(proof, count=count, ke=KE2 if count == 2 else KE1,
+                                          commitments=forged))
+
+    def test_the_witness_vectors_still_verify(self):
+        for count in (1, 2):
+            for index in range(count):
+                self.assertTrue(self.verdict(count, index, BITS[index]))
+
+    def test_b0_of_two_committing_two_two_is_refused(self):
+        self.assertFalse(self.verdict(2, 0, (2, 2)))
+
+    def test_a_single_commitment_to_five_seven_is_refused(self):
+        self.assertFalse(self.verdict(1, 0, (5, 7)))
+
+    def test_every_other_vector_is_refused_at_every_position(self):
+        accepted = []
+        for count in (1, 2):
+            for index in range(count):
+                for vector in ((a, b) for a in range(4) for b in range(4)):
+                    if vector != BITS[index] and self.verdict(count, index, vector):
+                        accepted.append((count, index, vector))
+        self.assertEqual(accepted, [])
+
+
+class VerifierRefusesKeysTheProverRefuses(unittest.TestCase):
+    """The prover refuses key_f != key_e and key_g != base_key; so must the verifier."""
+
+    def test_f_key_other_than_e_key_is_refused(self):
+        # E and F are committed under key E; only the challenge hashes key F.
+        ref = ref_prove(STATEMENT, BASE, KE2, BASE, public(BITS, RB), BITS, RB, T, RE, RF, RG, kf=KE2_B)
+        self.assertFalse(verify_binary(*verify_args(to_proof(ref), kf=KE2_B)))
+
+    def test_g_key_other_than_base_key_is_refused(self):
+        # The bit commitments and G are made under BASE_B; base_key is BASE.
+        pub = public(BITS, RB, key=BASE_B)
+        ref = ref_prove(STATEMENT, BASE, KE2, BASE_B, pub, BITS, RB, T, RE, RF, RG)
+        self.assertFalse(verify_binary(*verify_args(to_proof(ref), commitments=pub, kg=BASE_B)))
 
 
 if __name__ == "__main__":
