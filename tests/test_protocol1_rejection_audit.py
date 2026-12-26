@@ -63,5 +63,48 @@ class Protocol1RejectionAuditTests(unittest.TestCase):
             )
 
 
+class RejectionAuditFindingsTests(unittest.TestCase):
+    """Pins for the ROADMAP code findings on this module, closed 2026-12-25."""
+
+    def setUp(self):
+        self.base = Protocol1RejectionAuditTests("_audit")
+        self.base.setUp()
+
+    def test_bits_other_than_zero_or_one_are_refused(self):
+        # Before the fix bits of 2, -1 and 5 were accepted and read as set.
+        for bad in (2, -1, 5):
+            with self.subTest(bit=bad):
+                self.base.bits = ((0, bad), (1, 0))
+                with self.assertRaisesRegex(RejectionAuditError,
+                                            "^bits must be 0 or 1$"):
+                    self.base._audit()
+
+    def test_zero_and_one_bits_still_accepted(self):
+        self.base.bits = ((0, 0), (1, 1))
+        self.assertEqual(self.base._audit().first_dimension, 16)
+
+    def test_t_r_f_r_t_are_shape_checked_only_and_the_docstring_says_so(self):
+        before = self.base._audit()
+        r = self.base.r
+        self.base.t = ((r((5, 0, 0, 0)), r((0, 6, 0, 0))),
+                       (r((7, 0, 0, 0)), r((0, 0, 8, 0))))
+        self.base.r_f = (r((9, 9, 0, 0)),)
+        self.base.r_t = ((r((0, 0, 3, 0)),), (r((0, 0, 0, 4)),))
+        self.assertEqual(self.base._audit(), before)
+        doc = " ".join(build_rejection_tuple_audit.__doc__.split())
+        self.assertIn("``t``, ``r_f`` and ``r_t`` are checked only for shape "
+                      "and ring parameters", doc)
+
+    def test_dead_code_is_gone(self):
+        import inspect
+
+        import pqct.protocol1_rejection_audit as module
+        source = inspect.getsource(module)
+        self.assertFalse(hasattr(module, "_flatten"))
+        self.assertNotIn("first tuple dimensions differ", source)
+        self.assertNotIn("second tuple dimensions differ", source)
+        self.assertEqual(source.count("second_shift = "), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

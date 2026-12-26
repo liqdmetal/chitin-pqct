@@ -23,8 +23,8 @@ products written in this file). Each reachable shape gate is tripped,
 including on the side a one-sided comparison would let through, and must
 answer with its own message. An element under foreign ring parameters (another modulus,
 another degree, another k) is placed at every position of every
-ring-element argument. The two tuple-length gates are left out: no input
-that gets past the earlier gates can reach them.
+ring-element argument. The two tuple-length gates that no input past the
+earlier gates could reach were removed from the module on 2026-12-25.
 """
 
 import unittest

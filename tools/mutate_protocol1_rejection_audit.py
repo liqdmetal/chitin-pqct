@@ -3,7 +3,8 @@
 The module builds the paper's two rejection tuples independently, the
 first from the g responses against x at each set bit and the second from
 z_g and the per-index z_b against x times r_e and each opening, as centred
-coefficients with their l2 norms, after shape and ring-parameter checks.
+coefficients with their l2 norms, after shape, bit-value and ring-parameter
+checks.
 This campaign asks whether a wrong tuple, norm or gate is noticed.
 
 Every mutant keeps the file's line count.
@@ -158,10 +159,10 @@ MUTANTS = (
      "        for coefficient in value.coeffs\n"
      "    )",
      "the first response carries residues in [0, q) instead of centered coefficients"),
-    ("first_tuple_gate_inverted",
-     "    if len(first_response) != len(first_shift):",
-     "    if len(first_response) == len(first_shift):",
-     "every well-formed input is refused as a first-tuple dimension error"),
+    ("bit_value_gate_accepts_two",
+     "    if any(bit not in (0, 1) for row in bits for bit in row):",
+     "    if any(bit not in (0, 1, 2) for row in bits for bit in row):",
+     "a bit of 2 is accepted and read as set"),
     ("second_response_uses_r_e",
      "    second_response = _ring_flat((\n"
      "        *response_zg,",

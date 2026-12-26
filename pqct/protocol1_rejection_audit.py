@@ -37,10 +37,6 @@ class RejectionTupleAudit:
     second_dimension: int
 
 
-def _flatten(values: Sequence[Sequence[int]]) -> tuple[int, ...]:
-    return tuple(value for row in values for value in row)
-
-
 def _ring_flat(values: Sequence[RingElement]) -> tuple[int, ...]:
     return tuple(value for element in values for value in centered_coefficients(element))
 
@@ -67,6 +63,10 @@ def build_rejection_tuple_audit(
     The second response is kept per-index before any zeta aggregation. This is
     required because Gao Step 10 rejects ``(z_g,(z_b,i)_i)`` against
     ``x(r_e,(r_b,i)_i)``; using only the aggregated ``z_b`` changes the law.
+
+    ``t``, ``r_f`` and ``r_t`` are checked only for shape and ring parameters:
+    neither tuple contains them, so the record does not depend on their values.
+    Every bit must be 0 or 1.
     """
     count = len(bits)
     if count == 0 or len(t) != count or len(openings) != count or len(r_t) != count:
@@ -74,6 +74,8 @@ def build_rejection_tuple_audit(
     width = len(bits[0])
     if width == 0 or any(len(row) != width for row in bits):
         raise RejectionAuditError("bit dimensions differ")
+    if any(bit not in (0, 1) for row in bits for bit in row):
+        raise RejectionAuditError("bits must be 0 or 1")
     if any(len(row) != width for row in t):
         raise RejectionAuditError("t dimensions differ")
     if len(responses_g) != count or any(len(row) != width for row in responses_g):
@@ -112,19 +114,11 @@ def build_rejection_tuple_audit(
         for value in row
         for coefficient in centered_coefficients(value)
     )
-    if len(first_response) != len(first_shift):
-        raise RejectionAuditError("first tuple dimensions differ")
-    second_shift = _ring_flat((
-        *r_e,
-        *(value for row in openings for value in row),
-    ))
     # The response tuple is (z_g,(z_b,i)_i), before zeta aggregation.
     second_response = _ring_flat((
         *response_zg,
         *(value for row in response_zb_by_index for value in row),
     ))
-    if len(second_response) != len(second_shift):
-        raise RejectionAuditError("second tuple dimensions differ")
     # The shift is x times each component; the independent coefficient oracle
     # cannot replace ring multiplication with coordinatewise multiplication.
     def ringwise_product(values: Sequence[RingElement]) -> tuple[int, ...]:
