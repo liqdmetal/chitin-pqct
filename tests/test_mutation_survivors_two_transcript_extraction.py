@@ -35,7 +35,10 @@ from types import SimpleNamespace
 
 from pqct import two_transcript_extraction as module
 from pqct.ring_commitment import RingElement, ToyParameters
-from pqct.three_transcript_extraction import ThreeTranscriptError
+from pqct.three_transcript_extraction import (
+    ThreeTranscriptError,
+    extract_relaxed_witness,
+)
 from pqct.two_transcript_extraction import (
     TwoTranscriptExtraction,
     binary_relation_source,
@@ -354,6 +357,94 @@ class Exports(unittest.TestCase):
             "extract_from_two_transcripts",
             "verify_two_transcript_consistency",
         ])
+
+
+# y = x0 - x1 = 1 + 2X is a zero divisor at n = 4, q = 17: X = 8 is a root of
+# both it and x^4 + 1, and A_C = (x^4 + 1)/(X - 8) is written out by synthetic
+# division, so (1 + 2X)*A_C = 2*(x^4 + 1) = 0.
+ZD_X0_C = (3, 2, 0, 0)
+ZD_X1_C = (2, 0, 0, 0)
+ZD_Y_C = (1, 2, 0, 0)
+A_C = (2, 13, 8, 1)
+NON_BIT_C = addc(ONE_C, A_C)       # b = 1 + a, not a bit
+ZD_MASK_C = (4, 0, 1, 0)
+
+
+class ZeroDivisorRelaxation(unittest.TestCase):
+    """Only y = 0 used to be refused; a zero-divisor y let a non-bit pass."""
+
+    def _proofs(self, bit):
+        return tuple(
+            stub(((el(addc(mulc(x, bit), ZD_MASK_C)),),))
+            for x in (ZD_X0_C, ZD_X1_C)
+        )
+
+    def test_the_written_values_make_y_a_zero_divisor(self):
+        self.assertEqual(subc(ZD_X0_C, ZD_X1_C), ZD_Y_C)
+        self.assertEqual(mulc(ZD_Y_C, A_C), ZERO_C)
+        self.assertNotEqual(A_C, ZERO_C)
+        # The non-bit's relaxed value is exactly the honest bit 1's.
+        self.assertEqual(mulc(ZD_Y_C, NON_BIT_C), mulc(ZD_Y_C, ONE_C))
+
+    def test_a_zero_divisor_challenge_difference_is_refused(self):
+        challenges = (el(ZD_X0_C), el(ZD_X1_C))
+        for bit in (NON_BIT_C, ONE_C):
+            with self.subTest(bit=bit):
+                with self.assertRaisesRegex(
+                    ThreeTranscriptError,
+                    "^challenge difference y must be a unit: a zero-divisor "
+                    "y lets a non-bit open as a bit$",
+                ):
+                    extract_from_two_transcripts(
+                        challenges, self._proofs(bit), 0, 0
+                    )
+                with self.assertRaisesRegex(
+                    ThreeTranscriptError, "^challenge difference y must be"
+                ):
+                    verify_two_transcript_consistency(
+                        challenges, self._proofs(bit), 0, 0
+                    )
+
+
+class NegativePositionsAreOutsideTheGrid(unittest.TestCase):
+    """The grid gate used to check only the upper bound."""
+
+    def test_negative_row_or_column_is_refused(self):
+        for row, column in ((-1, 0), (0, -1), (-2, -2), (-1, 1)):
+            with self.subTest(row=row, column=column):
+                with self.assertRaisesRegex(
+                    ThreeTranscriptError,
+                    "^row/column outside the response grid$",
+                ):
+                    extract_from_two_transcripts(
+                        CHALLENGES, PROOFS, row, column
+                    )
+                with self.assertRaisesRegex(
+                    ThreeTranscriptError,
+                    "^row/column outside the response grid$",
+                ):
+                    verify_two_transcript_consistency(
+                        CHALLENGES, PROOFS, row, column
+                    )
+
+
+class MaskIdentityDocstring(unittest.TestCase):
+    """`extract_relaxed_witness` computes x_second*g_first - x_first*g_second."""
+
+    def test_the_docstring_writes_the_identity_the_code_computes(self):
+        doc = extract_relaxed_witness.__doc__
+        self.assertIn("(-y)*t = x_second*g_first - x_first*g_second", doc)
+        self.assertNotIn("(-y)*t = x_first*g_second - x_second*g_first", doc)
+        witness = extract_relaxed_witness(CHALLENGES, PROOFS, 0, 1, 0, 1)
+        g_first = response(X0_C, 0, 1)
+        g_second = response(X1_C, 0, 1)
+        self.assertEqual(
+            witness.relaxed_mask.coeffs,
+            subc(mulc(X1_C, g_first), mulc(X0_C, g_second)),
+        )
+        self.assertEqual(
+            witness.relaxed_mask.coeffs, mulc(MINUS_Y_C, MASKS[0][1])
+        )
 
 
 if __name__ == "__main__":

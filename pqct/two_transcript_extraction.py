@@ -64,6 +64,7 @@ from dataclasses import dataclass
 
 from .hmc import centered_coefficients
 from .ring_commitment import RingElement
+from .ring_units import is_unit
 from .three_transcript_extraction import (
     ThreeTranscriptError,
     check_relaxed_binary,
@@ -116,7 +117,15 @@ class TwoTranscriptExtraction:
 def extract_from_two_transcripts(
     challenges, proofs, row: int, column: int
 ) -> TwoTranscriptExtraction:
-    """Recover (y*b, -y*t) from two transcripts on distinct challenges."""
+    """Recover (y*b, -y*t) from two transcripts on distinct challenges.
+
+    The difference y = x0 - x1 must be a UNIT, not merely nonzero. With a
+    zero divisor y there is a nonzero a with y*a = 0, so the non-bit 1 + a
+    has the same relaxed value y*(1 + a) = y as the bit 1 and `binary_ok`
+    would call it a bit (n = 4, q = 17, y = 1 + 2X is one). Such a pair is
+    refused, as y = 0 is. Positions are checked against both ends of the
+    grid: a negative row or column is refused, not read from the end.
+    """
     challenge_tuple = tuple(challenges)
     proof_tuple = tuple(proofs)
     if len(challenge_tuple) != 2 or len(proof_tuple) != 2:
@@ -128,6 +137,13 @@ def extract_from_two_transcripts(
         raise ThreeTranscriptError(
             "challenges must be distinct: y = 0 makes extraction vacuous"
         )
+    if not is_unit(challenge_tuple[0].sub(challenge_tuple[1])):
+        raise ThreeTranscriptError(
+            "challenge difference y must be a unit: a zero-divisor y lets a "
+            "non-bit open as a bit"
+        )
+    if row < 0 or column < 0:
+        raise ThreeTranscriptError("row/column outside the response grid")
     for proof in proof_tuple:
         if row >= len(proof.responses_g) or column >= len(proof.responses_g[row]):
             raise ThreeTranscriptError("row/column outside the response grid")

@@ -134,7 +134,7 @@ def extract_relaxed_witness(
 
         y      = x_first - x_second
         y*b    = g_first - g_second
-        (-y)*t = x_first*g_second - x_second*g_first
+        (-y)*t = x_second*g_first - x_first*g_second
 
     The mask identity is written so its scale is exactly -y, matching the
     bit's +y up to sign; callers must not assume both share a sign.
