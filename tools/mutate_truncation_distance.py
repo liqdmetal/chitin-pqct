@@ -51,7 +51,7 @@ MUTANTS = (
      "the Gaussian weight uses sigma^2 instead of 2*sigma^2, so every distance is that of a narrower law"),
     ("exact_sigma_gate_removed",
      "    tail = profile.tail\n"
-     "    if sigma <= 0:",
+     "    if not 0 < sigma < math.inf:",
      "    tail = profile.tail\n"
      "    if False:",
      "a negative sigma is accepted and a distance is reported for it, and a zero sigma raises ZeroDivisionError instead of DistanceError"),
@@ -68,8 +68,8 @@ MUTANTS = (
      "        _rho(x, sigma) for x in range(tail + 1, tail + 4001)",
      "the caller's extra_terms is ignored and 4000 terms are always summed"),
     ("extra_terms_default_forty",
-     "                               extra_terms: int = 4000) -> float:",
-     "                               extra_terms: int = 40) -> float:",
+     "                               extra_terms: int | None = None) -> float:",
+     "                               extra_terms: int | None = 40) -> float:",
      "the default reference sum stops 40 terms past T, which cuts off most of the tail for a wide sigma"),
     ("exact_divides_by_inside",
      "    return outside / total",
@@ -104,13 +104,13 @@ MUTANTS = (
      "        return min(1.0, self.bound_per_coordinate)",
      "the composed bound is the per-coordinate bound, not multiplied by the coordinate count"),
     ("bound_sound_direction_flipped",
-     "        return self.bound_per_coordinate >= self.exact_per_coordinate * 0.999999",
-     "        return self.bound_per_coordinate <= self.exact_per_coordinate * 0.999999",
+     "        return self.bound_per_coordinate >= self.exact_per_coordinate",
+     "        return self.bound_per_coordinate <= self.exact_per_coordinate",
      "a bound above the exact value is reported unsound and one below it sound"),
-    ("bound_sound_loses_tolerance",
+    ("bound_sound_regains_tolerance",
+     "        return self.bound_per_coordinate >= self.exact_per_coordinate",
      "        return self.bound_per_coordinate >= self.exact_per_coordinate * 0.999999",
-     "        return self.bound_per_coordinate >= self.exact_per_coordinate * 1.0",
-     "a bound within one part per million below the exact value is reported unsound"),
+     "a bound up to one part per million below the exact value is reported sound again"),
     ("log2_composed_natural_log",
      "        value = self.composed_bound\n"
      '        return math.log2(value) if value > 0 else float("-inf")',
@@ -168,7 +168,7 @@ MUTANTS = (
      "        profile_distance(name, profile, 1)",
      "every profile in a transcript is composed over one coordinate"),
     ("profile_distance_short_reference_sum",
-     "        exact_per_coordinate=exact_statistical_distance(profile),",
+     "        exact_per_coordinate=exact_statistical_distance(profile, extra_terms),",
      "        exact_per_coordinate=exact_statistical_distance(profile, 40),",
      "profile_distance carries the reference sum only 40 terms past T"),
     ("required_default_target_moved",
@@ -176,11 +176,11 @@ MUTANTS = (
      "                             target: float = 2.0 ** -99) -> int:",
      "the default target of required_tail_for_target is 2^-99"),
     ("required_sigma_gate_admits_zero",
-     "    if sigma <= 0:\n"
-     '        raise DistanceError("sigma must be positive")\n'
+     "    if not 0 < sigma < math.inf:\n"
+     '        raise DistanceError("sigma must be positive and finite")\n'
      "    if coordinates <= 0:",
-     "    if sigma < 0:\n"
-     '        raise DistanceError("sigma must be positive")\n'
+     "    if not 0 <= sigma < math.inf:\n"
+     '        raise DistanceError("sigma must be positive and finite")\n'
      "    if coordinates <= 0:",
      "a zero sigma is not refused first, so a call with zero sigma and zero coordinates names the coordinates"),
     ("required_coordinates_gate_admits_zero",
@@ -200,9 +200,9 @@ MUTANTS = (
      "    per_coordinate = target",
      "the target is not divided across the coordinates, so the tail is too small for many coordinates"),
     ("required_search_cap_inclusive",
-     "        if high > 10 ** 7:",
-     "        if high >= 10 ** 7:",
-     "a search that reaches exactly 10^7 is refused"),
+     "    if low > 10 ** 7:",
+     "    if low >= 10 ** 7:",
+     "a required tail of exactly 10^7 is refused"),
     ("required_expand_on_equality",
      "    while closed_form_bound(sigma, high) > per_coordinate:",
      "    while closed_form_bound(sigma, high) >= per_coordinate:",
@@ -216,9 +216,9 @@ MUTANTS = (
      "            high = middle - 1\n",
      "the bisection drops the candidate that met the target and can return a tail that misses it"),
     ("bound_sound_strict",
-     "        return self.bound_per_coordinate >= self.exact_per_coordinate * 0.999999",
-     "        return self.bound_per_coordinate > self.exact_per_coordinate * 0.999999",
-     "a bound exactly equal to 0.999999 times the exact value, including a bound and exact value that are both zero, is reported unsound"),
+     "        return self.bound_per_coordinate >= self.exact_per_coordinate",
+     "        return self.bound_per_coordinate > self.exact_per_coordinate",
+     "a bound exactly equal to the exact value, including a bound and exact value that are both zero, is reported unsound"),
     ("total_exact_uncapped",
      "        return min(1.0, sum(p.composed_exact for p in self.profiles))",
      "        return sum(p.composed_exact for p in self.profiles)",

@@ -107,7 +107,7 @@ class BoundSoundnessTests(unittest.TestCase):
             self.assertLess(bound, exact * 1000.0)
 
     def test_eleven_and_a_half_sigmas_reaches_2_to_the_minus_100(self):
-        """The rule of thumb the module claims: T ~ 11.5*sigma buys 2^-100."""
+        """T = 12*sigma buys 2^-100 (11.5 sigma buys only 2^-99.26)."""
         bound = closed_form_bound(1.0, 12)
         self.assertLess(bound, 2.0 ** -100)
 

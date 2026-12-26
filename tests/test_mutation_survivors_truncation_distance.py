@@ -149,14 +149,15 @@ class Profile(unittest.TestCase):
         self.assertEqual(p.composed_bound, 1.0)
         self.assertEqual(p.log2_composed_bound(), 0.0)
 
-    def test_soundness_and_its_tolerance(self):
+    def test_soundness_has_no_tolerance(self):
         self.assertTrue(pd("a", 1.0, 1, 1, 0.5, 0.75).bound_is_sound)
         self.assertFalse(pd("a", 1.0, 1, 1, 0.75, 0.5).bound_is_sound)
-        # within one part per million below the exact value still counts
-        self.assertTrue(pd("a", 1.0, 1, 1, 1.0, 0.9999995).bound_is_sound)
+        # within one part per million below the exact value is still below
+        # it (the 1e-6 slack was removed 2026-12-25)
+        self.assertFalse(pd("a", 1.0, 1, 1, 1.0, 0.9999995).bound_is_sound)
         self.assertFalse(pd("a", 1.0, 1, 1, 1.0, 0.999998).bound_is_sound)
-        # the edge itself: 1.0 * 0.999999 is the literal 0.999999
-        self.assertTrue(pd("a", 1.0, 1, 1, 1.0, 0.999999).bound_is_sound)
+        # the edge itself: a bound equal to the exact value is sound
+        self.assertTrue(pd("a", 1.0, 1, 1, 1.0, 1.0).bound_is_sound)
         # a bound and exact value that both underflow to zero are sound
         self.assertTrue(pd("a", 1.0, 40, 1, 0.0, 0.0).bound_is_sound)
 
@@ -291,8 +292,11 @@ class RequiredTail(unittest.TestCase):
         t = required_tail_for_target(sigma, 1, 1e-300)
         self.assertLessEqual(math.erfc(t / (sigma * 2 ** 0.5)), 1e-300)
         self.assertGreater(math.erfc((t - 1) / (sigma * 2 ** 0.5)), 1e-300)
+        # the gate reads the answer: 7413158 is under 1e7 although the
+        # search bound passed it on the way
+        self.assertEqual(required_tail_for_target(2e5, 1, 1e-300), 7413158)
         with self.assertRaisesRegex(DistanceError, "sane search range"):
-            required_tail_for_target(2e5, 1, 1e-300)
+            required_tail_for_target(3e5, 1, 1e-300)
 
     def test_refusals_by_message(self):
         with self.assertRaisesRegex(DistanceError, SIGMA_MSG):

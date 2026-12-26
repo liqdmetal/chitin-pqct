@@ -38,7 +38,8 @@ exp(-2 pi^2 sigma^2 k^2)) >= sigma*sqrt(2 pi). Dividing, the sigma cancels:
     SD <= erfc( T / (sigma * sqrt 2) ).
 
 Clean, sigma-free in form, and monotone in the number of standard deviations
-T/sigma. With T = c*sigma it is just erfc(c/sqrt 2): c ~ 11.5 buys 2^-100.
+T/sigma. With T = c*sigma it is just erfc(c/sqrt 2): c ~ 11.55 buys 2^-100
+(11.5 buys only 2^-99.26).
 
 COMPOSITION
 -----------
@@ -81,25 +82,28 @@ def _rho(value: int, sigma: float) -> float:
 
 
 def exact_statistical_distance(profile: FiniteDiscreteGaussian,
-                               extra_terms: int = 4000) -> float:
+                               extra_terms: int | None = None) -> float:
     """SD(truncated, true) = tail_mass / S_inf, computed directly.
 
     `extra_terms` controls how far past the truncation point the reference
-    sum is carried; rho decays superexponentially, so a few thousand terms
-    past T is far beyond float resolution and the sum is effectively exact.
+    sum is carried. The default, None, carries it max(4000, 10*sigma) terms:
+    a term 10 sigma past T is below exp(-50) times the first omitted term,
+    so the sum is exact to float resolution whatever sigma is. A fixed 4000
+    terms is not: at sigma 3000 it stops 1.3 sigma past T and the distance
+    comes out low.
     """
     sigma = float(profile.sigma)
     tail = profile.tail
-    if sigma <= 0:
-        raise DistanceError("sigma must be positive")
+    if not 0 < sigma < math.inf:
+        raise DistanceError("sigma must be positive and finite")
+    if extra_terms is None:
+        extra_terms = max(4000, math.ceil(10 * sigma))
 
     inside = sum(_rho(x, sigma) for x in range(-tail, tail + 1))
     outside = 2.0 * sum(
         _rho(x, sigma) for x in range(tail + 1, tail + 1 + extra_terms)
     )
     total = inside + outside
-    if total <= 0:
-        raise DistanceError("degenerate weight sum")
     return outside / total
 
 
@@ -109,8 +113,8 @@ def closed_form_bound(sigma: float, tail: int) -> float:
     Derivation in the module docstring: the integral bound on the tail and
     the Poisson-summation lower bound on S_inf cancel sigma exactly.
     """
-    if sigma <= 0:
-        raise DistanceError("sigma must be positive")
+    if not 0 < sigma < math.inf:
+        raise DistanceError("sigma must be positive and finite")
     if tail < 0:
         raise DistanceError("tail must be non-negative")
     return math.erfc(tail / (sigma * math.sqrt(2.0)))
@@ -118,8 +122,8 @@ def closed_form_bound(sigma: float, tail: int) -> float:
 
 def sigmas_of_tail(sigma: float, tail: int) -> float:
     """How many standard deviations the truncation point sits at."""
-    if sigma <= 0:
-        raise DistanceError("sigma must be positive")
+    if not 0 < sigma < math.inf:
+        raise DistanceError("sigma must be positive and finite")
     return tail / sigma
 
 
@@ -148,8 +152,8 @@ class ProfileDistance:
 
     @property
     def bound_is_sound(self) -> bool:
-        """The closed form must never sit BELOW the exact value."""
-        return self.bound_per_coordinate >= self.exact_per_coordinate * 0.999999
+        """The closed form must never sit BELOW the exact value: no slack."""
+        return self.bound_per_coordinate >= self.exact_per_coordinate
 
     def log2_composed_bound(self) -> float:
         value = self.composed_bound
@@ -157,14 +161,16 @@ class ProfileDistance:
 
 
 def profile_distance(name: str, profile: FiniteDiscreteGaussian,
-                     coordinates: int) -> ProfileDistance:
+                     coordinates: int,
+                     extra_terms: int | None = None) -> ProfileDistance:
+    """One profile's distances; `extra_terms` is passed to the reference sum."""
     sigma = float(profile.sigma)
     return ProfileDistance(
         name=name,
         sigma=sigma,
         tail=profile.tail,
         coordinates=coordinates,
-        exact_per_coordinate=exact_statistical_distance(profile),
+        exact_per_coordinate=exact_statistical_distance(profile, extra_terms),
         bound_per_coordinate=closed_form_bound(sigma, profile.tail),
     )
 
@@ -237,10 +243,11 @@ def required_tail_for_target(sigma: float, coordinates: int,
     """Smallest tail T with coordinates * erfc(T/(sigma*sqrt2)) <= target.
 
     This is the operationally useful direction: it answers "how wide must
-    the support be" rather than "how bad is the support I picked".
+    the support be" rather than "how bad is the support I picked". A tail
+    above 10^7 is refused: the gate reads the answer, not the search bound.
     """
-    if sigma <= 0:
-        raise DistanceError("sigma must be positive")
+    if not 0 < sigma < math.inf:
+        raise DistanceError("sigma must be positive and finite")
     if coordinates <= 0:
         raise DistanceError("coordinates must be positive")
     if not 0 < target < 1:
@@ -249,15 +256,18 @@ def required_tail_for_target(sigma: float, coordinates: int,
     per_coordinate = target / coordinates
     low, high = 0, max(8, int(math.ceil(sigma)) * 32)
     while closed_form_bound(sigma, high) > per_coordinate:
-        high *= 2
         if high > 10 ** 7:
+            # the answer lies above high, so above the limit
             raise DistanceError("required tail exceeds a sane search range")
+        high *= 2
     while low < high:
         middle = (low + high) // 2
         if closed_form_bound(sigma, middle) <= per_coordinate:
             high = middle
         else:
             low = middle + 1
+    if low > 10 ** 7:
+        raise DistanceError("required tail exceeds a sane search range")
     return low
 
 
