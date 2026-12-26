@@ -28,34 +28,33 @@ WHY THESE MATTER (not just "a line was unexecuted"):
   commitment does not bind its amount. Genesis is trusted input, but "trusted"
   means the operator chose it, not that its encoding may be unsigned.
 
-Two of the six are NOT given a test, with the reason on the record:
+The other three were NOT given a test here. What was said about them, and
+what is true since 2026-12-25 (line numbers above are from the trace; the
+code has moved):
 
-* line 104 `noncanonical genesis commitment` — UNREACHABLE, measured. The node
-  fires it only when `note_commitment(config, decode(bytes)) != bytes`, and
-  note_commitment re-encodes exactly what it decoded, so the branch needs a
-  DECODABLE but NON-CANONICAL vector. Probed 20,027 encodings (20,000 random
+* `noncanonical genesis commitment` — was UNREACHABLE while the reader refused
+  trailing bytes before it. The node fires it only when
+  `note_commitment(config, decode(bytes)) != bytes`, and note_commitment
+  re-encodes exactly what it decoded: probed 20,027 encodings (20,000 random
   byte strings of length 0-39 plus structured edge cases around q and
-  padded/overlong forms): 18 were accepted by the reader and **re-encoded to
-  the identical bytes in every case**. decode_element refuses any coefficient
-  >= q and encode_element refuses any value outside [0,q), so the two are
-  inverse and no such encoding exists. A shape no write path can produce is
-  not a defect.
-* line 128 `duplicate output note` — UNREACHABLE as configured. The node checks
-  output duplicity over `created_notes`, but encode() already refuses a note
-  count that differs from len(config.output_positions) (public_transaction.py
-  :143-144), and this profile's signs (1,1,-1) admit exactly ONE output. A
-  duplicate implies two, so no encodable transaction reaches the branch.
-* line 141 `output note already exists` — reachable in principle, but only
-  after line 139 has accepted the output commitment as the one the proof
-  proved, which means the proved output commitment must collide with an
-  existing note's. Constructing that needs a proof whose bit_commitments[2]
-  equals a genesis commitment; forcing it by crafting the proof is a fixture
-  seam, not a security test. Left uncovered deliberately, and named here rather
-  than quietly skipped.
+  padded/overlong forms), 18 were accepted by the reader and **re-encoded to
+  the identical bytes in every case**. The reader's trailing-bytes refusal
+  is gone from genesis, so trailing bytes now reach this gate and it refuses
+  them; `tests/test_mutation_survivors_experimental_node.py` trips it.
+* `duplicate output note` — REMOVED from the node. It was unreachable under
+  EVERY profile, not only this one-output one: encode() pins each output
+  note's index to its position, and the index is hashed into the note id, so
+  two outputs can never share an id. The same file shows this on a
+  two-output profile.
+* `output note already exists` — this said a test needs a proof whose output
+  commitment collides with an existing note's, a "fixture seam". Wrong: no
+  collision is needed. A second honest proof for the same envelope that
+  reuses the first proof's output opening (`openings_override`) proves the
+  same output commitment, so the same output note can be offered twice; the
+  same file reaches the gate that way, through the pending registry.
 
 MEASURED: tracing the whole suite before this file shows 6 of 15 raise sites
-unexecuted (90, 99, 104, 125, 128, 141). After it, 3 remain (104, 128, 141) —
-every one of them unreachable or deliberately excluded for the reasons above.
+unexecuted (90, 99, 104, 125, 128, 141). After it, 3 remain (104, 128, 141).
 The three reached (90, 99, 125) are the ones this file exists for.
 """
 

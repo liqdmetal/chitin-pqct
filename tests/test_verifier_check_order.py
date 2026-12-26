@@ -66,12 +66,15 @@ DOCUMENTED_STEPS = (
     (3, ("replay: transaction already accepted",)),
     (4, ("stale state root",)),
     (5, (
+        # No "duplicate output note": two outputs can never share an id, since
+        # the codec pins each output's index (hashed into the id) to its
+        # position, so the node no longer carries that unreachable check.
         "duplicate input note",
-        "duplicate output note",
         "input note is not the commitment proved by this transaction",
         "input not authorized by its owner",
         "output note is not the commitment proved by this transaction",
         "output note already exists",
+        "output commitment already held by an unspent note",
     )),
     (6, ("proof rejected",)),
 )

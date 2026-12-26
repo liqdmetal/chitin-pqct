@@ -24,9 +24,9 @@ The summary is never built for a chain id that is not ASCII.
 
 Here every root is recomputed from the format written out in this file, each
 gate is tripped by its exact message, the drop and evict rules are run on
-two-entry mempools in both orders, a second genesis pair with the same
-commitments lets one proof reach the output gate through the pending registry,
-whole summary dictionaries are compared before and after sealing, and a
+two-entry mempools in both orders, a second proof for the same envelope that
+reuses the first proof's output opening reaches the output gate through the
+pending registry (genesis now refuses a repeated commitment), whole summary dictionaries are compared before and after sealing, and a
 second, empty block is sealed after a block that spent notes and recorded a
 txid. The envelopes are built on roots written out here, not read from a node.
 """
@@ -117,18 +117,25 @@ def setUpModule():
     F.update(root_n=root_n, env1=env1, proof1=proof1,
              p1=proof_only(env1, proof1), p2=proof_only(env2, prove(env2, b"mut-p2")))
 
-    # Genesis notes committing to the two proved inputs, each commitment minted
-    # twice (indices 0 and 2 hold the first, 1 and 3 the second), so the pairs
-    # (0, 1) and (2, 3) can each be spent by the same proof.
+    # Genesis notes committing to the two proved amounts twice over, with
+    # different openings: indices 0 and 1 open under "value-seed", 2 and 3 under
+    # "value-seed-2", so every genesis commitment is distinct. A second proof for
+    # the same envelope spends (2, 3) and reuses the first proof's OUTPUT
+    # opening, so its output commitment, and with the same owner its note id,
+    # repeat the first transfer's output.
     alice, bob, carol = generate_keypair(), generate_keypair(), generate_keypair()
+
+    def opening(seed, index):
+        return sample_box_ring_vector(XofByteSource(
+            seed + b"|rb|" + index.to_bytes(4, "big")), params, 1, 1)
+
     commitments = []
-    for index, amount in enumerate(amounts[:2]):
-        opening = sample_box_ring_vector(XofByteSource(
-            b"value-seed|rb|" + index.to_bytes(4, "big")), params, 1, 1)
-        bits = tuple(RingElement.from_coeffs((bit,) + (0,) * 7, params)
-                     for bit in decompose_unsigned(amount.value, 5))
-        commitments.append(note_commitment(config, key.commit(bits, opening)))
-    g = [Note(commitments[i % 2], alice.public, b"genesis", i) for i in range(4)]
+    for seed in (b"value-seed", b"value-seed-2"):
+        for index, amount in enumerate(amounts[:2]):
+            bits = tuple(RingElement.from_coeffs((bit,) + (0,) * 7, params)
+                         for bit in decompose_unsigned(amount.value, 5))
+            commitments.append(note_commitment(config, key.commit(bits, opening(seed, index))))
+    g = [Note(commitments[i], alice.public, b"genesis", i) for i in range(4)]
     listed = tuple(sorted(g, key=lambda n: n.note_id, reverse=True))
     root_g = hand_next_root(hand_genesis_root(CHAIN),
                             (config.profile_id,) + tuple(sorted(n.note_id for n in g)))
@@ -136,10 +143,16 @@ def setUpModule():
                               expiry_height=10_000)
     statement = transaction_statement(config, env)
     proof = prove(env, b"value-seed")
+    proof_b = prove_transaction(
+        seed=b"value-seed-2", statement=statement, key=key, amounts=amounts,
+        bit_width=5, distribution=distribution, p1_params=p1, p5=p5,
+        phi2=Decimal("4"), phi3=Decimal("4"),
+        openings_override=(opening(b"value-seed-2", 0), opening(b"value-seed-2", 1),
+                           opening(b"value-seed", 2)))
     out = Note(note_commitment(config, proof.bit_commitments[2]), bob.public, statement, 0)
 
-    def transfer(spent, outputs, signer=alice):
-        tx = PublicTransaction(config.profile_id, env, proof.public_proof(),
+    def transfer(spent, outputs, signer=alice, with_proof=proof):
+        tx = PublicTransaction(config.profile_id, env, with_proof.public_proof(),
                                tuple(n if isinstance(n, bytes) else n.note_id for n in spent),
                                tuple(outputs))
         message = tx.authorization_payload(config)
@@ -149,7 +162,8 @@ def setUpModule():
     F.update(g=g, listed=listed, root_g=root_g, out=out, transfer=transfer,
              tx1=transfer(g[:2], [out]),
              double=transfer(g[:2], [replace(out, owner=carol.public)]),
-             exists=transfer(g[2:], [out]),
+             exists=transfer(g[2:], [out], with_proof=proof_b),
+             copied=transfer(g[2:], [replace(out, owner=carol.public)], with_proof=proof_b),
              theft=transfer(g[:2], [out], signer=bob),
              dup=transfer([g[0], g[0]], [out]),
              swapped=transfer([g[1], g[0]], [out]),
@@ -226,11 +240,92 @@ class Construction(unittest.TestCase):
         with self.assertRaisesRegex(NodeError, "^genesis note has another commitment profile$"):
             ExperimentalNode(CHAIN, F["config"], (foreign,))
 
-    def test_genesis_with_trailing_bytes_is_refused_by_the_reader(self):
+    def test_genesis_with_trailing_bytes_is_refused_as_noncanonical(self):
+        # The reader no longer refuses the trailing bytes first, so the node's
+        # own re-encoding check is the gate that fires, with the node's error.
         g0 = F["g"][0]
-        padded = replace(g0, commitment=g0.commitment + b"\x00")
-        with self.assertRaisesRegex(CodecError, "^trailing data: 1 unconsumed bytes$"):
-            ExperimentalNode(CHAIN, F["config"], (padded,))
+        for tail in (b"\x00", b"\x01\x02\x03"):
+            with self.subTest(tail=len(tail)):
+                padded = replace(g0, commitment=g0.commitment + tail)
+                with self.assertRaisesRegex(NodeError, "^noncanonical genesis commitment$"):
+                    ExperimentalNode(CHAIN, F["config"], (padded,))
+
+    def test_truncated_genesis_commitment_is_still_refused_by_the_reader(self):
+        g0 = F["g"][0]
+        short = replace(g0, commitment=g0.commitment[:-1])
+        with self.assertRaises(CodecError):
+            ExperimentalNode(CHAIN, F["config"], (short,))
+
+    def test_genesis_refuses_a_commitment_minted_twice(self):
+        # The proof binds commitments, not note ids, so two genesis notes with
+        # one commitment would let a single proof spend both. Refused here.
+        g0, g1 = F["g"][0], F["g"][1]
+        again = replace(g0, index=9)
+        self.assertNotEqual(again.note_id, g0.note_id)
+        for notes in ((g0, again), (g0, g1, again), (again, g1, g0)):
+            with self.subTest(count=len(notes)):
+                with self.assertRaisesRegex(NodeError, "^duplicate genesis commitment$"):
+                    ExperimentalNode(CHAIN, F["config"], notes)
+        # Distinct commitments under one owner are still minted.
+        self.assertEqual(ExperimentalNode(CHAIN, F["config"], (g0, g1)).registry.unspent,
+                         {g0.note_id: g0, g1.note_id: g1})
+
+    def test_two_outputs_can_never_share_a_note_id_or_a_commitment(self):
+        # Why the node carries no duplicate-output check: the codec pins each
+        # output's index to its position, so two outputs differ in index and
+        # therefore in note id, under every profile. Shown on two outputs of
+        # 8 whose proof reuses one opening, so their COMMITMENTS are equal, and
+        # that the node refuses: the second output repeats a held commitment.
+        params = ToyParameters(n=8, q=12289, k=1)
+        key = generate_hmc_key(b"value|key", params, 1, 5)
+        p1 = RingProtocol1Parameters.from_paper_bounds(
+            challenge_weight=4, challenge_coefficient_bound=2,
+            B=1, p=2, k=5, m=1, d=8, phi1=2, phi2=8)
+        amounts = (SignedAmount(16, 1), SignedAmount(8, -1), SignedAmount(8, -1))
+        signs = tuple(a.sign for a in amounts)
+        p5 = protocol5_params_for_lambdas(signs, p=2, w=4, k=5, B=1, m=1, d=8,
+                                          phi2=Decimal("4"), phi3=Decimal("4"))
+        config = VerifierConfig(key, p1, p5, signs)
+        self.assertEqual(config.output_positions, (1, 2))
+
+        def opening(index):
+            return sample_box_ring_vector(XofByteSource(
+                b"two-outputs|rb|" + index.to_bytes(4, "big")), params, 1, 1)
+
+        alice = generate_keypair()
+        bits = tuple(RingElement.from_coeffs((bit,) + (0,) * 7, params)
+                     for bit in decompose_unsigned(16, 5))
+        g = Note(note_commitment(config, key.commit(bits, opening(0))), alice.public,
+                 b"genesis", 0)
+        root = hand_next_root(hand_genesis_root(CHAIN), (config.profile_id, g.note_id))
+        env = TransactionEnvelope(chain_id=CHAIN, prev_state_root=root, nonce=1,
+                                  expiry_height=10)
+        statement = transaction_statement(config, env)
+        proof = prove_transaction(
+            seed=b"two-outputs", statement=statement, key=key, amounts=amounts,
+            bit_width=5,
+            distribution=Protocol1DistributionParameters(B=1, gaussian_tail=8, phi1=1, phi2=2),
+            p1_params=p1, p5=p5, phi2=Decimal("4"), phi3=Decimal("4"),
+            openings_override=(opening(0), opening(1), opening(1)))
+        self.assertEqual(proof.bit_commitments[1], proof.bit_commitments[2])
+        first = Note(note_commitment(config, proof.bit_commitments[1]), alice.public,
+                     statement, 0)
+        tx = PublicTransaction(config.profile_id, env, proof.public_proof(), (g.note_id,),
+                               (first, first))
+        with self.assertRaisesRegex(
+                CodecError, "^output note creation context/index is not canonical$"):
+            tx.authorization_payload(config)
+        # The only copy the codec will place second carries index 1, and the
+        # index is hashed into the note id, so the copy is a different note.
+        copy = replace(first, index=1)
+        self.assertNotEqual(copy.note_id, first.note_id)
+        tx = replace(tx, created_notes=(first, copy))
+        tx = replace(tx, signatures=(sign_authorization(
+            alice.secret, tx.authorization_payload(config)),))
+        node = ExperimentalNode(CHAIN, config, (g,))
+        self.assertEqual(node.state_root, root)
+        message = "output commitment already held by an unspent note"
+        self.assertEqual(node.submit(tx.encode(config)), (False, message))
 
     def test_canonical_genesis_is_minted_exactly(self):
         node = funded()
@@ -398,6 +493,23 @@ class Transfers(unittest.TestCase):
         node = funded()
         self.assertTrue(node.submit(F["tx1"])[0])
         self.assertEqual(node.submit(F["exists"]), (False, "output note already exists"))
+
+    def test_reused_opening_proof_is_admitted_on_its_own(self):
+        # CONTROL: the second proof is a valid transfer by itself, so the gate
+        # above refused it for its output and nothing else.
+        node = funded()
+        self.assertTrue(node.submit(F["exists"])[0])
+        self.assertEqual(node.submit(F["tx1"]), (False, "output note already exists"))
+
+    def test_output_repeating_a_held_commitment_is_refused(self):
+        # A NEW note id whose commitment an unspent (here pending) note already
+        # holds: a later proof could spend both notes, so it is refused.
+        message = "output commitment already held by an unspent note"
+        node = funded()
+        self.assertTrue(node.submit(F["tx1"])[0])
+        self.assertEqual(node.validate(F["copied"]), (False, message))
+        self.assertEqual(node.submit(F["copied"]), (False, message))
+        self.assertEqual((len(node.mempool), node.rejections), (1, [message]))
 
     def test_seal_moves_the_notes(self):
         node = funded()

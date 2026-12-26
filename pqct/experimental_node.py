@@ -92,16 +92,21 @@ class ExperimentalNode:
         self.registry = NoteRegistry()
         for note in self.genesis_notes:
             # Genesis allocations are trusted operator input, but their encoding
-            # must be a valid commitment under this same profile.
+            # must be a valid commitment under this same profile. Trailing bytes
+            # are left to the re-encoding check, so that gate is the one that
+            # refuses them.
             from .wire_codec import _Reader, decode_vector
             prefix = b"CHITIN-NOTE-COMMITMENT-V2" + self.verifier.profile_id
             if not note.commitment.startswith(prefix):
                 raise NodeError("genesis note has another commitment profile")
             reader = _Reader(note.commitment[len(prefix):])
             row = decode_vector(reader, self.verifier.key.params)
-            reader.finish()
             if note_commitment(self.verifier, row) != note.commitment:
                 raise NodeError("noncanonical genesis commitment")
+            # A proof binds commitments, not note ids: two notes sharing one
+            # commitment could both be spent by a single proof.
+            if note.commitment in {held.commitment for held in self.registry.unspent.values()}:
+                raise NodeError("duplicate genesis commitment")
             self.registry.mint_genesis(note)
         genesis_ids = tuple(sorted(self.registry.unspent))
         self.state_root = next_state_root(
@@ -123,9 +128,8 @@ class ExperimentalNode:
             inputs, outputs = transaction.spent_note_ids, transaction.created_notes
             if len(set(inputs)) != len(inputs):
                 raise NodeError("duplicate input note")
-            output_ids = tuple(note.note_id for note in outputs)
-            if len(set(output_ids)) != len(output_ids):
-                raise NodeError("duplicate output note")
+            # No duplicate-output check: the codec pins each output's index to
+            # its position, and the index is hashed into the note id.
             message = transaction.authorization_payload(self.verifier)
             for note_id, position, signature in zip(
                     inputs, self.verifier.input_positions, transaction.signatures):
@@ -134,11 +138,17 @@ class ExperimentalNode:
                     raise NodeError("input note is not the commitment proved by this transaction")
                 if not verify_signature(note.owner, message, signature):
                     raise NodeError("input not authorized by its owner")
+            # Unspent commitments stay unique, as at genesis, so one proof can
+            # never match two sets of notes.
+            held = {note.commitment for note in registry.unspent.values()}
             for note, position in zip(outputs, self.verifier.output_positions):
                 if note.commitment != note_commitment(self.verifier, proof.bit_commitments[position]):
                     raise NodeError("output note is not the commitment proved by this transaction")
                 if note.note_id in registry.unspent or note.note_id in registry.spent:
                     raise NodeError("output note already exists")
+                if note.commitment in held:
+                    raise NodeError("output commitment already held by an unspent note")
+                held.add(note.commitment)
         verification = verify_public_transaction(
             statement=transaction_statement(self.verifier, envelope), key=self.verifier.key,
             proof=proof, p1_params=self.verifier.p1, p5=self.verifier.p5)
