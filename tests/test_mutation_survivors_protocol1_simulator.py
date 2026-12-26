@@ -31,6 +31,7 @@ stub of the rejection draw.
 
 import random
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 from pqct.binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof
@@ -282,9 +283,11 @@ class GateTests(unittest.TestCase):
         self.raises("public commitment row count differs",
                     key_g=key_g_more, bit_commitments=public_more)
 
-    def test_key_g_with_more_rows_is_refused_at_subtraction(self):
+    def test_key_g_with_more_rows_has_its_own_gate(self):
+        # Before 2026-12-25 this reached the subtraction helper and was
+        # refused there as "commitment dimensions differ".
         key_g_more = ToyKey(matrix(7, R_G + 1, ZB_W), matrix(8, R_G + 1, W))
-        self.raises("commitment dimensions differ", key_g=key_g_more)
+        self.raises("G ring row count differs", key_g=key_g_more)
 
     def test_zg_width(self):
         self.raises("simulated z_g opening dimensions differ",
@@ -400,6 +403,69 @@ class AbortStageTests(unittest.TestCase):
         (result, got), decision = self.run_with(False)
         self.assertIsNone(result)
         self.assertIs(got, decision)
+
+
+# --- ROADMAP code findings, fixed 2026-12-25 ------------------------------
+
+class FindingTests(unittest.TestCase):
+    """Each arm failed on the module before the fix of 2026-12-25."""
+
+    def test_all_exports_the_abort_wrapper(self):
+        import pqct.protocol1_simulator as module
+        self.assertIn("simulate_protocol1_ring_with_abort", module.__all__)
+        for name in module.__all__:
+            self.assertTrue(hasattr(module, name), name)
+
+    def test_aborted_draw_still_refuses_invalid_input(self):
+        decision = mock.Mock(accepted=False)
+        kwargs = defaults()
+        kwargs["response_zg"] = tuple(el(c) for c in ZG[:-1])
+        with mock.patch("pqct.simulator_rejection.simulate_rejection",
+                        return_value=decision):
+            with self.assertRaisesRegex(
+                    SimulationError, "^simulated z_g opening dimensions differ$"):
+                simulate_protocol1_ring_with_abort(
+                    rejection_source=object(), rejection_policy=object(), **kwargs)
+
+    def raises_bound(self, message, params):
+        with self.assertRaisesRegex(SimulationError, "^%s$" % message):
+            call(params=params)
+
+    def test_g_response_over_bound_is_refused(self):
+        # Every response entry here is nonzero, so a bound of one half is
+        # exceeded; the verifier would refuse the transcript on that norm.
+        self.raises_bound("simulated g response norm exceeds bound",
+                          RingProtocol1Parameters(L, 1, Decimal("0.5"), 1000, 1000))
+
+    def test_zg_over_bound_is_refused(self):
+        self.raises_bound("simulated z_g response norm exceeds bound",
+                          RingProtocol1Parameters(L, 1, 1000, Decimal("0.5"), 1000))
+
+    def test_zb_over_bound_is_refused(self):
+        self.raises_bound("simulated z_b response norm exceeds bound",
+                          RingProtocol1Parameters(L, 1, 1000, 1000, Decimal("0.5")))
+
+    def test_bound_reads_centred_coefficients(self):
+        # Coefficient 16 in Z_17 is -1: each entry (16, 0, 0, 0) has norm 1,
+        # so a g bound of 1 admits it and a bound of 0.99 does not.
+        rows = tuple(tuple(el((16, 0, 0, 0)) for _ in range(W)) for _ in range(L))
+        loose = RingProtocol1Parameters(L, 1, 1, 1000, 1000)
+        tight = RingProtocol1Parameters(L, 1, Decimal("0.99"), 1000, 1000)
+        self.assertEqual(call(responses_g=rows, params=loose).proof.responses_g, rows)
+        with self.assertRaisesRegex(
+                SimulationError, "^simulated g response norm exceeds bound$"):
+            call(responses_g=rows, params=tight)
+
+    def test_zg_width_checked_against_key_f(self):
+        key_f_wide = ToyKey(matrix(5, R_EF, ZG_W + 1), KEY_F.gm)
+        with self.assertRaisesRegex(
+                SimulationError, "^simulated z_g opening dimensions differ$"):
+            call(key_f=key_f_wide)
+
+    def test_ef_ring_rows_have_their_own_gate(self):
+        key_f_tall = ToyKey(matrix(5, R_EF + 1, ZG_W), matrix(6, R_EF + 1, L * W))
+        with self.assertRaisesRegex(SimulationError, "^E/F ring row counts differ$"):
+            call(key_f=key_f_tall)
 
 
 if __name__ == "__main__":

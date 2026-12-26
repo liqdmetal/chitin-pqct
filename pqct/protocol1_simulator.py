@@ -9,9 +9,10 @@ not establish the paper's computational indistinguishability claim.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Sequence
 
-from .binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof
+from .binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof, _l2_norm
 from .hmc import HMCError, HMCKey
 from .ring_commitment import EncodingError, RingElement
 
@@ -82,14 +83,18 @@ def simulate_protocol1_ring_with_abort(
     possible at all.
 
     Returns (None, decision) when the simulator aborts, mirroring the
-    honest prover's abort-and-retry loop.
+    honest prover's abort-and-retry loop. The inputs are checked BEFORE the
+    abort draw, so arguments the simulator would refuse raise even when the
+    draw aborts; the transcript is deterministic in its inputs, so building
+    it first changes neither the draw nor an accepted result.
     """
     from .simulator_rejection import simulate_rejection
 
+    result = simulate_protocol1_ring(*args, **kwargs)
     decision = simulate_rejection(rejection_source, rejection_policy)
     if not decision.accepted:
         return None, decision
-    return simulate_protocol1_ring(*args, **kwargs), decision
+    return result, decision
 
 
 def simulate_protocol1_ring(
@@ -116,8 +121,11 @@ def simulate_protocol1_ring(
     provide ``response_zb_components``. The function verifies that their
     zeta-weighted aggregate equals ``response_zb`` and retains them in the
     returned metadata so Step 10 rejection analysis cannot silently lose them.
+
+    ``params`` supplies the verifier's Euclidean response bounds: a response
+    the verifier would refuse on its norm is refused here as well.
     """
-    del statement, params
+    del statement
     if any(key.params != base_key.params for key in (key_e, key_f, key_g)):
         raise SimulationError("commitment-key parameter mismatch")
     if zeta.params != base_key.params or challenge.params != base_key.params:
@@ -134,6 +142,8 @@ def simulate_protocol1_ring(
         raise SimulationError("public commitment row count differs")
     if len(response_zg) != key_e.randomness_width:
         raise SimulationError("simulated z_g opening dimensions differ")
+    if len(response_zg) != key_f.randomness_width:
+        raise SimulationError("simulated z_g opening dimensions differ")
     if len(response_zb) != key_g.randomness_width:
         raise SimulationError("simulated z_b opening dimensions differ")
     if len(commitment_e_randomness) != key_e.randomness_width:
@@ -145,6 +155,16 @@ def simulate_protocol1_ring(
         raise SimulationError("E/F message dimensions differ")
     if key_g.message_width != width:
         raise SimulationError("G message dimension differs")
+    if key_f.ring_rows != key_e.ring_rows:
+        raise SimulationError("E/F ring row counts differ")
+    if key_g.ring_rows != base_key.ring_rows:
+        raise SimulationError("G ring row count differs")
+    if any(_l2_norm((value,)) > Decimal(params.g_bound) for row in rows for value in row):
+        raise SimulationError("simulated g response norm exceeds bound")
+    if _l2_norm(response_zg) > Decimal(params.zg_bound):
+        raise SimulationError("simulated z_g response norm exceeds bound")
+    if _l2_norm(response_zb) > Decimal(params.zb_bound):
+        raise SimulationError("simulated z_b response norm exceeds bound")
 
     if response_zb_components is None:
         components: tuple[tuple[RingElement, ...], ...] = ()
@@ -186,4 +206,9 @@ def simulate_protocol1_ring(
     )
 
 
-__all__ = ["SimulationError", "SimulatedProtocol1", "simulate_protocol1_ring"]
+__all__ = [
+    "SimulationError",
+    "SimulatedProtocol1",
+    "simulate_protocol1_ring",
+    "simulate_protocol1_ring_with_abort",
+]
