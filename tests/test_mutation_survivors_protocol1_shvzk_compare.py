@@ -39,10 +39,12 @@ directly against hand-written bytes and closed forms, and every gate is
 tripped by its own message.
 """
 
+import inspect
 import unittest
 from collections import Counter
-from decimal import Decimal
+from decimal import ROUND_DOWN, Context, Decimal, localcontext
 from fractions import Fraction
+from unittest import mock
 
 from pqct import protocol1_shvzk_compare as C
 from pqct.binary_protocol1_ring import (
@@ -62,6 +64,7 @@ from pqct.protocol1_sampling import (
     sample_gaussian_ring_vector,
     sample_protocol1_masks,
 )
+from pqct.protocol1_rejection_audit import RejectionAuditError
 from pqct.protocol1_simulator import SimulationError, simulate_protocol1_ring
 from pqct.ring_commitment import RingElement, ToyParameters
 from pqct.shvzk_empirical_stats import (
@@ -284,8 +287,8 @@ def reference(seed, statement, keys, public, bits, openings, p, w, dist, params,
         "simulator_conditioned_response_histogram": hist(scr),
         "honest_conditioned_transcript_histogram": hist(hct),
         "simulator_conditioned_transcript_histogram": hist(sct),
-        "response_stats": collision_aware_stats(items(hr), items(sr), prefix_bytes=2),
-        "transcript_stats": collision_aware_stats(items(ht), items(st), prefix_bytes=2),
+        "response_stats": collision_aware_digest_stats(items(hr), items(sr), digest_bytes=2),
+        "transcript_stats": collision_aware_digest_stats(items(ht), items(st), digest_bytes=2),
         "simulator_mean_log_acceptance": None,
         "marginal_g_stats": marginal_integer_stats(hg, sg) if hg and sg else None,
         "marginal_zg_stats": marginal_integer_stats(hzg, szg) if hzg and szg else None,
@@ -649,6 +652,91 @@ class Dataclass(unittest.TestCase):
         self.assertEqual(wide.digest_stats(), expected)
         self.assertNotEqual(wide.digest_stats(1)[0], expected[0])
         self.assertNotEqual(wide.digest_stats(1)[1], expected[1])
+
+
+class FindingsClosed(unittest.TestCase):
+    """The ROADMAP code findings for this module, each pinned by behaviour."""
+
+    def test_no_dead_simulator_log_list(self):
+        # The simulator has no rejection gate, so its mean log acceptance is
+        # always None; a log list that is never appended to is dead code.
+        self.assertNotIn("simulator_logs", inspect.getsource(C))
+        self.assertIn("always None", C.FixedChallengeComparison.__doc__)
+        self.assertIsNone(run(b"mix-seed", 8).simulator_mean_log_acceptance)
+
+    def test_published_collision_statistics_are_not_one_bin(self):
+        # Every key starts with the shared domain tag, so a two-byte prefix
+        # puts every sample in one bin. The published statistics bin on a
+        # digest instead.
+        got = run(b"mix-seed", 48)
+        self.assertGreater(got.response_stats.bins, 1)
+        self.assertGreater(got.transcript_stats.bins, 1)
+        hr = got._items(got.honest_response_histogram)
+        sr = got._items(got.simulator_response_histogram)
+        ht = got._items(got.honest_transcript_histogram)
+        st = got._items(got.simulator_transcript_histogram)
+        self.assertEqual(got.response_stats,
+                         collision_aware_digest_stats(hr, sr, digest_bytes=2))
+        self.assertEqual(got.transcript_stats,
+                         collision_aware_digest_stats(ht, st, digest_bytes=2))
+
+    def gate_args(self, **over):
+        args = dict(seed=b"gate", statement=b"statement", base_key=BASE, key_e=KEY_E,
+                    key_f=KEY_F, key_g=KEY_G, bit_commitments=COMMITMENTS, bits=BITS,
+                    openings=OPENINGS, p=1, w=2, distribution=DIST, params=WIDE,
+                    zeta=ZETA, challenge_x=X, samples=4)
+        args.update(over)
+        return args
+
+    def test_malformed_witness_is_refused_not_counted_as_rejection(self):
+        cases = (
+            ("comparison requires constant 0/1 ring bits",
+             ((ZERO, el(2)), (ONE, ZERO)), OPENINGS),
+            ("witness bit rows must match the key's message width",
+             ((ZERO, ONE), (ONE,)), OPENINGS),
+            ("witness bit rows must match the key's message width",
+             ((ZERO, ONE, ONE), (ONE, ZERO, ONE)), OPENINGS),
+            ("witness opening rows must match the key's randomness width",
+             BITS, ((el(1), el(2)), (el(2, 1),))),
+            ("witness ring parameter mismatch",
+             ((ZERO, el(1, params=P_OTHER)), (ONE, ZERO)), OPENINGS),
+            ("witness ring parameter mismatch",
+             BITS, ((el(1, params=P_OTHER),), (el(2, 1),))),
+        )
+        for message, bits, openings in cases:
+            with self.subTest(message=message, bits=bits, openings=openings):
+                with self.assertRaisesRegex(C.SHVZKComparisonError, message):
+                    C.compare_fixed_challenge(**self.gate_args(bits=bits, openings=openings))
+
+    def test_rejection_audit_refusal_is_raised_not_counted(self):
+        with mock.patch.object(C, "build_rejection_tuple_audit",
+                               side_effect=RejectionAuditError("probe refusal")):
+            with self.assertRaisesRegex(C.SHVZKComparisonError,
+                                        "^rejection-tuple audit refused an honest "
+                                        "transcript: probe refusal$"):
+                C.compare_fixed_challenge(**self.gate_args())
+
+    def test_exact_distance_of_one_is_published_as_one(self):
+        left = Counter({b"a": 1, b"b": 1, b"c": 1})
+        right = Counter({b"d": 1, b"e": 1, b"f": 1})
+        self.assertEqual(C._conditioned_tv(left, right, 3, 3), Decimal(1))
+        self.assertEqual(C._tv(left, right, 3), Decimal(1))
+        # A distance that is not a terminating decimal is rounded once, at 80 digits.
+        self.assertEqual(C._tv(Counter({b"a": 2}), Counter(), 3),
+                         Decimal("0." + "3" * 80))
+
+    def test_results_do_not_inherit_the_callers_decimal_context(self):
+        expected = run(b"mix-seed", 48)
+        for context in (Context(prec=5), Context(prec=40),
+                        Context(prec=12, rounding=ROUND_DOWN)):
+            with self.subTest(context=context), localcontext(context):
+                got = run(b"mix-seed", 48)
+                self.assertEqual(got, expected)
+                self.assertEqual((got.honest_acceptance_rate, got.simulator_acceptance_rate),
+                                 (expected.honest_acceptance_rate,
+                                  expected.simulator_acceptance_rate))
+        self.assertEqual(Fraction(expected.honest_rejection_rate),
+                         Fraction(Decimal(48 - expected.honest_accepts) / Decimal(48)))
 
 
 if __name__ == "__main__":

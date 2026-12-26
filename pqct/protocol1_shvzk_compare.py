@@ -11,7 +11,17 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import (
+    ROUND_HALF_EVEN,
+    Context,
+    Decimal,
+    DivisionByZero,
+    InvalidOperation,
+    Overflow,
+    localcontext,
+)
+from fractions import Fraction
+from functools import wraps
 from typing import Sequence
 
 from .binary_protocol1_ring import (
@@ -39,9 +49,37 @@ from .ring_commitment import RingElement
 from .shvzk_empirical_stats import (
     CollisionAwareStats,
     MarginalIntegerStats,
+    collision_aware_digest_stats,
     collision_aware_stats,
     marginal_integer_stats,
 )
+
+# Every Decimal this module publishes is computed in this context, never in the
+# caller's: `decimal` contexts are thread-local and mutable, and a distance or
+# rate must not change with whatever precision or rounding the calling thread
+# happens to hold. 80 digits matches the sampling module's declared precision.
+_DECIMAL_PRECISION = 80
+
+
+def _decimal_context() -> Context:
+    return Context(
+        prec=_DECIMAL_PRECISION, rounding=ROUND_HALF_EVEN, Emin=-999999, Emax=999999,
+        capitals=1, clamp=0, flags=[], traps=[InvalidOperation, DivisionByZero, Overflow],
+    )
+
+
+def _exact_decimal(value: Fraction) -> Decimal:
+    """Round an exact rational once, in the module's own context."""
+    with localcontext(_decimal_context()):
+        return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def _in_module_decimal_context(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        with localcontext(_decimal_context()):
+            return function(*args, **kwargs)
+    return wrapper
 
 
 def _weighted(values: Sequence[Sequence[RingElement]], zeta: RingElement) -> tuple[RingElement, ...]:
@@ -128,12 +166,25 @@ def _tv(left: Counter[bytes], right: Counter[bytes], sample_count: int) -> Decim
     if sample_count <= 0:
         raise SHVZKComparisonError("sample count must be positive")
     keys = set(left) | set(right)
-    return min(Decimal(1), sum(abs(Decimal(left[key] - right[key])) / Decimal(2 * sample_count) for key in keys))
+    # Summed as exact rationals and rounded once, so an exact 1 is published as 1.
+    return _exact_decimal(min(Fraction(1), sum(
+        (Fraction(abs(left[key] - right[key]), 2 * sample_count) for key in keys), Fraction(0))))
 
 
 @dataclass(frozen=True)
 class FixedChallengeComparison:
-    """Empirical histograms for one fixed-challenge comparison."""
+    """Empirical histograms for one fixed-challenge comparison.
+
+    ``simulator_mean_log_acceptance`` is always None: the simulator draws its
+    responses directly from the target laws and has no rejection step, so there
+    is no simulator acceptance probability to average. The field is kept so the
+    honest and simulator sides publish the same shape.
+
+    ``response_stats`` and ``transcript_stats`` bin on a two-byte SHA-256
+    digest of each encoding (see ``digest_stats``). ``binned_stats`` bins on a
+    raw byte prefix instead; every encoding starts with the same domain tag, so
+    any prefix no longer than that tag puts every sample in one bin.
+    """
 
     samples: int
     honest_accepts: int
@@ -190,11 +241,11 @@ class FixedChallengeComparison:
 
     @property
     def honest_acceptance_rate(self) -> Decimal:
-        return Decimal(self.honest_accepts) / Decimal(self.samples)
+        return _exact_decimal(Fraction(self.honest_accepts, self.samples))
 
     @property
     def simulator_acceptance_rate(self) -> Decimal:
-        return Decimal(self.simulator_accepts) / Decimal(self.samples)
+        return _exact_decimal(Fraction(self.simulator_accepts, self.samples))
 
 
 def _sample_simulator_responses(
@@ -284,9 +335,11 @@ def _conditioned_tv(left: Counter[bytes], right: Counter[bytes], left_accepts: i
     if left_accepts <= 0 or right_accepts <= 0:
         return Decimal(1)
     keys = (set(left) | set(right)) - {_REJECT}
-    return min(Decimal(1), sum(abs(Decimal(left[key]) / Decimal(left_accepts) - Decimal(right[key]) / Decimal(right_accepts)) / Decimal(2) for key in keys))
+    return _exact_decimal(min(Fraction(1), sum(
+        (abs(Fraction(left[key], left_accepts) - Fraction(right[key], right_accepts)) / 2 for key in keys), Fraction(0))))
 
 
+@_in_module_decimal_context
 def compare_fixed_challenge(
     seed: bytes, statement: bytes, base_key: HMCKey, key_e: HMCKey, key_f: HMCKey, key_g: HMCKey,
     bit_commitments: Sequence[Sequence[RingElement]], bits: Sequence[Sequence[RingElement]],
@@ -304,6 +357,14 @@ def compare_fixed_challenge(
     flatten); at a b=0 position there is no shift to hide, so the marginal
     says nothing about the flattening mechanism. Callers testing Lemma 6
     behavior must point this at a witness-bearing position.
+
+    A malformed witness (a bit that is not a constant 0 or 1, a bit row that
+    does not match the key's message width, an opening row that does not match
+    its randomness width, or an element from another ring) is refused with
+    ``SHVZKComparisonError`` before any sample is drawn, rather than counted as
+    an honest rejection. A refusal by the rejection-tuple audit of an honest
+    transcript the verifier accepted is raised the same way. Every Decimal in
+    the result is computed in the module's own context, not the caller's.
     """
     if len(g_position) != 2 or g_position[0] < 0 or g_position[1] < 0:
         raise SHVZKComparisonError("g_position must be a nonnegative (row, column)")
@@ -318,6 +379,13 @@ def compare_fixed_challenge(
     normalized_openings = tuple(tuple(row) for row in openings)
     if not public or len(public) != len(normalized_bits) or len(public) != len(normalized_openings):
         raise SHVZKComparisonError("public/witness dimensions differ")
+    if any(value.params != base_key.params for row in normalized_bits + normalized_openings for value in row):
+        raise SHVZKComparisonError("witness ring parameter mismatch")
+    if any(len(row) != base_key.message_width for row in normalized_bits):
+        raise SHVZKComparisonError("witness bit rows must match the key's message width")
+    if any(len(row) != base_key.randomness_width for row in normalized_openings):
+        raise SHVZKComparisonError("witness opening rows must match the key's randomness width")
+    _constant_bits(normalized_bits)
     width = len(normalized_bits[0])
     if g_position[0] >= len(normalized_bits) or g_position[1] >= width:
         raise SHVZKComparisonError("g_position out of bounds for the witness matrix")
@@ -326,7 +394,7 @@ def compare_fixed_challenge(
     honest_conditioned_response = Counter[bytes](); simulator_conditioned_response = Counter[bytes]()
     honest_conditioned_transcript = Counter[bytes](); simulator_conditioned_transcript = Counter[bytes]()
     honest_accepts = 0; simulator_accepts = 0
-    honest_logs: list[Decimal] = []; simulator_logs: list[Decimal] = []
+    honest_logs: list[Decimal] = []
     honest_g_coeffs: list[int] = []; simulator_g_coeffs: list[int] = []
     honest_zg_coeffs: list[int] = []; simulator_zg_coeffs: list[int] = []
     honest_zb_coeffs: list[int] = []; simulator_zb_coeffs: list[int] = []
@@ -348,7 +416,9 @@ def compare_fixed_challenge(
                     for row in range(len(normalized_openings))
                 )
                 honest_per_index_zb = per_index_zb
-                audit = build_rejection_tuple_audit(
+                # A shape and parameter audit of the paper's rejection tuples. Its
+                # value is not needed here; a refusal is raised, not counted.
+                build_rejection_tuple_audit(
                     challenge=challenge_x,
                     bits=_constant_bits(normalized_bits),
                     t=masks.t,
@@ -360,7 +430,6 @@ def compare_fixed_challenge(
                     response_zg=honest_proof.response_zg,
                     response_zb_by_index=per_index_zb,
                 )
-                del audit
                 plan = build_rejection_plan(
                     _source(seed, b"honest-rejection", index),
                     masks,
@@ -372,6 +441,8 @@ def compare_fixed_challenge(
                 honest_ok = plan.accepted
                 if honest_ok:
                     honest_logs.append(plan.probability.ln() if plan.probability > 0 else Decimal("-Infinity"))
+        except RejectionAuditError as error:
+            raise SHVZKComparisonError(f"rejection-tuple audit refused an honest transcript: {error}") from error
         except (RingProtocol1Error, SamplingError, TypeError, ValueError):
             honest_ok = False
         try:
@@ -427,13 +498,13 @@ def compare_fixed_challenge(
         honest_transcript_histogram=_histogram_key(honest_transcript), simulator_transcript_histogram=_histogram_key(simulator_transcript),
         honest_conditioned_response_histogram=_histogram_key(honest_conditioned_response), simulator_conditioned_response_histogram=_histogram_key(simulator_conditioned_response),
         honest_conditioned_transcript_histogram=_histogram_key(honest_conditioned_transcript), simulator_conditioned_transcript_histogram=_histogram_key(simulator_conditioned_transcript),
-        response_stats=collision_aware_stats(response_items(honest_response), response_items(simulator_response), prefix_bytes=2),
-        transcript_stats=collision_aware_stats(response_items(honest_transcript), response_items(simulator_transcript), prefix_bytes=2),
+        response_stats=collision_aware_digest_stats(response_items(honest_response), response_items(simulator_response), digest_bytes=2),
+        transcript_stats=collision_aware_digest_stats(response_items(honest_transcript), response_items(simulator_transcript), digest_bytes=2),
         conditioned_response_tv=_conditioned_tv(honest_conditioned_response, simulator_conditioned_response, honest_accepts, simulator_accepts),
         conditioned_transcript_tv=_conditioned_tv(honest_conditioned_transcript, simulator_conditioned_transcript, honest_accepts, simulator_accepts),
-        honest_rejection_rate=Decimal(samples - honest_accepts) / Decimal(samples), simulator_rejection_rate=Decimal(samples - simulator_accepts) / Decimal(samples),
+        honest_rejection_rate=_exact_decimal(Fraction(samples - honest_accepts, samples)), simulator_rejection_rate=_exact_decimal(Fraction(samples - simulator_accepts, samples)),
         honest_mean_log_acceptance=sum(honest_logs, Decimal(0)) / Decimal(len(honest_logs)) if honest_logs else None,
-        simulator_mean_log_acceptance=sum(simulator_logs, Decimal(0)) / Decimal(len(simulator_logs)) if simulator_logs else None,
+        simulator_mean_log_acceptance=None,
         marginal_g_stats=marginal_integer_stats(honest_g_coeffs, simulator_g_coeffs) if honest_g_coeffs and simulator_g_coeffs else None,
         marginal_zg_stats=marginal_integer_stats(honest_zg_coeffs, simulator_zg_coeffs) if honest_zg_coeffs and simulator_zg_coeffs else None,
         marginal_zb_stats=marginal_integer_stats(honest_zb_coeffs, simulator_zb_coeffs) if honest_zb_coeffs and simulator_zb_coeffs else None,
