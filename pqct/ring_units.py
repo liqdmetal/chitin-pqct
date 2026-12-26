@@ -21,12 +21,16 @@ MEASURED 2026-11-28 on ToyParameters(n=8, q=12289), which forces q = 1 mod 2n
 so that x^8+1 SPLITS into 8 linear factors and R_q is a product of 8 FIELDS:
 the accepted set of B*(y-B)=0 for a unit y has **256** members (2^n), of which
 exactly **2** are y*b for a coefficient-bit b. The other 254 are idempotent
-zero-divisor solutions -- genuine ring elements, not bits. In a field-shaped
-ring (q = 3 mod 8, x^n+1 irreducible) the same identity has exactly 2.
+zero-divisor solutions -- genuine ring elements, not bits. Only when x^n+1 is
+irreducible mod q is the ring a field, and then the identity has exactly 2.
+q = 3 mod 8 does NOT give that for n >= 4: x^n+1 then splits into two factors
+of degree n/2. Brute force at q = 3 counts exactly 2 only at n = 2, and
+4 for n = 4 and n = 8 (2^k solutions for k irreducible factors).
 
 This module is reference scaffolding like the rest of the toy model: no
-security claim, no constant-time claim, and `q` is assumed prime because
-ToyParameters only pins q = 1 mod 2n.
+security claim, no constant-time claim. Primality of `q` is checked, not
+assumed: ToyParameters only pins q = 1 mod 2n, so `_require_prime` refuses a
+composite q with `EncodingError` before any algebra runs.
 """
 
 from __future__ import annotations
@@ -164,8 +168,9 @@ def is_unit(element: RingElement) -> bool:
     """True iff `element` has a multiplicative inverse in R_q.
 
     An element of R_q is a unit exactly when gcd(its coefficients, x^n+1) is a
-    nonzero constant. Returns a bool and never raises for a well-formed
-    element; the answer is exact, not a heuristic.
+    nonzero constant. Returns a bool for a well-formed element over a prime
+    q; the answer is exact, not a heuristic. For a composite q it raises
+    `EncodingError` (the primality gate) instead of answering.
     """
     _require_prime(element.params)
     gcd, _s, _t = _extended_gcd(list(element.coeffs), _modulus(element.params),
