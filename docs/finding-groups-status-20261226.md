@@ -1,6 +1,6 @@
-# Finding groups: status against master (2026-12-26)
+# Finding groups: status against master (measured 2026-12-25)
 
-Requested by Chef. Local only: nothing was pushed, merged or deployed, and no GPU was used.
+Requested by Chef. Local only: nothing was pushed, merged or deployed, and no GPU was used. The filename carries the date Chef asked for.
 
 **Baseline.** master `39b835c` with the Chef CI gate green (`uv run --python 3.12 --with-requirements requirements-test.lock pytest -q`: 3982 passed, 1454 subtests, exit 0).
 
