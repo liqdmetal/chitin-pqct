@@ -191,6 +191,65 @@ def unverifiable_citations(
     ]
 
 
+#: Any reference to a Python file under tests/, with or without a count beside
+#: it. Wider than `_FILE` (which only the COUNT census uses), so a helper such as
+#: `tests/prefix_snapshots.py` is checked for existence too. A glob such as
+#: `tests/test_*.py` never matches: `*` is outside the character class.
+_ANY_TEST_PATH = re.compile(r"(?<![\w./-])tests/[A-Za-z0-9_][A-Za-z0-9_./-]*?\.py\b")
+
+
+def _owner(text: str, match: re.Match) -> tuple[re.Match | None, int | None]:
+    """The `_FILE` reference nearest one count claim inside `_WINDOW`, as classify() picks it."""
+    lo = max(0, match.start() - _WINDOW)
+    hi = min(len(text), match.end() + _WINDOW)
+    best: re.Match | None = None
+    best_gap: int | None = None
+    for ref in _FILE.finditer(text, lo, hi):
+        gap = min(abs(ref.start() - match.end()), abs(match.start() - ref.end()))
+        if best_gap is None or gap < best_gap:
+            best, best_gap = ref, gap
+    return best, best_gap
+
+
+def doc_test_file_references(docs: Path | None = None) -> list[tuple[str, int, str, bool]]:
+    """Every (doc, line, path, counted) reference to a tests/ Python file in `docs/`.
+
+    `counted` is True when this occurrence is the one a count claim was attributed
+    to. A count-less reference (`counted` False) is still skipped by the COUNT
+    check, because no number is invented for it, but it is returned here so that
+    its path can be checked for existence. census() never sees such a reference.
+    """
+    root = DOCS if docs is None else docs
+    found: list[tuple[str, int, str, bool]] = []
+    for doc in sorted(root.glob("*.md")):
+        text = doc.read_text(encoding="utf-8", errors="replace")
+        owned = set()
+        for match in _CLAIM.finditer(text):
+            ref, _gap = _owner(text, match)
+            if ref is not None:
+                owned.add(ref.start())
+        for ref in _ANY_TEST_PATH.finditer(text):
+            line = text[: ref.start()].count("\n") + 1
+            found.append((doc.name, line, ref.group(0), ref.start() in owned))
+    return found
+
+
+def missing_test_references(
+    references: list[tuple[str, int, str, bool]], exists
+) -> list[str]:
+    """Every reference, counted or count-less, whose test path is not on disk.
+
+    Kept separate from the guard so a control can drive it on a planted tree and
+    require it to go RED by value.
+    """
+    return [
+        f"{doc}:{line} references {path} ({'with' if counted else 'without'} a count), "
+        f"but {path} does not exist"
+        for doc, line, path, counted in references
+        if not exists(path)
+    ]
+
+
 #: A commit-ish token and a date, the sibling instrument's dating evidence.
 _RECORD_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 _RECORD_DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
@@ -581,3 +640,84 @@ def test_the_pre_fix_tree_could_not_see_either_defect() -> None:
     assert src.count("claims, _ = census()") == 4, (
         "expected four call sites discarding the exclusion count in the pre-fix tree"
     )
+
+
+# --------------------------------------------------------------------------
+# Count-less references. census() attributes a count to the NEAREST test-file
+# reference, so a reference with no number beside it is never attributed and
+# its path was never checked: a doc could cite a test file that does not exist
+# and pass. `tests/test_roadmap_p5_publish_item_matches_the_register.py`
+# recorded that blind spot as open; the guard and controls below close it.
+# Measured 2026-12-26 over docs/*.md: census() attributes 36 references, and
+# the reference scan finds 686 (159 distinct paths), so 650 count-less
+# references had no existence check. 0 of the 686 are missing today.
+# --------------------------------------------------------------------------
+
+
+def test_no_doc_references_a_test_file_that_does_not_exist() -> None:
+    """GUARD. Every tests/ path a doc names exists, whether or not a count is beside it.
+
+    No count is invented for a count-less reference: the count check above still
+    skips it. Only its existence is checked here, by value.
+    """
+    missing = missing_test_references(doc_test_file_references(), lambda p: (REPO / p).exists())
+    assert not missing, (
+        "docs reference test files that are not in the tree:\n  " + "\n  ".join(missing)
+    )
+
+
+def test_the_reference_scan_reaches_a_real_population() -> None:
+    """GUARD. A scan that found nothing would make the guard above vacuous.
+
+    Measured 2026-12-26: 686 references, 650 of them count-less, 159 distinct
+    paths. The floors leave room for docs to shrink a little, not for the
+    parse to break.
+    """
+    refs = doc_test_file_references()
+    countless = [r for r in refs if not r[3]]
+    assert len(refs) >= 600, f"the reference scan found only {len(refs)} references"
+    assert len(countless) >= 550, f"only {len(countless)} count-less references found"
+    assert len({r[2] for r in refs}) >= 140, "references reach too few distinct paths"
+
+
+def test_control_counted_references_are_exactly_what_census_attributes() -> None:
+    """CONTROL. `counted` must agree with census(), or the scan judges a different population."""
+    claims, _ = census()
+    from_census = {(doc, line, path) for doc, line, _claimed, path, _gap in claims}
+    refs = doc_test_file_references()
+    counted = {(doc, line, path) for doc, line, path, flag in refs if flag}
+    # census() reports the claim's line, the scan reports the reference's line;
+    # compare per (doc, path), and require every census path to be counted.
+    assert {(d, p) for d, _l, p in from_census} == {(d, p) for d, _l, p in counted}
+    assert counted, "no reference was marked counted"
+
+
+def test_control_a_countless_citation_of_a_missing_file_is_caught_by_value(tmp_path: Path) -> None:
+    """CONTROL. The blind spot, planted: census() is blind to it, the new guard is not."""
+    (tmp_path / "PLANTED.md").write_text(
+        "# Planted\n\nThe property is pinned by `tests/test_gone_for_good.py`.\n",
+        encoding="utf-8",
+    )
+    exists = lambda p: (REPO / p).exists()
+    claims, _ = census(tmp_path)
+    assert unverifiable_citations(claims, exists) == [], "census() was expected to be blind here"
+    refs = doc_test_file_references(tmp_path)
+    assert refs == [("PLANTED.md", 3, "tests/test_gone_for_good.py", False)]
+    assert missing_test_references(refs, exists) == [
+        "PLANTED.md:3 references tests/test_gone_for_good.py (without a count), "
+        "but tests/test_gone_for_good.py does not exist"
+    ]
+
+
+def test_control_a_countless_citation_of_an_existing_file_is_not_flagged(tmp_path: Path) -> None:
+    """CONTROL. A pure reference to a real file is skipped for counts and not flagged."""
+    (tmp_path / "PLANTED.md").write_text(
+        "See `tests/test_recovery.py` and tests/prefix_snapshots.py for details;\n"
+        "the globs tests/test_*.py and tests/test_roadmap_p5*.py are not paths.\n",
+        encoding="utf-8",
+    )
+    refs = doc_test_file_references(tmp_path)
+    assert [(r[2], r[3]) for r in refs] == [
+        ("tests/test_recovery.py", False), ("tests/prefix_snapshots.py", False)]
+    assert census(tmp_path)[0] == []
+    assert missing_test_references(refs, lambda p: (REPO / p).exists()) == []

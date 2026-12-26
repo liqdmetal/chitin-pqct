@@ -21,8 +21,17 @@ reference within `_WINDOW` characters. A reference with no number beside it is
 never attributed, so it is never checked. MEASURED over all of `docs/*.md`: 79
 test-file references, 1 pointing at a file that is not on disk (this one), and
 the census could see 0 of the 1. This file makes that one citation TRUE rather
-than merely checked; the census's blind spot for count-less references is
-RECORDED as open here and is NOT closed by this file.
+than merely checked; the census's blind spot for count-less references was
+recorded as open here and was NOT closed by this file.
+
+CLOSED 2026-12-26 in `tests/test_documented_test_counts.py`, by
+`test_no_doc_references_a_test_file_that_does_not_exist`. That guard checks
+every tests/ path a doc names for existence, with or without a count beside it,
+and invents no count. Its controls catch a planted count-less citation of a
+missing file by value and do not flag a count-less citation of an existing
+file. Measured over `docs/*.md` that day: census() attributes 36 references and
+the scan finds 686, so 650 count-less references had no existence check
+before. 0 of the 686 are missing.
 
 WHAT THIS FILE PINS, IN BOTH DIRECTIONS
 ---------------------------------------
