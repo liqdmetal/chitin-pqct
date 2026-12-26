@@ -555,3 +555,23 @@ Files run: `tests/test_mutation_survivors_protocol1_sampled.py`. Fix commit B0: 
 
 - `tests/test_mutation_survivors_protocol1_sampled.py::PublishedChallengesAreVerifiedTests::test_a_wrapper_x_that_differs_from_the_proof_is_refused`
 - `tests/test_mutation_survivors_protocol1_sampled.py::PublishedChallengesAreVerifiedTests::test_verifier_is_handed_the_published_zeta_and_x`
+
+## Verification
+
+**Full gate at master `406ce0e`** (2026-12-25, 5090 rig, CPU only). This is the commit that adds the limit pins in `tests/test_by_design_limit_pins.py`.
+
+- Command: `uv run --python 3.12 --with-requirements requirements-test.lock pytest -q`, using uv 0.14.0.
+- Result: 3988 passed, 1470 subtests passed, 0 failed, 2 warnings, exit 0.
+- Wall time: 4 min 06 s (246.03 s).
+- Compared with the `39b835c` baseline (3982 passed, 1454 subtests), the totals rose by exactly the pins file's 6 passed and 16 subtests, so the pins ran inside the whole suite.
+
+**Per-group control totals** (the A/C/B0/B1 runs described under Method):
+
+| Run | Expected | Groups as expected |
+|---|---|---|
+| A, master | exit 0 | 34 of 34 |
+| C, fix undone on master | exit 1 | 34 of 34 |
+| B0, fix commit | exit 0 | 34 of 34 |
+| B1, fix commit with its `pqct/` files at the parent | exit 1 | 34 of 34 |
+
+In C and B1 the failing sets are identical in every group. Across C, 313 distinct failing tests were recorded (a test counts once however many of its subtests fail), and no collection or import errors occurred.
