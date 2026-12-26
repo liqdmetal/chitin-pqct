@@ -28,8 +28,10 @@ count, worked out by hand.
 """
 
 import math
+import re
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
 from pqct import goodness_of_fit as G
 from pqct.goodness_of_fit import (
@@ -217,11 +219,11 @@ class GoodnessOfFitByHand(unittest.TestCase):
     def test_trailing_low_bins_merge_into_the_last_bin_by_default(self):
         # Expected 50,47,2,1 at N=100, default min_expected (5): bins {0}, {1,2,3}.
         # Merged expected 50, 50; merged observed 55, 45. The trailing pair is
-        # counted once per low bin and once more for the final merge.
+        # counted once per low bin, like a leading one: 4 bins to 2 report 2.
         probs = {0: Decimal("0.5"), 1: Decimal("0.47"), 2: Decimal("0.02"), 3: Decimal("0.01")}
         observed = {0: 55, 1: 40, 2: 3, 3: 2}
         result = chi_square_goodness_of_fit(observed, probs)
-        self.check(result, statistic=25 / 50 + 25 / 50, df=1, bins=2, total=100, merged=3)
+        self.check(result, statistic=25 / 50 + 25 / 50, df=1, bins=2, total=100, merged=2)
 
     def test_a_bin_exactly_at_the_threshold_stands_alone_even_unobserved(self):
         # Expected 5 and 15 exactly (N=20); value 0 is never observed.
@@ -234,11 +236,97 @@ class GoodnessOfFitByHand(unittest.TestCase):
         # (4.5) is below 5 and joins value 1: bin {0,1}, expected 29.5, observed
         # 30. Value 2 stands alone: expected 17.5. Value 3 (3.0) is never
         # observed and trails, so it merges into the last bin: expected 20.5,
-        # observed 20. Merged-bin count: value 0, value 3, and the final merge.
+        # observed 20. Merged-bin count: value 0 and value 3.
         probs = {0: Decimal("0.09"), 1: Decimal("0.5"), 2: Decimal("0.35"), 3: Decimal("0.06")}
         observed = {0: 6, 1: 24, 2: 20}
         result = chi_square_goodness_of_fit(observed, probs)
-        self.check(result, statistic=0.25 / 29.5 + 0.25 / 20.5, df=1, bins=2, total=50, merged=3)
+        self.check(result, statistic=0.25 / 29.5 + 0.25 / 20.5, df=1, bins=2, total=50, merged=2)
+
+
+class FindingsClosed(unittest.TestCase):
+    """The four code findings of the campaign, each pinned by its measured case."""
+
+    def test_an_observation_the_law_forbids_rejects_wherever_it_sits(self):
+        # Before the fix: 50, 50 and one impossible sample gave p = 0.92, the
+        # value merged into a neighbour (leading, middle) or left out (trailing).
+        for probs, observed in (
+            ({0: Decimal("0.5"), 1: Decimal("0.5"), 2: Decimal(0)}, {0: 50, 1: 50, 2: 1}),
+            ({0: Decimal("0.5"), 1: Decimal(0), 2: Decimal("0.5")}, {0: 50, 1: 1, 2: 50}),
+            ({0: Decimal(0), 1: Decimal("0.5"), 2: Decimal("0.5")}, {0: 1, 1: 50, 2: 50}),
+        ):
+            with self.subTest(probs=probs):
+                result = chi_square_goodness_of_fit(observed, probs)
+                self.assertEqual(result.p_value, 0.0)
+                self.assertEqual(result.statistic, math.inf)
+                self.assertEqual((result.total_samples, result.bins_used), (101, 2))
+
+    def test_a_forbidden_value_left_unobserved_changes_nothing(self):
+        probs = {0: Decimal("0.5"), 1: Decimal(0), 2: Decimal("0.5")}
+        result = chi_square_goodness_of_fit({0: 50, 2: 50}, probs)
+        self.assertEqual((result.statistic, result.p_value, result.bins_used), (0.0, 1.0, 2))
+
+    def test_merged_bin_count_is_support_minus_bins_used_at_either_end(self):
+        # Before the fix: 5 bins to 3 reported 2 (leading), 4 bins to 2 reported 3 (trailing).
+        cases = (
+            ({0: Decimal("0.03"), 1: Decimal("0.03"), 2: Decimal("0.03"),
+              3: Decimal("0.30"), 4: Decimal("0.61")}, {0: 1, 1: 2, 2: 6, 3: 28, 4: 63}),
+            ({0: Decimal("0.5"), 1: Decimal("0.47"), 2: Decimal("0.02"), 3: Decimal("0.01")},
+             {0: 55, 1: 40, 2: 3, 3: 2}),
+            ({0: Decimal("0.02"), 1: Decimal("0.48"), 2: Decimal("0.48"), 3: Decimal("0.02")},
+             {0: 2, 1: 48, 2: 48, 3: 2}),
+        )
+        for probs, observed in cases:
+            with self.subTest(probs=probs):
+                result = chi_square_goodness_of_fit(observed, probs)
+                self.assertEqual(result.merged_low_expected_bins, len(probs) - result.bins_used)
+
+    def test_docstrings_name_only_oracles_that_exist(self):
+        # Before the fix both docstrings said the p-value was validated against
+        # scipy.stats.chi2.sf in a test file that never imports scipy.
+        root = Path(__file__).resolve().parents[1]
+        for doc in (G.__doc__, chi_square_p_value.__doc__):
+            self.assertNotIn("scipy.stats", doc)
+            named = re.findall(r"tests/\w+\.py", doc)
+            self.assertTrue(named, doc)
+            for path in named:
+                text = (root / path).read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"(?m)^\s*(import|from) scipy")
+        self.assertIn("tests/test_mutation_survivors_goodness_of_fit.py", chi_square_p_value.__doc__)
+
+    def test_a_tiny_shape_below_the_seam_keeps_full_precision(self):
+        # Q(a, x) = a E1(x) (1 + O(a)): good to about 1e-12 at a = 1e-12. Before
+        # the fix the series route formed 1 - P and was off by 0.7% at x = 0.5.
+        a = 1e-12
+        for x in (1e-10, 0.01, 0.5, 0.99):
+            with self.subTest(x=x):
+                self.assertTrue(math.isclose(regularized_gamma_q(a, x), a * e1(x), rel_tol=1e-9),
+                                (regularized_gamma_q(a, x), a * e1(x)))
+
+    def test_small_shapes_agree_with_the_other_routes(self):
+        # Where the continued fraction converges it is an independent route.
+        for a in (1e-3, 0.1, 0.3, 0.49):
+            for x in (0.1, 0.5, 1.0):
+                with self.subTest(a=a, x=x):
+                    self.assertTrue(math.isclose(regularized_gamma_q(a, x), G._gammaincc_cf(a, x),
+                                                 rel_tol=1e-12))
+        # Where Q is near 1, 1 - P has no cancellation to lose.
+        for a, x in ((0.3, 1e-10), (0.49, 1e-6), (0.1, 1e-30)):
+            with self.subTest(a=a, x=x):
+                self.assertTrue(math.isclose(regularized_gamma_q(a, x),
+                                             1.0 - G._gammainc_series(a, x), rel_tol=1e-14))
+        # Just below a = 1/2 the value meets erfc(sqrt x).
+        for x in (1e-6, 0.3, 1.2):
+            with self.subTest(x=x):
+                self.assertTrue(math.isclose(regularized_gamma_q(0.5 - 1e-10, x),
+                                             math.erfc(math.sqrt(x)), rel_tol=1e-8))
+
+    def test_the_seam_point_of_a_huge_shape_is_the_continued_fraction(self):
+        # At a = 4e8 the series needs more than the iteration budget and the
+        # continued fraction does not. The median is about a - 1/3 and the density
+        # there 1/sqrt(2 pi a), so Q(a, a + 1) is about 1/2 - (4/3)/sqrt(2 pi a).
+        a = 4e8
+        value = regularized_gamma_q(a, a + 1.0)
+        self.assertLess(abs(value - 0.5 + (4.0 / 3.0) / math.sqrt(2 * math.pi * a)), 5e-6)
 
 
 if __name__ == "__main__":
