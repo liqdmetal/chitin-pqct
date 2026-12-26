@@ -61,6 +61,7 @@ def equation(g, x, e, f):
 def honest(**overrides):
     args = dict(
         bit_commitments=tuple(commit(b, r) for b, r in zip(BITS, RB)),
+        mask_commitments=tuple(commit(t, r) for t, r in zip(MASKS, RT)),
         bits=BITS,
         masks=MASKS,
         bit_openings=RB,
@@ -223,7 +224,7 @@ class BatchedOpening(unittest.TestCase):
 class BatchGates(unittest.TestCase):
     def test_an_empty_batch_is_refused(self):
         with self.assertRaisesRegex(ValueError, "batched input dimensions differ"):
-            batch_linear_opening(KEY, (), (), (), (), (), (), X)
+            batch_linear_opening(KEY, (), (), (), (), (), (), X, mask_commitments=())
 
     def test_each_list_length_is_checked(self):
         base = honest()
@@ -233,6 +234,8 @@ class BatchGates(unittest.TestCase):
                              ("weights", (2, -3, 4)),
                              ("bit_commitments", base["bit_commitments"] + (0,)),
                              ("bit_commitments", base["bit_commitments"][:1]),
+                             ("mask_commitments", base["mask_commitments"] + (0,)),
+                             ("mask_commitments", base["mask_commitments"][:1]),
                              ("masks", MASKS[:1]),
                              ("bit_openings", RB + (1,)),
                              ("mask_openings", RT[:1])):

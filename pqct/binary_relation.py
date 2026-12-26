@@ -27,7 +27,7 @@ class BinaryIdentity:
         widths = {len(self.bits), len(self.mask), len(self.response), len(self.quadratic_mask), len(self.linear_mask)}
         if len(widths) != 1 or not self.bits:
             raise ValueError("binary identity vectors must have equal nonzero width")
-        if any(bit not in (0, 1) for bit in self.bits):
+        if any(not isinstance(bit, int) or isinstance(bit, bool) or bit not in (0, 1) for bit in self.bits):
             raise ValueError("bits must be binary")
 
 
@@ -73,27 +73,47 @@ def batch_linear_opening(
     mask_openings: Sequence[int],
     weights: Sequence[int],
     challenge: int,
+    *,
+    mask_commitments: Sequence[int],
 ) -> bool:
     """Check the partial-amortization opening equation exactly modulo q.
 
-    Public commitments are supplied separately from private openings. That
-    separation is essential: recomputing commitments from the supplied opening
-    would make a tampered opening self-consistent and would not test binding.
+    The equation is x * sum(w_i C_b,i) + sum(w_i C_t,i) = Com(sum(w_i g_i),
+    sum(w_i (x r_b,i + r_t,i))) with g_i = x b_i + t_i. Both the bit
+    commitments C_b and the mask commitments C_t are public inputs, supplied
+    separately from the private openings. That separation is essential:
+    recomputing a commitment from the supplied opening makes that term cancel,
+    so a tampered opening, or any mask at all, would be self-consistent.
+
+    The challenge and every weight must be nonzero modulo q: a zero challenge
+    removes the bit commitments from the equation, and a zero weight removes
+    that member. Nonzero weights chosen by the caller can still let errors in
+    two members cancel; this is a deterministic check of the stated equation,
+    not a randomized batch-soundness argument. The per-identity equation is
+    not re-checked here, because every identity is built by
+    `build_binary_identity`, for which it holds by algebra.
     """
     count = len(bits)
-    if not (count and len(bit_commitments) == len(masks) == len(bit_openings) == len(mask_openings) == len(weights) == count):
+    if not (count and len(bit_commitments) == len(masks) == len(bit_openings) == len(mask_openings) == len(weights) == count == len(mask_commitments)):
         raise ValueError("batched input dimensions differ")
     if any(not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < key.modulus for value in bit_commitments):
         raise ValueError("bit commitments must be canonical scalars")
+    if any(not isinstance(c, int) or isinstance(c, bool) or not 0 <= c < key.modulus for c in mask_commitments):
+        raise ValueError("mask commitments must be canonical scalars")
     if any(len(vector) != key.width for vector in (*bits, *masks)):
         raise ValueError("batched vector width differs from commitment key")
     if not isinstance(challenge, int) or isinstance(challenge, bool):
         raise TypeError("challenge must be an integer")
+    if challenge % key.modulus == 0:
+        raise ValueError("challenge must be nonzero modulo q")
+    if any(not isinstance(weight, int) or isinstance(weight, bool) for weight in weights):
+        raise TypeError("weights must be integers")
+    if any(weight % key.modulus == 0 for weight in weights):
+        raise ValueError("weights must be nonzero modulo q")
     identities = [build_binary_identity(b, t, challenge) for b, t in zip(bits, masks)]
     aggregate_bits = tuple(sum(weight * identity.response[j] for weight, identity in zip(weights, identities)) for j in range(key.width))
-    aggregate_mask = tuple(sum(weight * identity.mask[j] for weight, identity in zip(weights, identities)) for j in range(key.width))
     aggregate_opening = sum(weight * (challenge * rb + rt) for weight, rb, rt in zip(weights, bit_openings, mask_openings))
-    batched_mask_commitment = key.commit(aggregate_mask, sum(weight * rt for weight, rt in zip(weights, mask_openings)))
+    batched_mask_commitment = sum(weight * c for weight, c in zip(weights, mask_commitments))
     left = (challenge * sum(weight * commitment for weight, commitment in zip(weights, bit_commitments)) + batched_mask_commitment) % key.modulus
     right = key.commit(aggregate_bits, aggregate_opening)
-    return left == right and all(verify_binary_identity(identity) for identity in identities)
+    return left == right
