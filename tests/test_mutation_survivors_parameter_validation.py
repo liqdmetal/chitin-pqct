@@ -6,9 +6,10 @@ account count), the Theorem 1 precondition only on profiles far from its
 boundary, and the estimates only as "present, positive bits", so a
 binding bound or precondition evaluated with arguments exchanged, a beta
 rounded down instead of up, or an estimate requested with the wrong rank, degree or modulus all
-pass. `_to_sis_beta` is never called directly. Its floor of 1 cannot be
-reached through the public validators, and its refusal only through a float
-dimension whose square underflows to zero. Every refusal is
+pass. `_to_sis_beta` is never called directly, and its refusal of a zero
+bound was reachable through the validators only by a float dimension whose
+square underflows to zero; the integer gate added with the code-finding fixes
+now refuses that dimension first, so the refusal is pinned directly. Every refusal is
 checked with a bare assertRaises, so a gate that stopped firing and let the
 paper-bound module refuse in its own words instead, or a refusal that lost
 its reason, goes unnoticed; the modulus gate at q = 2 and q = 3, the 1-bit
@@ -115,13 +116,6 @@ class SisBetaConversion(unittest.TestCase):
             with self.assertRaisesRegex(ParameterValidationError,
                                         r"^binding bound must be positive$"):
                 _to_sis_beta(g)
-
-    def test_a_zero_bound_reaches_the_refusal_through_the_validator(self):
-        # p = 1e-200 passes the dimension gate, and p*p underflows to 0.0
-        # inside gamma_bin, so the binding bound is exactly zero.
-        with self.assertRaisesRegex(ParameterValidationError,
-                                    r"^binding bound must be positive$"):
-            toy(769, p=1e-200)
 
 
 class Protocol1PaperProfile(unittest.TestCase):
@@ -301,6 +295,68 @@ class Protocol5(unittest.TestCase):
         with self.assertRaisesRegex(ParameterValidationError,
                                     r"^phi3 must be positive$"):
             p5(phi3=Decimal(0))
+
+
+INT_MSG = r"^dimensions, bit width and modulus must be integers$"
+
+
+class CodeFindingsClosed(unittest.TestCase):
+    """The four code findings of the adversarial review, pinned after the fix."""
+
+    def assertRefused(self, call, pattern):
+        # Caught as ValueError so a raw RangePolicyError (also a ValueError)
+        # FAILS the test with its own message instead of erroring past it.
+        with self.assertRaises(ValueError) as caught:
+            call()
+        self.assertIsInstance(caught.exception, ParameterValidationError,
+                              f"escaped raw: {caught.exception!r}")
+        self.assertRegex(str(caught.exception), pattern)
+
+    def test_a_non_integer_width_is_a_validation_error(self):
+        # Before: k = 3.0 and k = True escaped as a raw RangePolicyError
+        # 'bit width must be an integer' from the coverage predicate.
+        for k in (3.0, True):
+            with self.subTest(k=k):
+                self.assertRefused(lambda: toy(769, k=k), INT_MSG)
+
+    def test_a_non_integer_modulus_is_a_validation_error(self):
+        # Before: q = 769.0 escaped as a raw RangePolicyError
+        # 'modulus must be an integer greater than two'.
+        for q in (769.0, Decimal(769)):
+            with self.subTest(q=q):
+                self.assertRefused(lambda: toy(q), INT_MSG)
+
+    def test_each_protocol1_float_dimension_is_refused_as_a_dimension(self):
+        for name in ("n", "d", "w", "p", "B", "m"):
+            with self.subTest(name=name):
+                self.assertRefused(lambda: toy(769, **{name: 1.0}), INT_MSG)
+
+    def test_an_underflowing_float_dimension_is_refused_as_a_dimension(self):
+        # Before: p = 1e-200 passed the gate, p*p underflowed gamma_bin to
+        # zero, and the refusal read 'binding bound must be positive'.
+        self.assertRefused(lambda: toy(769, p=1e-200), INT_MSG)
+
+    def test_each_protocol5_non_integer_dimension_is_refused_by_the_gate(self):
+        for name, value in (("n", 29.0), ("d", 64.0), ("w", 56.0),
+                            ("p", 1e-200), ("B", True), ("m", 60.0),
+                            ("omega_l1", 2.0), ("account_count", 5.0),
+                            ("q", float(PAPER_Q))):
+            with self.subTest(name=name):
+                self.assertRefused(lambda: p5(**{name: value}), P5_MSG)
+
+    def test_the_single_ring_element_field_equals_coverage(self):
+        # The field is the SAME fact as modulus_covers_amounts, not its
+        # negation, on both construction paths (estimate and refusal).
+        for v in (p1(), p1(k=48), toy(7), toy(8)):
+            with self.subTest(note=v.note[:40]):
+                self.assertIs(v.amount_is_single_ring_element,
+                              v.modulus_covers_amounts)
+
+    def test_the_ceiling_alone_reaches_beta_one(self):
+        # No floor is needed: the ceiling of any positive bound is >= 1.
+        for g in (Decimal("1e-60"), Decimal("0.999"), Decimal("1")):
+            with self.subTest(g=g):
+                self.assertEqual(_to_sis_beta(g), 1)
 
 
 if __name__ == "__main__":

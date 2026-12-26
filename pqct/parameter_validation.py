@@ -74,11 +74,12 @@ class Protocol1Validation:
     # two integer amounts can be the same element of Z_q, so an amount must not
     # be treated as a single ring element without naming its representative.
     modulus_covers_amounts: bool = True
-    # Redundant with (not modulus_covers_amounts) and recorded anyway, for the
-    # same reason `range_policy.describe` records it: a record claiming coverage
-    # failed while carrying no witness was the visible symptom of the witness
-    # answering None for two different questions. A reader compares the two
-    # fields instead of trusting the note.
+    # The same fact as modulus_covers_amounts, under the name
+    # `range_policy.describe` gives it: an amount is a single ring element
+    # exactly when the modulus covers the width, so both construction sites pass
+    # `covers` for both fields. It is NOT the negation; the field that is the
+    # negation in `describe` is `collision_exists`, which this record carries
+    # as `collision_witness is not None`.
     amount_is_single_ring_element: bool = True
     # The (small, large) pair that is distinct as integers and equal mod q, or
     # None when coverage holds. Offered deliberately: a bound is only
@@ -99,12 +100,17 @@ def _to_sis_beta(gamma: Decimal) -> int:
     """Convert a real-valued binding bound to the integer beta the estimator wants.
 
     The bound is a norm ceiling; round UP so the hardness estimate is not
-    optimistic about the adversary's allowed solution size.
+    optimistic about the adversary's allowed solution size. No floor is
+    applied: the ceiling of a bound above zero is already at least 1.
     """
     if gamma <= 0:
         raise ParameterValidationError("binding bound must be positive")
-    beta = int(gamma.to_integral_value(rounding="ROUND_CEILING"))
-    return max(1, beta)
+    return int(gamma.to_integral_value(rounding="ROUND_CEILING"))
+
+
+def _all_integers(*values) -> bool:
+    """True when every value is a plain int (bool excluded, as in range_policy)."""
+    return all(isinstance(v, int) and not isinstance(v, bool) for v in values)
 
 
 def _coverage_note(bit_width: int, q: int, covers: bool,
@@ -134,6 +140,12 @@ def validate_protocol1_parameters(
     phi1: Decimal, phi2: Decimal, B: int, m: int,
 ) -> Protocol1Validation:
     """Run Theorem 1's precondition and binding-bound hardness estimate."""
+    # Integers first: a float dimension would reach the paper bounds (p = 1e-200
+    # underflows gamma_bin to zero), and a float or bool k or q would escape
+    # from range_policy as a raw RangePolicyError.
+    if not _all_integers(q, n, d, w, p, k, B, m):
+        raise ParameterValidationError(
+            "dimensions, bit width and modulus must be integers")
     if min(n, d, w, p, k, B, m) <= 0 or q <= 2:
         raise ParameterValidationError("all dimensions positive and q>2 required")
     try:
@@ -147,9 +159,10 @@ def validate_protocol1_parameters(
     # reported, never silently assumed, because the two cases need different
     # downstream treatment". This is the only surface in the tree that receives
     # both q and k for one profile, so it is the only place that sentence can
-    # become true. `k` is range-checked first: `modulus_covers_amounts` raises
-    # outside 1..64, and a validator that let that escape would turn a
-    # dimension error into a raw traceback.
+    # become true. `k` and `q` are already integers (the type gate above), and
+    # `k` is range-checked here: `modulus_covers_amounts` raises outside 1..64,
+    # and a validator that let that escape would turn a dimension error into a
+    # raw traceback.
     if not range_policy.MIN_BIT_WIDTH <= k <= range_policy.MAX_BIT_WIDTH:
         raise ParameterValidationError(
             f"amount bit width must be within {range_policy.MIN_BIT_WIDTH}.."
@@ -179,6 +192,8 @@ def validate_protocol5_parameters(
     phi3: Decimal, B: int, m: int, omega_l1: int, account_count: int,
 ) -> Protocol5Validation:
     """Run Theorem 2's binding-bound hardness estimate."""
+    if not _all_integers(q, n, d, w, p, B, m, omega_l1, account_count):
+        raise ParameterValidationError("invalid Protocol 5 dimensions")
     if min(n, d, w, p, B, m, omega_l1) <= 0 or account_count < 1 or q <= 2:
         raise ParameterValidationError("invalid Protocol 5 dimensions")
     try:
