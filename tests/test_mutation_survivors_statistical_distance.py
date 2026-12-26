@@ -222,6 +222,117 @@ class ConditionedBound(unittest.TestCase):
                     conditioned_tv_upper_bound(Decimal("0.1"), bad)
 
 
+class CodeFindingsFixed(unittest.TestCase):
+    """The five code findings recorded with the campaign, closed 2026-12-25."""
+
+    def test_a_large_sigma_gives_a_finite_omitted_mass(self):
+        # Before: 1e41 raised DivisionByZero at prec 80, because the geometric
+        # ratio rounded to 1 and 1 - ratio was 0. For tail 0 the bound is
+        # 2 exp(-1/(2 s^2)) / (1 - exp(-3/(2 s^2))), which is 4 s^2 / 3 to
+        # within a relative 1/s^2.
+        for sigma in (Decimal("1e30"), Decimal("1e40"), Decimal("1e41"),
+                      Decimal("1e60"), Decimal("1e300")):
+            with self.subTest(sigma=sigma):
+                got = omitted_unnormalized_mass_upper_bound(sigma, 0)
+                want = Decimal(4) * sigma * sigma / Decimal(3)
+                self.assertTrue(got.is_finite())
+                self.assertLess(abs(got / want - 1), Decimal("1e-20"), got)
+                tv_bound = truncation_tv_upper_bound(sigma, 0)
+                self.assertLessEqual(tv_bound, Decimal(1))
+                self.assertGreater(tv_bound, Decimal("0.99"))
+                self.assertLessEqual(gaussian_product_tv_upper_bound(sigma, 0, 3),
+                                     Decimal(1))
+
+    def test_the_result_does_not_depend_on_the_callers_precision(self):
+        # Before: the module took its digits from whatever context the caller
+        # had, 80 only because another module sets it at import, so a caller at
+        # 28 got different digits and raised from sigma about 1e15.
+        import threading
+        from decimal import Context, localcontext
+
+        calls = (
+            lambda: finite_normalizer(Decimal(3), 5),
+            lambda: omitted_unnormalized_mass_upper_bound(Decimal(3), 5),
+            lambda: truncation_tv_upper_bound(Decimal(3), 5),
+            lambda: gaussian_product_tv_upper_bound(Decimal(3), 5, 7),
+            lambda: omitted_unnormalized_mass_upper_bound(Decimal("1e20"), 0),
+            lambda: inverse_cdf_grid_tv_upper_bound(3),
+            lambda: conditioned_tv_upper_bound(Decimal("0.1"), Decimal("0.7")),
+        )
+
+        def run_all():
+            return [call() for call in calls]
+
+        with localcontext(Context(prec=120)):
+            wide = run_all()
+        with localcontext(Context(prec=28)):
+            narrow = run_all()
+        threaded = []
+        worker = threading.Thread(target=lambda: threaded.extend(run_all()))
+        worker.start()
+        worker.join()
+        self.assertEqual(narrow, wide)
+        self.assertEqual(threaded, wide)
+
+    def test_zero_coordinates_still_refuse_a_bad_profile(self):
+        # Before: a count of zero never evaluated the generator, so these
+        # returned 0 instead of naming the bad input.
+        with self.assertRaisesRegex(StatisticalDistanceError, "^sigma must be positive$"):
+            gaussian_product_tv_upper_bound(Decimal(0), TAIL, 0)
+        with self.assertRaisesRegex(StatisticalDistanceError, "^tail must be nonnegative$"):
+            gaussian_product_tv_upper_bound(SIGMA, -1, 0)
+        with self.assertRaisesRegex(StatisticalDistanceError, "^sigma must be finite$"):
+            gaussian_product_tv_upper_bound(Decimal("NaN"), TAIL, 0)
+
+    def test_non_finite_inputs_are_refused_by_name(self):
+        # Before: NaN raised decimal.InvalidOperation at the comparison, and
+        # an infinite sigma passed the gate and raised DivisionByZero.
+        for bad in (Decimal("NaN"), Decimal("sNaN"), Decimal("Infinity"),
+                    Decimal("-Infinity")):
+            for call in (finite_normalizer, omitted_unnormalized_mass_upper_bound,
+                         truncation_tv_upper_bound):
+                with self.subTest(call=call.__name__, sigma=bad):
+                    with self.assertRaisesRegex(
+                        StatisticalDistanceError, "^sigma must be finite$"
+                    ):
+                        call(bad, 3)
+            with self.subTest(union=bad):
+                with self.assertRaisesRegex(
+                    StatisticalDistanceError, r"^component TV bounds must be in \[0, 1\]$"
+                ):
+                    product_tv_union_bound([Decimal("0.1"), bad])
+            with self.subTest(base=bad):
+                with self.assertRaisesRegex(
+                    StatisticalDistanceError, r"^base TV must be in \[0, 1\]$"
+                ):
+                    conditioned_tv_upper_bound(bad, Decimal("0.5"))
+            with self.subTest(acceptance=bad):
+                with self.assertRaisesRegex(
+                    StatisticalDistanceError,
+                    r"^acceptance lower bound must be in \(0, 1\]$",
+                ):
+                    conditioned_tv_upper_bound(Decimal("0.1"), bad)
+
+    def test_the_truncation_tv_is_the_bare_ratio_and_never_above_one(self):
+        # The old min(1, ...) cap could never bind: Z_T >= 1 and U > 0, so
+        # U/(Z_T+U) < 1 and a correctly rounded quotient is at most 1. It was
+        # removed; this pins that the figure is the bare ratio even where it
+        # rounds to 1.
+        from decimal import Context, localcontext
+
+        for sigma, tail in ((SIGMA, TAIL), (Decimal(10), 0), (Decimal("1e45"), 0),
+                            (Decimal("0.01"), 0)):
+            with self.subTest(sigma=sigma, tail=tail):
+                with localcontext(Context(prec=80)):
+                    retained = finite_normalizer(sigma, tail)
+                    omitted_mass = omitted_unnormalized_mass_upper_bound(sigma, tail)
+                    want = omitted_mass / (retained + omitted_mass)
+                got = truncation_tv_upper_bound(sigma, tail)
+                self.assertEqual(got, want)
+                self.assertLessEqual(got, Decimal(1))
+                self.assertGreaterEqual(got, Decimal(0))
+
+
 class Exports(unittest.TestCase):
     def test_public_names(self):
         self.assertEqual(S.__all__, [

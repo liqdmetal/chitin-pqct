@@ -4,7 +4,7 @@ The module gives Decimal total-variation upper bounds for a discrete Gaussian
 truncated to [-tail, tail]: the retained mass, a geometric bound on the omitted
 mass, and the TV ratio U/(Z_T+U). It also gives a union bound over coordinates,
 an inverse-CDF grid quantisation bound support/2^bits, and a conditioned bound
-2*base/acceptance, each capped at 1 and guarded by input gates. This campaign
+2*base/acceptance, guarded by input gates; the last three are capped at 1. This campaign
 asks whether a wrong term, cap, gate or bound is noticed.
 
 Every mutant keeps the file's line count.
@@ -106,20 +106,20 @@ MUTANTS = (
      "Decimal(2 * first)",
      "the geometric ratio uses exp(-2t/(2 sigma^2)) instead of exp(-(2t+1)/(2 sigma^2))"),
     ("ratio_drops_factor_two",
-     "    ratio = (-(Decimal(2 * first + 1) / (Decimal(2) * sigma * sigma))).exp()",
-     "    ratio = (-(Decimal(2 * first + 1) / (sigma * sigma))).exp()",
+     "    log_ratio = -(Decimal(2 * first + 1) / (Decimal(2) * sigma * sigma))",
+     "    log_ratio = -(Decimal(2 * first + 1) / (sigma * sigma))",
      "the geometric ratio divides by sigma^2 instead of 2 sigma^2"),
     ("ratio_positive_exponent",
-     "    ratio = (-(Decimal(2 * first + 1)",
-     "    ratio = ((Decimal(2 * first + 1)",
+     "    log_ratio = -(Decimal(2 * first + 1)",
+     "    log_ratio = (Decimal(2 * first + 1)",
      "the geometric ratio exceeds one, so the bound turns negative"),
     ("omitted_one_sided",
-     "    return (Decimal(2) * first_weight) / (Decimal(1) - ratio)",
-     "    return (first_weight) / (Decimal(1) - ratio)",
+     "    return (Decimal(2) * first_weight) / _one_minus_ratio(log_ratio)",
+     "    return (first_weight) / _one_minus_ratio(log_ratio)",
      "the omitted-mass bound counts only the positive tail"),
     ("omitted_denominator_plus",
-     "    return (Decimal(2) * first_weight) / (Decimal(1) - ratio)",
-     "    return (Decimal(2) * first_weight) / (Decimal(1) + ratio)",
+     "    return (Decimal(2) * first_weight) / _one_minus_ratio(log_ratio)",
+     "    return (Decimal(2) * first_weight) / (Decimal(1) + log_ratio.exp())",
      "the omitted-mass bound divides by 1 + ratio instead of the geometric 1 - ratio"),
     # truncation_tv_upper_bound
     ("tv_denominator_retained_only",
@@ -130,10 +130,10 @@ MUTANTS = (
      "omitted / (retained + omitted)",
      "retained / (retained + omitted)",
      "the truncation TV returns the retained share Z_T/(Z_T+U) instead of U/(Z_T+U)"),
-    ("tv_cap_lowered_to_half",
-     "    return min(Decimal(1), omitted / (retained + omitted))",
-     "    return min(Decimal(\"0.5\"), omitted / (retained + omitted))",
-     "the truncation TV is capped at one half, under-reporting wide truncations"),
+    ("tv_omitted_doubled",
+     "    return omitted / (retained + omitted)",
+     "    return (2 * omitted) / (retained + omitted)",
+     "the truncation TV doubles U in its numerator, over-reporting and passing one for a wide truncation"),
     # product_tv_union_bound
     ("union_lower_gate_removed",
      "        if value < 0 or value > 1:",
