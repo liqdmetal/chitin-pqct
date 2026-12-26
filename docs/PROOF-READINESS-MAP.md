@@ -686,8 +686,12 @@ Cannot be claimed:
 46. `binary_protocol1`, the literal Protocol-1-shaped binary proof
     reference, had no campaign. Done 2026-12-25:
     `tools/mutate_binary_protocol1.py` measures 45 mutants with the control green
-    (4 killed / 41 survived, score 0.089). `verify_protocol1` cannot return True: it sums ring
-    elements with the builtin `sum`, and the TypeError reads as a rejection.
+    (4 killed / 41 survived, score 0.089). `verify_protocol1` could not return True: it summed ring
+    elements with the builtin `sum`, and the TypeError read as a rejection. Fixed 2026-12-25:
+    honest transcripts verify, and each bit commitment is checked by its own G equation,
+    so the non-binary forgery the first fix (fabc54c) accepted is refused. Not fixed: soundness
+    rests on a binding the toy keys lack at a response bound near q, a guessed scalar
+    challenge passes with probability about 1 / challenge_bound (and then forges any statement), and there is no rejection sampling.
     `tests/test_mutation_survivors_binary_protocol1.py` kills all 41.
 47. `binary_relation`, the arithmetic boundary of the partially
     amortized binary proof, had no campaign. Done 2026-12-25:

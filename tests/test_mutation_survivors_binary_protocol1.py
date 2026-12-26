@@ -30,7 +30,7 @@ input made of `RingElement` values that reached its weighted commitment,
 because that commitment was built with the builtin `sum` and `RingElement`
 has no `+`; the TypeError was caught and read as a rejection. Behind it the
 G equation weighted vector 0 by 0 and opened with the last z_b alone, which
-no honest prover output matches. A first fix (c9f3f7d) kept one G equation
+no honest prover output matches. A first fix (fabc54c) kept one G equation
 with the public weights 1 and 2, which made honest transcripts verify but saw
 the bit commitments only through B_0 + 2 * B_1, so commitments to the
 non-binary bits (2, 0) verified with a transcript for (0, 1). FIXED 2026-12-25:

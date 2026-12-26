@@ -25,14 +25,20 @@ with the same E, F, G_i and pairwise different challenges give, per vector,
 (c - c') * B_i = Com_G(f_i - f'_i; z_b,i - z'_b,i), and the E equation, linear
 in c on the left and quadratic in c on the right, forces b o (1 - b) = 0 for
 b = (f - f') / (c - c'). That argument needs the commitment to be binding for
-openings of twice the response bound, and key_g to be the base key (the
-verifier refuses otherwise, so the G equation is about the B_i it was given).
+openings well beyond the response bound (the E-equation step multiplies
+through by challenge differences, so roughly challenge_bound**2 times it), and
+key_g to be the base key (the verifier refuses otherwise, so the G equation is
+about the B_i it was given; the prover does not check this, so a proof made
+under another G key is refused by the verifier rather than by the prover).
 The toy parameters used in the tests are NOT binding: with a response bound
 near q every message opens every commitment. b o (1 - b) = 0 is a ring identity;
 R_q for q = 12289, n = 4 splits, so it has idempotents other than 0 and 1, and
 only the norm bounds (not the algebra) exclude them. The challenge is a scalar
 in 1..challenge_bound, so a cheater who guesses c before hashing passes with
-probability about 1 / challenge_bound per hash query.
+probability about 1 / challenge_bound per hash query, and one correct guess
+forges a proof for ANY bit commitments, binary or not, at honest-size norms
+and with no witness. challenge_bound is not capped below q, and the challenge
+space can never exceed q, so at q = 12289 it is at most about 2**13.6.
 
 NOT ZERO KNOWLEDGE. No rejection sampling is applied, so f_i = t_i + c * b_i
 leaks b_i through the distribution of t_i. Up to 2026-12-25 z_b,i also reused

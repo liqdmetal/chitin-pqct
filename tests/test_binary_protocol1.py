@@ -81,9 +81,9 @@ def commit_rows(bits, openings=OPENINGS, key=BASE):
 def g_openings_arg(rows):
     """The prover's G-opening argument, in whichever shape this tree takes.
 
-    The per-vector `mask_openings_g` exists from the soundness fix on; at c9f3f7d
+    The per-vector `mask_openings_g` exists from the soundness fix on; at fabc54c
     the prover took one `mask_opening_g`. Answering both lets the forgery arms
-    below fail BY VALUE on c9f3f7d (where the forgery verifies) rather than by a
+    below fail BY VALUE on fabc54c (where the forgery verifies) rather than by a
     signature error.
     """
     if "mask_openings_g" in inspect.signature(prove_protocol1).parameters:
@@ -180,7 +180,7 @@ class Protocol1RoundTripTests(unittest.TestCase):
 class Protocol1SoundnessTests(unittest.TestCase):
     """Commitments to non-binary bits are refused, one vector at a time.
 
-    THE DEFECT, MEASURED 2026-12-25 on c9f3f7d: its G check was one equation with
+    THE DEFECT, MEASURED 2026-12-25 on fabc54c: its G check was one equation with
     the fixed public weights 1 and 2, so it saw the bit commitments only through
     B_0 + 2 * B_1. A cheater committed the non-binary bits (2, 0) per coordinate,
     disabled its own `_check_binary_commitments`, ran `prove_protocol1` with the
@@ -197,7 +197,7 @@ class Protocol1SoundnessTests(unittest.TestCase):
         return proof, commitments, commit_rows(fake_bits), real_bits, fake_bits
 
     def old_aggregate_is_blind(self, real_bits, fake_bits):
-        """c9f3f7d's G check saw only sum_i (i + 1) * B_i: equal here by construction."""
+        """fabc54c's G check saw only sum_i (i + 1) * B_i: equal here by construction."""
         def aggregate(bits):
             rows = commit_rows(bits)
             return tuple(rows[0][k].add(rows[1][k].scalar_mul(2)) for k in range(BASE.ring_rows))
@@ -206,7 +206,7 @@ class Protocol1SoundnessTests(unittest.TestCase):
     def equations(self, proof, commitments):
         """(each G_i equation, their 1-2 weighted sum, the E equation), by hand.
 
-        The weighted sum is c9f3f7d's single G equation evaluated on this
+        The weighted sum is fabc54c's single G equation evaluated on this
         transcript: c * sum_i w_i B_i + sum_i w_i G_i == Com(sum_i w_i f_i; sum_i w_i z_b,i).
         """
         c = derive_protocol1_challenge(STATEMENT, BASE, KEY_E, KEY_E, BASE, commitments,
@@ -224,10 +224,10 @@ class Protocol1SoundnessTests(unittest.TestCase):
     def test_the_reviewer_forgery_two_zero_against_zero_one_is_refused(self):
         real, fake = ((2, 2), (0, 0)), ((0, 0), (1, 1))
         proof, commitments, fake_commitments, real_bits, fake_bits = self.cheat(real, fake)
-        # First, so that on c9f3f7d (where this verifies) the arm fails by value.
+        # First, so that on fabc54c (where this verifies) the arm fails by value.
         self.assertIs(verify(proof, commitments), False)
         # Non-vacuity: the old aggregate cannot tell the two apart; on this
-        # transcript the E equation and c9f3f7d's weighted G equation both hold,
+        # transcript the E equation and fabc54c's weighted G equation both hold,
         # and each per-index G equation fails.
         self.assertTrue(self.old_aggregate_is_blind(real_bits, fake_bits))
         self.assertNotEqual(commitments, fake_commitments)
