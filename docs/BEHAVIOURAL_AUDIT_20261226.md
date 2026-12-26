@@ -129,3 +129,18 @@ Every survivor matches the record in `docs/ROADMAP.md` as surviving, redundant o
 | `ring_commitment` | `from_rows_length_not_checked` | `from_rows` does not check row lengths | same record and test file |
 
 **One record the audit contradicts in the favourable direction.** The ROADMAP's `transaction_proof` entry gives its campaign as 12 mutants, 2 killed, 10 survived. Today all 12 are killed behaviourally. The tests added since then evidently catch them, but the ROADMAP score was not updated. This pass records the audit figure beside it and leaves the older figure in place.
+
+### The 22 survivors rerun with the shared pin file
+
+`tests/test_mutation_survivors_shape_guards.py` pins survivors from several campaigns. The `protocol5`, `public_transaction` and `balance_composition` campaigns drop every `test_mutation_survivors_*` file except their own, because another module's pin is evidence about that module. That rule also drops this shared file, although it holds boundary arms for `protocol5` and `public_transaction`. So the 22 survivors were run again through the same import hook, with each campaign's slice plus `tests/test_mutation_survivors_shape_guards.py` and `tests/test_mutation_survivors_ring_commitment_params.py`. Every control was green.
+
+| Campaign | Survived in the slice | Killed once the shared file is added | Still survive |
+|---|---|---|---|
+| `protocol5` | 8 | 7: `verifier_bounds_not_checked`, `account_counts_not_checked`, `t3_dimensions_not_checked`, `phi_bounds_not_checked`, `p5_dimensions_not_checked`, `message_width_not_matched`, `response_z_width_not_matched` | `challenge_params_not_checked` |
+| `public_transaction` | 4 | 4: `note_id_length_not_checked`, `responses_g_count_not_checked`, `profile_not_compared`, `trailing_bytes_accepted` | none |
+| `balance_transcript` | 5 | 0 | all 5 |
+| `hmc` | 2 | 0 | both |
+| `range_policy` | 1 | 0 | `witness_equal_guard` |
+| `ring_commitment` | 2 | 0 | both |
+
+So 11 of the 22 are killed behaviourally by tests that already exist. They count as survivors only because the slice rule leaves that file out. The other 11 survive under any slice tried, and they are the redundant, unreachable and domain-question mutants recorded above. The ROADMAP's `protocol5` entry still calls its other seven survivors untested, but the shared file does test them at the boundary. Whether shared pin files should count toward a campaign's own score is a change to the instrument, so it is not made in this pass.
