@@ -3,8 +3,10 @@
 Implements the cycle-masked conservation proof machinery over ring
 elements: D = Com(d; r_d), challenge x, response f_1 = x*c_1 + d_1
 (f_0 omitted), verifier recomputes f_0 = -sum_{j>=1} 2^j f_j OVER R
-and rejects unless f_0 lies in R_q (no overflow). Research oracle;
-rejection sampling and full Protocol 1 composition are NOT included.
+and rejects unless f_0 lies in R_q (no overflow). The verifier steps
+are composed in `verify_linear_equation_transcript`, which never takes
+f_0 from the caller. Research oracle; rejection sampling and full
+Protocol 1 composition are NOT included.
 """
 
 from __future__ import annotations
@@ -59,10 +61,8 @@ def build_cycle_mask_commitment(
         RingElement.from_coeffs((value,) + (0,) * (params.n - 1), params)
         for value in mask.values
     )
-    try:
-        commitment = key.commit(mask_elements, randomness_tuple)
-    except (HMCError, TypeError, ValueError) as error:
-        raise LinearEquationError(f"cycle-mask commitment failed: {error}") from error
+    # Every error key.commit can raise (widths, parameters) is refused above.
+    commitment = key.commit(mask_elements, randomness_tuple)
     return CycleMaskCommitment(mask, randomness_tuple, commitment)
 
 
@@ -82,8 +82,6 @@ def compute_response_tail(
     """
     if len(columns) != len(mask.values):
         raise LinearEquationError("column/mask length mismatch")
-    if len(columns) < 2:
-        raise LinearEquationError("cycle mask needs at least two coordinates")
     params = challenge.params
     tail = []
     for index in range(1, len(columns)):
@@ -122,13 +120,17 @@ def reconstruct_f0_over_integers(
 def f0_in_canonical_range(f0_integers: Sequence[int], q: int) -> bool:
     """Check the reconstructed integer f_0 fits R_q's centered range.
 
-    Gao step 17's `f_0 in R_q` gate: |coefficient| must stay strictly
-    inside the centered interval, otherwise the transcript is rejected.
+    Gao step 17's `f_0 in R_q` gate: every coefficient must be one of the
+    q centered representatives `centered_coefficients` produces, that is
+    q//2 - q < value <= q//2 (both ends -(q-1)/2 and (q-1)/2 for odd q),
+    otherwise the transcript is rejected. An empty f_0 is refused.
     """
     if q <= 2:
         raise LinearEquationError("modulus must exceed 2")
+    if len(f0_integers) == 0:
+        raise LinearEquationError("f_0 cannot be empty")
     half = q // 2
-    return all(-half < value <= half for value in f0_integers)
+    return all(half - q < value <= half for value in f0_integers)
 
 
 def check_commitment_equation(
@@ -163,6 +165,43 @@ def check_commitment_equation(
         return False
 
 
+def verify_linear_equation_transcript(
+    key: HMCKey,
+    challenge: RingElement,
+    c_commitment: Sequence[RingElement],
+    mask_commitment: Sequence[RingElement],
+    response_tail: Sequence[RingElement],
+    z_randomness: Sequence[RingElement],
+) -> bool:
+    """Gao steps 16-17 together: rebuild f_0, gate its range, check x*C + D.
+
+    f_0 is reconstructed from the tail over Z, refused unless it lies in
+    R_q's centered range, and only then reduced mod q and passed to
+    `check_commitment_equation`. The caller cannot supply f_0, so an
+    overflowing c (sum 2^j c_j a nonzero multiple of q), which satisfies
+    the R_q equation, is refused here. Malformed input returns False.
+    """
+    try:
+        f0_integers = reconstruct_f0_over_integers(response_tail)
+        q = key.params.q
+        if not f0_in_canonical_range(f0_integers, q):
+            return False
+        f0_element = RingElement.from_coeffs(
+            tuple(value % q for value in f0_integers), key.params
+        )
+    except (TypeError, ValueError):  # HMCError, EncodingError included
+        return False
+    return check_commitment_equation(
+        key,
+        challenge,
+        c_commitment,
+        mask_commitment,
+        f0_element,
+        response_tail,
+        z_randomness,
+    )
+
+
 __all__ = [
     "CycleMaskCommitment",
     "LinearEquationError",
@@ -171,6 +210,7 @@ __all__ = [
     "compute_response_tail",
     "f0_in_canonical_range",
     "reconstruct_f0_over_integers",
+    "verify_linear_equation_transcript",
 ]
 
 

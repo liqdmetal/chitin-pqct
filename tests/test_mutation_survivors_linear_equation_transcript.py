@@ -30,18 +30,24 @@ reconstruction and commitment is compared with values computed in this file
 by a separate negacyclic product. Each refusal that raises is matched on
 its message (anchored, except the TypeError text Python writes for a
 non-iterable mask); the gates of `check_commitment_equation` return False
-and carry no message. Two gates are not tested because no real `HMCKey` or
-`CycleMask` can reach them: the wrap around `key.commit` (every error it
-could raise is prechecked) and the two-coordinate floor of
-`compute_response_tail` (`CycleMask` already refuses fewer than two values).
+and carry no message. Two gates that no real `HMCKey` or `CycleMask` could
+reach were removed on 2026-12-25: the wrap around `key.commit` (every error
+it could raise is prechecked) and the two-coordinate floor of
+`compute_response_tail` (`CycleMask` already refuses fewer than two values,
+pinned below).
 
-The range gate is pinned as written: at q=17 it accepts 8 and refuses -8,
-although -8 is the centered representative of 9. The test records that
-behaviour; it does not vouch for it.
+Fixed the same day and pinned here: the range gate now accepts exactly the
+values `centered_coefficients` produces (at q=17 both -8 and 8, refusing -9
+and 9), refuses an empty f_0, and `verify_linear_equation_transcript`
+composes reconstruction, range gate and equation so the caller never
+supplies f_0; an overflowing c that satisfies the R_q equation is refused.
 """
 
 import unittest
 
+import pqct.linear_equation_transcript as LET
+from pqct.cycle_masking import CycleMask
+from pqct.hmc import centered_coefficients
 from pqct.linear_equation_transcript import (
     LinearEquationError,
     build_cycle_mask_commitment,
@@ -219,20 +225,115 @@ class Reconstruction(unittest.TestCase):
 class CanonicalRange(unittest.TestCase):
     def test_edges_at_17(self):
         self.assertTrue(f0_in_canonical_range((8,), 17))
-        self.assertTrue(f0_in_canonical_range((-7,), 17))
+        self.assertTrue(f0_in_canonical_range((-8,), 17))
         self.assertFalse(f0_in_canonical_range((9,), 17))
-        self.assertFalse(f0_in_canonical_range((-8,), 17))
+        self.assertFalse(f0_in_canonical_range((-9,), 17))
+
+    def test_accepts_exactly_the_centered_image(self):
+        # The gate accepts every value centered_coefficients can produce
+        # and nothing one step outside, for odd and even moduli.
+        for q in (3, 5, 16, 17, 41):
+            image = {v if v <= q // 2 else v - q for v in range(q)}
+            if q in (17, 41):    # ring moduli: read the real function
+                params = ToyParameters(n=4, q=q, k=1)
+                self.assertEqual(image, {
+                    centered_coefficients(el((v, 0, 0, 0), params))[0]
+                    for v in range(q)})
+            low, high = min(image), max(image)
+            self.assertEqual(len(image), q)
+            for value in image:
+                self.assertTrue(f0_in_canonical_range((value,), q), (q, value))
+            self.assertFalse(f0_in_canonical_range((low - 1,), q), q)
+            self.assertFalse(f0_in_canonical_range((high + 1,), q), q)
 
     def test_every_coefficient_must_fit(self):
         self.assertFalse(f0_in_canonical_range((0, 9), 17))
-        self.assertTrue(f0_in_canonical_range((0, 8, -7), 17))
+        self.assertTrue(f0_in_canonical_range((0, 8, -8), 17))
+
+    def test_empty_f0_refused(self):
+        with self.assertRaisesRegex(LinearEquationError,
+                                    r"^f_0 cannot be empty$"):
+            f0_in_canonical_range((), 17)
 
     def test_modulus_floor(self):
         with self.assertRaisesRegex(LinearEquationError,
                                     r"^modulus must exceed 2$"):
             f0_in_canonical_range((0,), 2)
         self.assertTrue(f0_in_canonical_range((1, 0), 3))
-        self.assertFalse(f0_in_canonical_range((-1,), 3))
+        self.assertTrue(f0_in_canonical_range((-1,), 3))
+        self.assertFalse(f0_in_canonical_range((-2,), 3))
+        self.assertFalse(f0_in_canonical_range((2,), 3))
+
+
+class ShortMaskIsUnrepresentable(unittest.TestCase):
+    def test_cycle_mask_refuses_one_coordinate(self):
+        # Why compute_response_tail needs no two-coordinate floor of its own:
+        # no CycleMask with fewer than two values can be built.
+        with self.assertRaisesRegex(ValueError,
+                                    r"^cycle mask needs at least two coordinates$"):
+            CycleMask((0,), (0, 0))
+
+
+# Small transcripts for the composed verifier: challenge 1, mask MASK.
+X_ONE = (1, 0, 0, 0)
+
+
+def small_transcript(columns):
+    """(C, tail, z) for challenge 1 and the module's own MASK / R_D."""
+    c_commit = ref_commit(tuple(const(c) for c in columns), R_C)
+    f = tuple(vadd(nmul(X_ONE, const(c)), const(d))
+              for c, d in zip(columns, MASK))
+    z = tuple(vadd(nmul(X_ONE, rc), rd) for rc, rd in zip(R_C, R_D))
+    return c_commit, f, z
+
+
+class ComposedVerifier(unittest.TestCase):
+    def verify(self, columns, **over):
+        c_commit, f, z = small_transcript(columns)
+        values = dict(
+            key=KEY,
+            challenge=el(X_ONE),
+            c_commitment=tuple(el(v) for v in c_commit),
+            mask_commitment=tuple(el(v) for v in D_COMMIT),
+            response_tail=tuple(el(v) for v in f[1:]),
+            z_randomness=tuple(el(v) for v in z),
+        )
+        values.update(over)
+        return LET.verify_linear_equation_transcript(**values)
+
+    def test_honest_transcript_accepted(self):
+        # c = (2, -1, 0): 2 - 2 + 0 = 0; f_0 = 2 - 4 = -2.
+        self.assertIs(self.verify((2, -1, 0)), True)
+
+    def test_honest_transcript_at_the_lower_range_edge_accepted(self):
+        # c = (-4, 2, 0): -4 + 4 = 0; f_0 = -4 - 4 = -8 = -(q-1)/2.
+        _, f, _ = small_transcript((-4, 2, 0))
+        tail = tuple(el(v) for v in f[1:])
+        self.assertEqual(reconstruct_f0_over_integers(tail), (-8, 0, 0, 0))
+        self.assertIs(self.verify((-4, 2, 0)), True)
+
+    def test_overflowing_columns_refused_though_the_equation_holds(self):
+        # c = (1, 0, 4): 1 + 16 = 17 = q, conserving only mod q.
+        c_commit, f, z = small_transcript((1, 0, 4))
+        tail = tuple(el(v) for v in f[1:])
+        self.assertEqual(reconstruct_f0_over_integers(tail), (-20, 0, 0, 0))
+        # The caller-supplied-f_0 check alone accepts it ...
+        self.assertIs(check_commitment_equation(
+            KEY, el(X_ONE), tuple(el(v) for v in c_commit),
+            tuple(el(v) for v in D_COMMIT), el(f[0]), tail,
+            tuple(el(v) for v in z)), True)
+        # ... the composed verifier does not.
+        self.assertIs(self.verify((1, 0, 4)), False)
+
+    def test_wrong_opening_refused(self):
+        _, _, z = small_transcript((2, -1, 0))
+        bad = (el(z[0]), el(vadd(z[1], const(1))))
+        self.assertIs(self.verify((2, -1, 0), z_randomness=bad), False)
+
+    def test_malformed_tail_returns_false(self):
+        self.assertIs(self.verify((2, -1, 0), response_tail=()), False)
+        tail = (el((1, 0, 0, 0)), el((1, 0, 0, 0), P_OTHER))
+        self.assertIs(self.verify((2, -1, 0), response_tail=tail), False)
 
 
 class CommitmentEquation(unittest.TestCase):
