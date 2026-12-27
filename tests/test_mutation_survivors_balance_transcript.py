@@ -37,11 +37,15 @@ Why each is a real gap by observable output, not by security argument:
       elements carried the float-q parameters passed every parameter check,
       and its `commit` rounded products above 2**53. That is fixed too, in
       `pqct/ring_commitment.py` (n, q and k must be integers; pinned in
-      `tests/test_ring_parameters_refuse_float_and_wide_modulus.py`). What
-      still separates the mutant needs a validation bypass: parameters whose
-      q was edited to a float after construction, or a hostile amount whose
-      `sign` changes between reads. In both eq.(11) is false and the mutant
-      would publish the transcript as all_ok. The arms below pin both.
+      `tests/test_ring_parameters_refuse_float_and_wide_modulus.py`), and so
+      is a third route that hunt's verifier found on that fix: a dict as a key
+      element's coefficients, whose float key fed the arithmetic while encode()
+      read its int values (coefficients must now be a tuple of ints). What
+      still separates the mutant needs a validation bypass: a hostile amount
+      whose `sign` changes between reads makes eq.(11) false, and the mutant
+      would publish the transcript as all_ok. Parameters edited to a float q
+      after construction are now refused before eq.(11). The arms below pin
+      both.
   opening_and_proof_share_one_domain / proof_domain_drops_the_amount_index --
       the opening and the proof are deterministic functions of the seed; each
       arm recomputes the published value from the public samplers under the
@@ -167,16 +171,17 @@ def test_a_float_sign_on_a_wide_ring_is_refused_before_any_opening() -> None:
     assert str(caught.value) == "amount sign must be +1 or -1"
 
 
-def test_a_float_modulus_is_refused_and_an_edited_one_does_not_report_an_opening() -> None:
-    """combination_check_not_compared: the float-modulus route.
+def test_a_float_modulus_is_refused_even_when_edited_in_after_construction() -> None:
+    """combination_check_not_compared: the float-modulus route, now closed.
 
     Before the fix this was an ORDINARY input: ToyParameters accepted a float q
     that compared equal to the int one, so a key could mix float-q and int-q
     elements, and its commit rounded once a product passed 2**53. With honest,
     conserving int signs the transcript gave (False, True, False) and the
-    mutant (True, True, True). ToyParameters now refuses the float, so the
-    route needs parameters edited after construction (a validation bypass),
-    and on that input eq.(11) still has to catch the rounding.
+    mutant (True, True, True). ToyParameters now refuses the float. Parameters
+    edited to a float q after construction (a validation bypass) no longer
+    reach eq.(11) either: the first product reduced mod the float is a float
+    coefficient, which RingElement refuses, so the transcript names it.
     """
     q = 2**31 - 3
     ints = ToyParameters(n=2, q=q, k=1)
@@ -203,10 +208,9 @@ def test_a_float_modulus_is_refused_and_an_edited_one_does_not_report_an_opening
     exact = build_with(honest)
     assert (exact.combination_opening_ok, exact.conservation_exact, exact.all_ok) == (
         True, True, True)
-    rounded = build_with(mixed)
-    assert rounded.conservation_exact is True
-    assert rounded.combination_opening_ok is False
-    assert rounded.all_ok is False
+    with pytest.raises(BalanceTranscriptError) as caught:
+        build_with(mixed)
+    assert str(caught.value) == "amount proof failed: coefficients must be integers"
 
 
 def test_each_opening_is_drawn_from_the_opening_domain() -> None:

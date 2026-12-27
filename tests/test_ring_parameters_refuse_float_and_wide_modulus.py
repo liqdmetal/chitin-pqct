@@ -1,4 +1,4 @@
-"""Ring parameters must be integers, and a modulus past the transcript's width is named.
+"""Ring parameters and coefficients must be integers; a modulus past the transcript's width is named.
 
 (a) A FLOAT MODULUS. `ToyParameters(n=2, q=float(q), k=1)` used to be accepted:
 `q % (2 * n) == 1` holds for a float too, and the result compares EQUAL to the
@@ -10,6 +10,16 @@ Found by the adversarial re-measurement of `combination_check_not_compared`
 gave (combination_opening_ok, conservation_exact, all_ok) == (False, True,
 False), and only eq.(11) caught it. `ToyParameters` now refuses a non-int n, q
 or k, bool included, so neither the float ring nor the mixed key can be built.
+
+(a2) A COEFFICIENT CONTAINER THAT IS NOT A TUPLE. Found by the second
+adversarial re-measurement, on the tree with (a) fixed: `RingElement` checked
+its coefficients with len() and comparisons only, so a dict got through. Its
+KEYS fed the range check and the arithmetic, its VALUES fed encode(), so
+`RingElement({0: 5, 1.0: 7}, ring)` encoded as (5, 7) but multiplied by the
+float 1.0. In a key's G_m on q = 2**53 + 2**20 + 1 that gave the balance
+transcript (False, True, False) and the mutant (True, True, True). Coefficients
+must now be a tuple of ints (bool refused); a list is refused too, since it
+could be edited after the check.
 
 (b) A MODULUS OF 2**64 OR MORE. The Fiat-Shamir framing in `ring_challenge`
 writes q in 8 bytes (n and k in 4). A wider ring escaped as a bare
@@ -34,7 +44,7 @@ from pqct.ring_challenge import (
     RingChallengeParameters,
     derive_ring_challenge,
 )
-from pqct.ring_commitment import RingElement, ToyParameters
+from pqct.ring_commitment import EncodingError, RingElement, ToyParameters
 
 DIST = Protocol1DistributionParameters(B=1, gaussian_tail=8, phi1=1, phi2=2)
 CHALLENGE = RingChallengeParameters(2, 1)
@@ -119,3 +129,34 @@ def test_control_an_int_subclass_modulus_is_still_accepted() -> None:
         pass
 
     assert ToyParameters(n=8, q=Modulus(12289), k=1) == ToyParameters(n=8, q=12289, k=1)
+
+
+@pytest.mark.parametrize(
+    "coeffs",
+    ({0: 5, 1.0: 7}, {0: 5, 1: 7}, [5, 7], range(2)),
+    ids=("dict-with-float-key", "dict", "list", "range"),
+)
+def test_a_coefficient_container_that_is_not_a_tuple_is_refused(coeffs) -> None:
+    with pytest.raises(EncodingError) as caught:
+        RingElement(coeffs, ToyParameters(n=2, q=2**53 + 2**20 + 1, k=1))
+    assert str(caught.value).startswith("coefficients must be a tuple, got ")
+
+
+@pytest.mark.parametrize("bad", (1.0, True, Fraction(1), Decimal(1)), ids=repr)
+def test_a_coefficient_that_is_not_an_integer_is_refused(bad) -> None:
+    with pytest.raises(EncodingError) as caught:
+        RingElement((5, bad), ToyParameters(n=2, q=12289, k=1))
+    assert str(caught.value) == "coefficients must be integers"
+
+
+def test_control_from_coeffs_still_converts_any_iterable() -> None:
+    ring = ToyParameters(n=2, q=12289, k=1)
+    assert RingElement.from_coeffs([5, -1], ring) == RingElement((5, 12288), ring)
+
+
+def test_control_an_int_subclass_coefficient_is_still_accepted() -> None:
+    class Coefficient(int):
+        pass
+
+    ring = ToyParameters(n=2, q=12289, k=1)
+    assert RingElement((Coefficient(5), 7), ring) == RingElement((5, 7), ring)

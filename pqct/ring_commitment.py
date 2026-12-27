@@ -53,6 +53,20 @@ class RingElement:
     params: ToyParameters
 
     def __post_init__(self) -> None:
+        # The coefficients must be a TUPLE of integers. The checks below only
+        # take len() and compare, so other containers got through: a dict
+        # iterated its KEYS for the range check and for the arithmetic, while
+        # encode() indexed its VALUES. RingElement({0: 5, 1.0: 7}, ring) then
+        # encoded as (5, 7) but multiplied by the float 1.0, which rounds
+        # above 2**53, so a key holding it was not linear and only the balance
+        # transcript's eq.(11) comparison noticed. A list could also be edited
+        # after this check ran. `from_coeffs` builds a tuple of ints already.
+        if not isinstance(self.coeffs, tuple):
+            raise EncodingError(
+                f"coefficients must be a tuple, got {type(self.coeffs).__name__}"
+            )
+        if any(not isinstance(c, int) or isinstance(c, bool) for c in self.coeffs):
+            raise EncodingError("coefficients must be integers")
         if len(self.coeffs) != self.params.n:
             raise EncodingError("wrong coefficient count")
         if any(c < 0 or c >= self.params.q for c in self.coeffs):
