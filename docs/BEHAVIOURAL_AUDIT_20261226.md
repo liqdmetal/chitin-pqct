@@ -144,3 +144,28 @@ Every survivor matches the record in `docs/ROADMAP.md` as surviving, redundant o
 | `ring_commitment` | 2 | 0 | both |
 
 So 11 of the 22 are killed behaviourally by tests that already exist. They count as survivors only because the slice rule leaves that file out. The other 11 survive under any slice tried, and they are the redundant, unreachable and domain-question mutants recorded above. The ROADMAP's `protocol5` entry still calls its other seven survivors untested, but the shared file does test them at the boundary. Whether shared pin files should count toward a campaign's own score is a change to the instrument, so it is not made in this pass.
+
+## Triage of the 22 survivors
+
+Done later on 2026-12-26, on branch `test/audit-survivors-20261226`. Each survivor was judged EQUIVALENT (no input gives a different return value, exception class and message, or built object) or a REAL GAP. Each real gap was pinned in that campaign's own `tests/test_mutation_survivors_<module>.py`, which every campaign slice keeps. Each pin calls the real code; none reads the module source as text. Each arm was shown to pass on the pristine module and to fail with its mutant served at import. Every verdict was then checked by an adversarial reviewer, who agreed with all 22. No `pqct/` module and no existing assertion was changed.
+
+| Verdict | Count | Mutants |
+|---|---|---|
+| Equivalent | 1 | `protocol5` `challenge_params_not_checked`: the derived challenge is built with the very `params` object the verifier holds (`pqct/protocol5.py:317`, `:350`, then `challenge.py:210` and `ring_commitment.py:53`), so `derived_x.params != params` is always False. A derivation failure raises at `protocol5.py:238`, before the guard. Shown the same on 128 input cases with and without the mutant. |
+| Real gap, reached by ordinary inputs | 16 | `protocol5` (7): the five non-positive-field refusals in `Protocol5Parameters` and `compute_t3`, and the message-width and z-width refusals, where the verifier otherwise returns a rejecting verdict instead of naming the input. `public_transaction` (4): without each guard the encoder writes a wrong-length note id or drops a response row, or the decoder accepts a foreign profile or trailing bytes. `balance_transcript` (4): `empty_amount_set_accepted` (an empty set with a width mismatch is named as empty only by this guard); `opening_and_proof_share_one_domain` and `proof_domain_drops_the_amount_index` (each opening and proof is pinned to its own domain-separated seed); `combination_check_not_compared` (see the finding below). `ring_commitment` (1): `from_rows_length_not_checked` (a wrong row count is reported before a malformed row is read). |
+| Real gap, reached only by inputs that bypass validation | 5 | `balance_transcript` `proof_parameters_may_forbid_all_vectors` (needs a frozen parameter object edited with `object.__setattr__`, since the constructor refuses `max_vectors` below 1); `ring_commitment` `matrix_vector_param_mismatch_accepted` (needs a `Vector` subclass that skips its constructor checks); `range_policy` `witness_equal_guard` (needs an `int` subclass whose `__radd__` returns the other operand; for a built-in `int` the earlier proof that it is unreachable still holds); `hmc` `commitment_row_count_not_checked` and `commitment_params_not_checked` (need opening values that are not ring elements, so `commit` raises `AttributeError` where the guards return False). These guards are defence in depth, and the pins hold them in place. |
+
+**Finding, recorded and not fixed (no module change in this pass).** The `combination_check_not_compared` pin passes the amounts as a one-shot iterator. `build_balance_transcript` consumes it, then builds a transcript with no amounts that reports `conservation_exact` True. Only the combination check returns False, so `all_ok` is False. The guard is load-bearing for that input. A caller passing a generator gets an empty transcript and no error.
+
+**Audit after the pins**, with the full campaign rerun through the import hook and every control green:
+
+| Campaign | Mutants | Killed | Survived |
+|---|---|---|---|
+| `protocol5` | 20 | 19 | 1 (`challenge_params_not_checked`, equivalent) |
+| `public_transaction` | 14 | 14 | 0 |
+| `balance_transcript` | 12 | 12 | 0 |
+| `hmc` | 21 | 21 | 0 |
+| `range_policy` | 10 | 10 | 0 |
+| `ring_commitment` | 17 | 17 | 0 |
+
+New pin files: `tests/test_mutation_survivors_protocol5.py`, `tests/test_mutation_survivors_public_transaction.py`, `tests/test_mutation_survivors_balance_transcript.py`, `tests/test_mutation_survivors_hmc.py` and `tests/test_mutation_survivors_ring_commitment.py`. New arms were also appended to `tests/test_mutation_survivors_range_policy.py`. The suite grew by 57 collected arms.

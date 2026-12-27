@@ -234,3 +234,39 @@ def test_control_the_sweep_still_exercises_the_function_it_clears():
     assert witnesses > 20, (
         "the sweep only reached %d witnesses, so it is not exercising the "
         "function it claims to clear" % witnesses)
+
+
+# ------------------------- C, revisited 2026-12-26: reachable through an int subclass
+
+
+class _AdditionAbsorbingModulus(int):
+    """An `int` whose reflected addition hands back the other operand.
+
+    `modulus_covers_amounts` admits any `int` that is not a `bool` (line 82 of
+    `pqct/range_policy.py`), so a subclass passes the type check. Because it is a
+    subclass of `int` and overrides `__radd__`, Python calls the reflected method
+    FIRST for `1 + q` and `small + q`, so both come back as `small` itself. The
+    integer value (5) still drives the coverage comparison normally.
+    """
+
+    def __radd__(self, other):
+        return int(other)
+
+
+def test_witness_distinctness_guard_refuses_an_addition_absorbing_modulus():
+    """Pins `witness_equal_guard` behaviourally.
+
+    The plain-int sweep above stays true: for a built-in `int`, `small == large`
+    needs q == 0. But the type check accepts int subclasses, and for one whose
+    reflected addition returns the left operand, `large == small == 1`, both
+    pass `amount_fits`, and only the distinctness guard stops a non-collision
+    (1, 1) being offered as a collision witness. With the guard removed
+    (`if small == large:` -> `if False:`) the call returns (1, 1) instead of
+    raising, which this arm detects. Shown to fail with the mutant served at
+    import on 2026-12-26.
+    """
+    q = _AdditionAbsorbingModulus(5)
+    assert range_policy.modulus_covers_amounts(8, q) is False   # 256 > 5
+    with pytest.raises(range_policy.RangePolicyError) as err:
+        range_policy.collision_witness(8, q)
+    assert str(err.value) == "modulus 5 cannot produce a distinct witness"
