@@ -111,6 +111,10 @@ def build_balance_transcript(
     """
     if not seed or not statement:
         raise BalanceTranscriptError("seed and statement cannot be empty")
+    # Read the amounts exactly once. A one-shot iterator was truthy, was then
+    # consumed by the column builder, and left the commit loop with nothing:
+    # the result was an EMPTY transcript reporting conservation_exact True.
+    amounts = tuple(amounts)
     if not amounts:
         raise BalanceTranscriptError("amount set cannot be empty")
     if bit_width != base_key.message_width:
