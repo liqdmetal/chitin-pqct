@@ -395,6 +395,24 @@ class ComparisonAgainstSecondImplementation(unittest.TestCase):
         self.assertEqual(kinds["honest-norm"] + kinds["honest-rej"], 0)
         self.assertEqual(got.honest_response_histogram, ((REJECT, 16),))
 
+    def test_verifier_refusal_of_a_built_transcript_is_a_rejection(self):
+        # honest_verifier_verdict_ignored. With the key contract refused by the
+        # builder, the case above no longer reaches the verifier. This one does,
+        # through ordinary constructors: RingProtocol1Parameters accepts a
+        # challenge weight above the ring degree (9 > n = 8). The builder is
+        # handed zeta and x, so it never derives a challenge and builds the
+        # proof; the verifier always derives zeta, is refused, and returns
+        # False. Every sample is then a rejection, none of them a builder
+        # refusal or a rejection-step failure.
+        over_weight = RingProtocol1Parameters(9, 1, 10 ** 6, 10 ** 6, 10 ** 6)
+        got, kinds = self.check(b"over-weight", 16, over_weight)
+        self.assertEqual(got.honest_accepts, 0)
+        self.assertEqual(
+            kinds["honest-norm"] + kinds["honest-rej"] + kinds["honest-contract"], 0)
+        self.assertEqual(got.honest_response_histogram, ((REJECT, 16),))
+        # Control: the same seed with an in-range weight does accept.
+        self.assertGreater(run(b"over-weight", 16, WIDE).honest_accepts, 0)
+
 
 class Gates(unittest.TestCase):
     def raises(self, pattern, **over):

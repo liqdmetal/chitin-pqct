@@ -31,9 +31,8 @@ False), in the sampled wrapper before any attempt is sampled, and in
 `build_balance_transcript` before any amount is committed. Every arm below
 except the controls fails on the module before the change.
 
-This file replaces the recording test of the same day (renamed from it in
-git), which pinned the old behaviour on purpose so that this change would be
-a visible edit.
+This file replaces the recording test of the same day, which pinned the old
+behaviour on purpose so that this change would be a visible edit.
 """
 from __future__ import annotations
 
