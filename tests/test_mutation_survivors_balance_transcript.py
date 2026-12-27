@@ -19,15 +19,18 @@ Why each is a real gap by observable output, not by security argument:
   combination_check_not_compared -- first pinned with a one-shot iterator,
       which the builder used to consume before committing. That was a defect,
       fixed in `pqct/balance_transcript.py` (the amounts are now read once).
-      Measured on the fixed module 2026-12-26: 2000 ordinary inputs (tuples,
-      lists, iterators and generators; conserving, non-conserving and refused
-      sets; three rings; widths 3 to 5) give the same output with and without
-      the mutant, as the linearity proof in
+      Measured on the fixed module 2026-12-26: 2000 inputs with int signs
+      (tuples, lists, iterators and generators; conserving, non-conserving
+      and refused sets; three rings; widths 3 to 5) give the same output with
+      and without the mutant, as the linearity proof in
       `tests/test_combination_check_is_provably_redundant.py` predicts. The
-      mutant is still live for an amount whose `sign` changes between reads,
-      a subclass that bypasses the frozen dataclass. The columns and the
-      combination then read different signs, eq.(11) is false, and the mutant
-      would publish that transcript as all_ok.
+      mutant is still live in two ways, and the arm pins both. (1) An ordinary
+      input, found by the adversarial review: SignedAmount accepts a float
+      sign (1.0 == 1 passes the column builder), and on a ring with q above
+      2**53, `scalar_mul` by a float rounds, so the combined commitment is
+      wrong while the columns stay exact. (2) A hostile amount whose `sign`
+      changes between reads. In both cases eq.(11) is false, and the mutant
+      would publish the transcript as all_ok.
   opening_and_proof_share_one_domain / proof_domain_drops_the_amount_index --
       the opening and the proof are deterministic functions of the seed; each
       arm recomputes the published value from the public samplers under the
@@ -115,6 +118,32 @@ def test_an_amount_whose_sign_changes_between_reads_does_not_report_an_opening()
     hostile = build((_SignFlipsOnEachRead(3, 1), SignedAmount(3, -1)))
     assert hostile.combination_opening_ok is False
     assert hostile.all_ok is False
+
+
+#: A modulus above 2**53, where a float times a coefficient no longer rounds exactly.
+WIDE_RING = ToyParameters(n=8, q=2**60 + 1, k=1)
+WIDE_KEY = generate_hmc_key(b"balance-transcript-wide", WIDE_RING, 1, 4, ring_rows=1)
+WIDE_P1 = RingProtocol1Parameters.from_paper_bounds(
+    challenge_weight=4, challenge_coefficient_bound=2,
+    B=1, p=2, k=4, m=1, d=8, phi1=2, phi2=8)
+
+
+def build_wide(amounts):
+    return build_balance_transcript(
+        seed=b"s", statement=b"t", base_key=WIDE_KEY, key_e=WIDE_KEY, key_f=WIDE_KEY,
+        key_g=WIDE_KEY, amounts=amounts, bit_width=4, p=2, w=4,
+        distribution=DIST, params=WIDE_P1)
+
+
+def test_a_float_sign_on_a_wide_ring_does_not_report_an_opening() -> None:
+    """combination_check_not_compared, through ordinary constructors only."""
+    exact = build_wide((SignedAmount(5, 1), SignedAmount(5, -1)))
+    assert (exact.combination_opening_ok, exact.conservation_exact, exact.all_ok) == (
+        True, True, True)
+    rounded = build_wide((SignedAmount(5, 1.0), SignedAmount(5, -1.0)))
+    assert rounded.conservation_exact is True
+    assert rounded.combination_opening_ok is False
+    assert rounded.all_ok is False
 
 def test_each_opening_is_drawn_from_the_opening_domain() -> None:
     """opening_and_proof_share_one_domain."""
