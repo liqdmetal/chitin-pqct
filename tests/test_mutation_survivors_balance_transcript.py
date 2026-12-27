@@ -34,7 +34,7 @@ Why each is a real gap by observable output, not by security argument:
       below now pins the refusal. Re-measured on that fix, the mutant is
       still live through an ordinary input, found by a second adversarial
       hunt: ToyParameters accepts a float modulus and compares it equal to the
-      int one, so an HMCKey whose G_r elements carry the float-q parameters
+      int one, so a key whose G_r elements carry the float-q parameters
       passes every parameter check, and its `commit` rounds products above
       2**53. With honest int signs eq.(11) is false and the mutant would
       publish the transcript as all_ok. A hostile amount whose `sign`
@@ -48,13 +48,13 @@ Why each is a real gap by observable output, not by security argument:
 from __future__ import annotations
 
 import copy
+import dataclasses
 
 import pytest
 
 from pqct.balance_composition import BalanceCompositionError, SignedAmount
 from pqct.balance_transcript import BalanceTranscriptError, build_balance_transcript
 from pqct.binary_protocol1_ring import RingProtocol1Parameters
-from pqct.hmc import HMCKey
 from pqct.matrix_generation import generate_hmc_key
 from pqct.protocol1_sampled import prove_protocol1_ring_sampled
 from pqct.protocol1_sampling import (
@@ -170,7 +170,7 @@ def test_a_float_modulus_in_one_key_element_does_not_report_an_opening() -> None
 
     The amounts are honest and conserving with int signs. The only odd value
     is a builtin float passed to ToyParameters as q: the result compares equal
-    to the int-q parameters, so HMCKey and RingElement accept the mix, and the
+    to the int-q parameters, so the key and RingElement accept the mix, and the
     key's commit rounds once a product passes 2**53. key_e, key_f and key_g
     are the honest key, so every amount proof verifies.
     """
@@ -179,9 +179,10 @@ def test_a_float_modulus_in_one_key_element_does_not_report_an_opening() -> None
     floats = ToyParameters(n=2, q=float(q), k=1)
     assert ints == floats
     honest = generate_hmc_key(b"k", ints, 1, 2, ring_rows=1)
-    mixed = HMCKey(
-        G_r=tuple(tuple(RingElement(e.coeffs, floats) for e in row) for row in honest.G_r),
-        G_m=honest.G_m, params=ints)
+    # dataclasses.replace runs the key's own __post_init__ checks, as its constructor does.
+    mixed = dataclasses.replace(
+        honest,
+        G_r=tuple(tuple(RingElement(e.coeffs, floats) for e in row) for row in honest.G_r))
     params = RingProtocol1Parameters.from_paper_bounds(
         challenge_weight=2, challenge_coefficient_bound=1,
         B=1, p=1, k=1, m=1, d=2, phi1=2, phi2=8)
