@@ -332,6 +332,29 @@ def _check_key_shapes(base_key: HMCKey, key_e: HMCKey, key_f: HMCKey, key_g: HMC
         )
 
 
+def _check_key_contract(base_key: HMCKey, key_e: HMCKey, key_f: HMCKey, key_g: HMCKey) -> None:
+    """Refuse keys outside the Protocol 1 key contract, compared by value.
+
+    Both verifier equations close only by the linearity of ONE key:
+        x * sum zeta^i B_i + G == key_g.commit(sum zeta^i g_i, z_b)
+    needs key_g == base_key, and
+        x * E + F == key_e.commit(g o (x - g), z_g)
+    needs key_f == key_e. key_e itself may be a separate key of the right
+    shape. Up to 2026-12-26 this path checked key SHAPES only: an
+    out-of-contract key ran the whole sampling loop and failed late as
+    "accepted transcript failed independent verification", and because the
+    G equation is off only by (base_key - key_g).commit(b, r), a key_g that
+    differed only on zero-bit G_m columns was ACCEPTED, so success or failure
+    revealed which committed bits were zero. The binary scaffold
+    (`binary_hmc.py`) and the independent oracle already refused these keys
+    up front; this matches them.
+    """
+    if key_f != key_e:
+        raise RingProtocol1Error("F key must equal E key")
+    if key_g != base_key:
+        raise RingProtocol1Error("G key must equal base key")
+
+
 def build_protocol1_ring_transcript(
     statement: bytes,
     base_key: HMCKey,
@@ -356,6 +379,7 @@ def build_protocol1_ring_transcript(
     perform sampling or rejection. Use the sampled wrapper for an experiment.
     """
     _check_key_shapes(base_key, key_e, key_f, key_g)
+    _check_key_contract(base_key, key_e, key_f, key_g)
     normalized_bits, count, width = _check_bits(base_key, bit_commitments, bits, openings)
     if count > params.max_vectors:
         raise RingProtocol1Error("unsupported vector count")
@@ -467,6 +491,7 @@ def verify_protocol1_ring(
     """
     try:
         _check_key_shapes(base_key, key_e, key_f, key_g)
+        _check_key_contract(base_key, key_e, key_f, key_g)
         public = tuple(tuple(row) for row in bit_commitments)
         count = len(public)
         if count == 0 or count > params.max_vectors:

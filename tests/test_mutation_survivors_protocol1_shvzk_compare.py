@@ -210,7 +210,7 @@ def reference(seed, statement, keys, public, bits, openings, p, w, dist, params,
     ha = sa = 0
     logs = []
     hg, sg, hzg, szg, hzb, szb = [], [], [], [], [], []
-    kinds = {"honest-norm": 0, "honest-rej": 0, "sim-reject": 0}
+    kinds = {"honest-norm": 0, "honest-rej": 0, "honest-contract": 0, "sim-reject": 0}
     for index in range(samples):
         h_ok, h_proof, h_zb = False, None, None
         try:
@@ -232,9 +232,14 @@ def reference(seed, statement, keys, public, bits, openings, p, w, dist, params,
                     logs.append(pr.ln() if pr > 0 else Decimal("-Infinity"))
                 else:
                     kinds["honest-rej"] += 1
-        except (RingProtocol1Error, SamplingError, TypeError, ValueError):
+        except (RingProtocol1Error, SamplingError, TypeError, ValueError) as error:
             h_ok = False
-            kinds["honest-norm"] += 1
+            # Since 2026-12-26 the equation prover refuses keys outside the
+            # Protocol 1 key contract before building anything.
+            if str(error) in ("F key must equal E key", "G key must equal base key"):
+                kinds["honest-contract"] += 1
+            else:
+                kinds["honest-norm"] += 1
         s_ok, s_proof, comps = False, None, ()
         try:
             s_src = src(seed, b"simulator-responses", index)
@@ -377,12 +382,16 @@ class ComparisonAgainstSecondImplementation(unittest.TestCase):
         self.assertIsNone(got.honest_mean_log_acceptance)
         self.assertEqual(got.conditioned_response_tv, Decimal(1))
 
-    def test_verifier_refusal_is_a_rejection(self):
-        # F under its own key: the honest transcript is built, but the
-        # verifier refuses it, so it never reaches the rejection step.
+    def test_an_out_of_contract_f_key_is_a_rejection(self):
+        # PIN CHANGED 2026-12-26 because the contract moved. F under its own key
+        # used to build an honest transcript that the verifier then refused; the
+        # equation prover now refuses key_f != key_e before building anything.
+        # Either way the sample is a rejection and never reaches the rejection
+        # step.
         fixture = ((BASE, KEY_E, OTHER_F, KEY_G), COMMITMENTS, BITS, OPENINGS)
         got, kinds = self.check(b"other-f", 16, WIDE, fixture=fixture)
         self.assertEqual(got.honest_accepts, 0)
+        self.assertEqual(kinds["honest-contract"], 16)
         self.assertEqual(kinds["honest-norm"] + kinds["honest-rej"], 0)
         self.assertEqual(got.honest_response_histogram, ((REJECT, 16),))
 

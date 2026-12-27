@@ -19,6 +19,7 @@ from .binary_protocol1_ring import (
     RingProtocol1Parameters,
     RingProtocol1Proof,
     _check_bits,
+    _check_key_contract,
     _check_key_shapes,
     _derive_x,
     _derive_zeta,
@@ -157,6 +158,12 @@ def prove_protocol1_ring_sampled(
             raise RingProtocol1Error("unsupported vector count")
     except RingProtocol1Error as error:
         raise SampledProtocol1Error(f"Protocol 1 witness refused: {error}") from error
+    # Out-of-contract keys are refused here, before any attempt is sampled:
+    # see binary_protocol1_ring._check_key_contract for why they cannot verify.
+    try:
+        _check_key_contract(base_key, key_e, key_f, key_g)
+    except RingProtocol1Error as error:
+        raise SampledProtocol1Error(f"Protocol 1 key contract refused: {error}") from error
     try:
         distribution.profiles(p, w, width, base_key.randomness_width, base_key.params.n)
     except SamplingError as error:

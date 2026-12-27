@@ -20,7 +20,12 @@ from .balance_composition import (
     SignedAmount,
     build_balance_columns,
 )
-from .binary_protocol1_ring import RingProtocol1Parameters
+from .binary_protocol1_ring import (
+    RingProtocol1Error,
+    RingProtocol1Parameters,
+    _check_key_contract,
+    _check_key_shapes,
+)
 from .hmc import HMCError, HMCKey, bounded_ring_element
 from .protocol1_sampled import (
     SampledProtocol1Error,
@@ -108,6 +113,11 @@ def build_balance_transcript(
     Conservation itself is checked as the exact integer relation
     sum_j 2^j c_j == 0 -- at integer level against the witnesses, not
     yet as a zero-knowledge Protocol 5 inner-product argument.
+
+    KEY CONTRACT: key_f must equal key_e and key_g must equal base_key, by
+    value (key_e may be a key of its own). Other keys are refused before any
+    amount is committed, as "F key must equal E key" or "G key must equal
+    base key"; see `binary_protocol1_ring._check_key_contract`.
     """
     if not seed or not statement:
         raise BalanceTranscriptError("seed and statement cannot be empty")
@@ -125,6 +135,11 @@ def build_balance_transcript(
         raise BalanceTranscriptError(str(error)) from error
     if params.max_vectors < 1:
         raise BalanceTranscriptError("proof parameters must allow one vector")
+    try:
+        _check_key_shapes(base_key, key_e, key_f, key_g)
+        _check_key_contract(base_key, key_e, key_f, key_g)
+    except RingProtocol1Error as error:
+        raise BalanceTranscriptError(str(error)) from error
 
     committed: list[AmountCommitment] = []
     try:

@@ -36,9 +36,18 @@ exceed a norm bound come before the accepted one. The opening helper is
 checked on negative coefficients, so a flattening in [0, q) instead of
 centered values is seen. A
 non-square fixture (one vector, two bits, randomness width three) separates
-the dimensions, and the same fixture with a key_f that differs from key_e
-reaches the verifier refusal without a mock. Every refusal is tripped by its
-own message.
+the dimensions. The same fixture with a key_f that differs from key_e used to
+reach the verifier refusal without a mock; since 2026-12-26 the key contract
+(key_f == key_e, key_g == base_key) is refused before any attempt is sampled,
+and that test pins the up-front refusal instead (see KEY CONTRACT below).
+Every refusal is tripped by its own message.
+
+KEY CONTRACT (2026-12-26): the wrapper checked key shapes only, so a key_f
+other than key_e ran the sampling loop and failed late as "accepted transcript
+failed independent verification", and a key_g that differed from base_key only
+on G_m columns whose committed bit is 0 was ACCEPTED, so the outcome revealed
+which bits were zero. Both are now refused up front with a named
+`SampledProtocol1Error`.
 
 FIXED 2026-12-25 (`WitnessDefectsAreNamedTests` below): the wrapper used to
 catch every `RingProtocol1Error` from the equation prover and retry it, so a
@@ -313,14 +322,37 @@ class WrapperAgainstReferenceTests(unittest.TestCase):
         self.assertEqual(len(got.masks.t[0]), 2)
         self.assertEqual(len(got.masks.r_e), 3)
 
-    def test_distinct_e_and_f_keys_reach_the_verifier_refusal(self):
-        # The equation prover only checks key shapes, so a key_f that differs
-        # from key_e yields a transcript the verifier refuses.
-        with self.assertRaisesRegex(
-                SampledProtocol1Error,
-                "^accepted transcript failed independent verification$"):
-            run(NonSquare(distinct_f=True), seed=b"ns-seed", params=NS_PARAMS,
-                max_attempts=64)
+    def test_distinct_e_and_f_keys_are_refused_before_any_attempt(self):
+        # PIN CHANGED 2026-12-26 because the contract moved: this used to pin
+        # the late "accepted transcript failed independent verification". The
+        # key contract is now checked once, before the loop samples anything.
+        with mock.patch.object(M, "sample_protocol1_masks",
+                               side_effect=AssertionError("sampled")) as sampler:
+            with self.assertRaisesRegex(
+                    SampledProtocol1Error,
+                    "^Protocol 1 key contract refused: F key must equal E key$"):
+                run(NonSquare(distinct_f=True), seed=b"ns-seed", params=NS_PARAMS,
+                    max_attempts=64)
+        self.assertEqual(sampler.call_count, 0)
+
+    def test_a_g_key_off_base_only_on_a_zero_bit_column_is_refused(self):
+        # NonSquare commits the bits (1, 0). A key_g equal to base_key except in
+        # G_m column 1, whose bit is 0, used to prove successfully, while
+        # column 0 failed: the outcome told which committed bit was zero.
+        ns = NonSquare()
+        base, e, f, _ = ns.keys
+        other = generate_hmc_key(b"ns-other", P8, 3, 2, ring_rows=1)
+        for column in (0, 1):
+            rows = tuple(
+                tuple(other.G_m[r][c] if c == column else base.G_m[r][c]
+                      for c in range(len(base.G_m[r])))
+                for r in range(len(base.G_m)))
+            ns.keys = (base, e, f, replace(base, G_m=rows))
+            with self.subTest(column=column):
+                with self.assertRaisesRegex(
+                        SampledProtocol1Error,
+                        "^Protocol 1 key contract refused: G key must equal base key$"):
+                    run(ns, seed=b"ns-seed", params=NS_PARAMS, max_attempts=64)
 
     def test_verifier_refusal_is_reported(self):
         with mock.patch.object(M, "verify_protocol1_ring", lambda *a, **k: False):
@@ -411,10 +443,13 @@ class WitnessDefectsAreNamedTests(unittest.TestCase):
             run(self.sq, params=replace(PAPER, max_vectors=1))
 
     def test_other_prover_refusal_is_raised_on_the_first_attempt(self):
-        # key_e with the right shape but message width 3 instead of S*width = 2
+        # key_e with the right shape but message width 3 instead of S*width = 2.
+        # key_f is the same key: since 2026-12-26 key_f != key_e is refused up
+        # front, and this test is about a refusal raised inside the loop.
         ns = NonSquare()
-        base, _, f, g = ns.keys
+        base, _, _, g = ns.keys
         e3 = generate_hmc_key(b"ns-e3", P8, 3, 3, ring_rows=1)
+        f = e3
         calls = []
         real = M.sample_protocol1_masks
 
