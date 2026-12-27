@@ -24,6 +24,19 @@ class ToyParameters:
     k: int = 2
 
     def __post_init__(self) -> None:
+        # n, q and k must be integers. A float q used to be accepted, since
+        # `q % (2 * n) == 1` holds for 12289.0 too, and the result compares
+        # EQUAL to the int-q parameters, so every `element.params != params`
+        # check let one key mix the two. `from_coeffs` then reduced with a
+        # float modulus, which rounds above 2**53: the key's commit stopped
+        # being linear and only the balance transcript's eq.(11) comparison
+        # noticed. Bool is refused as well: True is not a ring degree.
+        for name in ("n", "q", "k"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ValueError(
+                    f"{name} must be an integer, got {type(value).__name__} {value!r}"
+                )
         if self.n <= 0 or self.n & (self.n - 1):
             raise ValueError("n must be a positive power of two")
         if self.q <= 2 or self.q % (2 * self.n) != 1:

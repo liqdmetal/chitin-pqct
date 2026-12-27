@@ -50,6 +50,13 @@ def _hash_seed(
         raise RingChallengeError("statement cannot be empty")
     if any(element.params != params for row in commitments for element in row):
         raise RingChallengeError("commitment parameter mismatch")
+    # The transcript frames n and k in 4 bytes and q in 8. A ring past those
+    # widths used to escape as a bare OverflowError from int.to_bytes, which
+    # no caller catches as a transcript error; name it here instead.
+    if params.n.bit_length() > 32 or params.k.bit_length() > 32:
+        raise RingChallengeError("ring degree n and rank k must fit in 32 bits")
+    if params.q.bit_length() > 64:
+        raise RingChallengeError(f"modulus q must be below 2**64, got {params.q.bit_length()} bits")
     encoded = _frame(
         challenge_params.domain,
         statement,
