@@ -17,12 +17,34 @@ class BalanceCompositionError(ValueError):
     """Malformed balance-composition input."""
 
 
+def _is_integer_sign(sign: object) -> bool:
+    """True for a Python int (or int subclass) that is not a bool."""
+    return isinstance(sign, int) and not isinstance(sign, bool)
+
+
 @dataclass(frozen=True)
 class SignedAmount:
-    """One amount with its conservation sign (+1 credit, -1 debit)."""
+    """One amount with its conservation sign (+1 credit, -1 debit).
+
+    The sign must be an INTEGER. A float sign used to be accepted, because
+    `1.0 == 1` passes the column builder's `sign in (-1, 1)` test. On a ring
+    with q above 2**53 the float then rounds inside the commitment arithmetic:
+    the combined commitment came out wrong, and only the eq.(11) comparison
+    noticed. Refusing it here gives a clear error at the call that made it.
+    Bool is refused for the same reason `decompose_unsigned` refuses a bool
+    value: True is not a sign. Whether the integer is +1 or -1 stays the
+    builder's check, so a sign of 0 or 2 is still refused there.
+    """
 
     value: int
     sign: int
+
+    def __post_init__(self) -> None:
+        if not _is_integer_sign(self.sign):
+            raise BalanceCompositionError(
+                f"amount sign must be an integer +1 or -1, got "
+                f"{type(self.sign).__name__} {self.sign!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -68,6 +90,11 @@ def build_balance_columns(
     if not amounts:
         raise BalanceCompositionError("amount set cannot be empty")
     for amount in amounts:
+        # The type test is repeated here: a frozen SignedAmount can still be
+        # edited with object.__setattr__, and this is the gate every builder
+        # (balance_transcript, protocol5, transaction_proof) passes through.
+        if not _is_integer_sign(amount.sign):
+            raise BalanceCompositionError("amount sign must be +1 or -1")
         if amount.sign not in (-1, 1):
             raise BalanceCompositionError("amount sign must be +1 or -1")
         try:

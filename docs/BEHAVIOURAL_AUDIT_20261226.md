@@ -58,46 +58,46 @@ Run later on 2026-12-26, by the same method on the same rig, on the master tree 
 
 **Result.** 37 of 37 campaigns audited, every control green. 968 mutants: 946 killed, 22 survived, 0 not measured, 0 not applicable. Thirty campaigns read every mutant killed; seven have survivors. Per the request for this pass, no survivor was fixed and no test or module was changed. The survivors are listed after the table.
 
-| # | Campaign | Control through the hook (unmutated) | Mutants | Killed | Survived | Not measured |
-|---|---|---|---|---|---|---|
-| 1 | `authorization` | 365 passed, 32 subtests passed | 57 | 57 | 0 | 0 |
-| 2 | `balance_composition` | 369 passed, 298 subtests passed | 12 | 12 | 0 | 0 |
-| 3 | `balance_transcript` | 192 passed, 22 subtests passed | 12 | 7 | 5 | 0 |
-| 4 | `binary_protocol1_ring` | 697 passed, 309 subtests passed | 28 | 28 | 0 | 0 |
-| 5 | `challenge` | 1739 passed, 2 warnings, 941 subtests passed | 12 | 12 | 0 | 0 |
-| 6 | `encoding` | 1579 passed, 2 warnings, 258 subtests passed | 16 | 16 | 0 | 0 |
-| 7 | `fiat_shamir_framework` | 121 passed, 2 warnings, 23 subtests passed | 50 | 50 | 0 | 0 |
-| 8 | `forking_bound` | 115 passed, 2 warnings, 16 subtests passed | 40 | 40 | 0 | 0 |
-| 9 | `gaussian` | 691 passed, 251 subtests passed | 16 | 16 | 0 | 0 |
-| 10 | `hmc` | 1258 passed, 745 subtests passed | 21 | 19 | 2 | 0 |
-| 11 | `matrix_generation` | 734 passed, 624 subtests passed | 14 | 14 | 0 | 0 |
-| 12 | `msis_hardness` | 194 passed, 71 subtests passed | 45 | 45 | 0 | 0 |
-| 13 | `multiround_qrom` | 45 passed, 17 subtests passed | 35 | 35 | 0 | 0 |
-| 14 | `parameters` | 988 passed, 519 subtests passed | 12 | 12 | 0 | 0 |
-| 15 | `protocol1_extraction` | 47 passed, 42 subtests passed | 35 | 35 | 0 | 0 |
-| 16 | `protocol1_family` | 75 passed, 55 subtests passed | 28 | 28 | 0 | 0 |
-| 17 | `protocol1_sampling` | 757 passed, 221 subtests passed | 27 | 27 | 0 | 0 |
-| 18 | `protocol5` | 407 passed, 320 subtests passed | 20 | 12 | 8 | 0 |
-| 19 | `public_transaction` | 290 passed, 92 subtests passed | 14 | 10 | 4 | 0 |
-| 20 | `qrom_bound` | 33 passed, 10 subtests passed | 35 | 35 | 0 | 0 |
-| 21 | `range_policy` | 361 passed, 22 subtests passed | 10 | 9 | 1 | 0 |
-| 22 | `recovery` | 275 passed, 16 subtests passed | 25 | 25 | 0 | 0 |
-| 23 | `reduced_transcript` | 77 passed, 26 subtests passed | 40 | 40 | 0 | 0 |
-| 24 | `rejection_sampling` | 20 passed, 10 subtests passed | 23 | 23 | 0 | 0 |
-| 25 | `relations` | 281 passed, 48 subtests passed | 9 | 9 | 0 | 0 |
-| 26 | `ring_challenge` | 189 passed, 13 subtests passed | 21 | 21 | 0 | 0 |
-| 27 | `ring_commitment` | 1707 passed, 1007 subtests passed | 17 | 15 | 2 | 0 |
-| 28 | `ring_units` | 44 passed, 98 subtests passed | 45 | 45 | 0 | 0 |
-| 29 | `security_budget` | 119 passed, 2 warnings, 30 subtests passed | 33 | 33 | 0 | 0 |
-| 30 | `special_soundness` | 105 passed, 36 subtests passed | 21 | 21 | 0 | 0 |
-| 31 | `three_transcript_extraction` | 135 passed, 83 subtests passed | 40 | 40 | 0 | 0 |
-| 32 | `transaction_proof` | 268 passed, 38 subtests passed | 12 | 12 | 0 | 0 |
-| 33 | `two_transcript_extraction` | 45 passed, 51 subtests passed | 45 | 45 | 0 | 0 |
-| 34 | `tx_envelope` | 392 passed, 52 subtests passed | 14 | 14 | 0 | 0 |
-| 35 | `wire_codec` | 313 passed, 47 subtests passed | 11 | 11 | 0 | 0 |
-| 36 | `zeta_cancellation` | 35 passed, 12 subtests passed | 45 | 45 | 0 | 0 |
-| 37 | `zeta_grinding` | 162 passed, 10 subtests passed | 28 | 28 | 0 | 0 |
-| | **Total** | | **968** | **946** | **22** | **0** |
+| # | Campaign | Control through the hook (unmutated) | Mutants | Killed | Survived | Not measured | Killed by the shared pin file (not counted) |
+|---|---|---|---|---|---|---|---|
+| 1 | `authorization` | 365 passed, 32 subtests passed | 57 | 57 | 0 | 0 | 0 |
+| 2 | `balance_composition` | 369 passed, 298 subtests passed | 12 | 12 | 0 | 0 | 0 |
+| 3 | `balance_transcript` | 192 passed, 22 subtests passed | 12 | 7 | 5 | 0 | 0 |
+| 4 | `binary_protocol1_ring` | 697 passed, 309 subtests passed | 28 | 28 | 0 | 0 | 0 |
+| 5 | `challenge` | 1739 passed, 2 warnings, 941 subtests passed | 12 | 12 | 0 | 0 | 0 |
+| 6 | `encoding` | 1579 passed, 2 warnings, 258 subtests passed | 16 | 16 | 0 | 0 | 0 |
+| 7 | `fiat_shamir_framework` | 121 passed, 2 warnings, 23 subtests passed | 50 | 50 | 0 | 0 | 0 |
+| 8 | `forking_bound` | 115 passed, 2 warnings, 16 subtests passed | 40 | 40 | 0 | 0 | 0 |
+| 9 | `gaussian` | 691 passed, 251 subtests passed | 16 | 16 | 0 | 0 | 0 |
+| 10 | `hmc` | 1258 passed, 745 subtests passed | 21 | 19 | 2 | 0 | 0 |
+| 11 | `matrix_generation` | 734 passed, 624 subtests passed | 14 | 14 | 0 | 0 | 0 |
+| 12 | `msis_hardness` | 194 passed, 71 subtests passed | 45 | 45 | 0 | 0 | 0 |
+| 13 | `multiround_qrom` | 45 passed, 17 subtests passed | 35 | 35 | 0 | 0 | 0 |
+| 14 | `parameters` | 988 passed, 519 subtests passed | 12 | 12 | 0 | 0 | 0 |
+| 15 | `protocol1_extraction` | 47 passed, 42 subtests passed | 35 | 35 | 0 | 0 | 0 |
+| 16 | `protocol1_family` | 75 passed, 55 subtests passed | 28 | 28 | 0 | 0 | 0 |
+| 17 | `protocol1_sampling` | 757 passed, 221 subtests passed | 27 | 27 | 0 | 0 | 0 |
+| 18 | `protocol5` | 407 passed, 320 subtests passed | 20 | 12 | 8 | 0 | 7 |
+| 19 | `public_transaction` | 290 passed, 92 subtests passed | 14 | 10 | 4 | 0 | 4 |
+| 20 | `qrom_bound` | 33 passed, 10 subtests passed | 35 | 35 | 0 | 0 | 0 |
+| 21 | `range_policy` | 361 passed, 22 subtests passed | 10 | 9 | 1 | 0 | 0 |
+| 22 | `recovery` | 275 passed, 16 subtests passed | 25 | 25 | 0 | 0 | 0 |
+| 23 | `reduced_transcript` | 77 passed, 26 subtests passed | 40 | 40 | 0 | 0 | 0 |
+| 24 | `rejection_sampling` | 20 passed, 10 subtests passed | 23 | 23 | 0 | 0 | 0 |
+| 25 | `relations` | 281 passed, 48 subtests passed | 9 | 9 | 0 | 0 | 0 |
+| 26 | `ring_challenge` | 189 passed, 13 subtests passed | 21 | 21 | 0 | 0 | 0 |
+| 27 | `ring_commitment` | 1707 passed, 1007 subtests passed | 17 | 15 | 2 | 0 | 0 |
+| 28 | `ring_units` | 44 passed, 98 subtests passed | 45 | 45 | 0 | 0 | 0 |
+| 29 | `security_budget` | 119 passed, 2 warnings, 30 subtests passed | 33 | 33 | 0 | 0 | 0 |
+| 30 | `special_soundness` | 105 passed, 36 subtests passed | 21 | 21 | 0 | 0 | 0 |
+| 31 | `three_transcript_extraction` | 135 passed, 83 subtests passed | 40 | 40 | 0 | 0 | 0 |
+| 32 | `transaction_proof` | 268 passed, 38 subtests passed | 12 | 12 | 0 | 0 | 0 |
+| 33 | `two_transcript_extraction` | 45 passed, 51 subtests passed | 45 | 45 | 0 | 0 | 0 |
+| 34 | `tx_envelope` | 392 passed, 52 subtests passed | 14 | 14 | 0 | 0 | 0 |
+| 35 | `wire_codec` | 313 passed, 47 subtests passed | 11 | 11 | 0 | 0 | 0 |
+| 36 | `zeta_cancellation` | 35 passed, 12 subtests passed | 45 | 45 | 0 | 0 | 0 |
+| 37 | `zeta_grinding` | 162 passed, 10 subtests passed | 28 | 28 | 0 | 0 | 0 |
+| | **Total** | | **968** | **946** | **22** | **0** | **11** |
 
 ### The 22 survivors
 
@@ -145,6 +145,8 @@ Every survivor matches the record in `docs/ROADMAP.md` as surviving, redundant o
 
 So 11 of the 22 are killed behaviourally by tests that already exist. They count as survivors only because the slice rule leaves that file out. The other 11 survive under any slice tried, and they are the redundant, unreachable and domain-question mutants recorded above. The ROADMAP's `protocol5` entry still calls its other seven survivors untested, but the shared file does test them at the boundary. Whether shared pin files should count toward a campaign's own score is a change to the instrument, so it is not made in this pass.
 
+**Scoring rule (Chef ruling, 2026-12-26).** A campaign's score is what its own slice kills: pins in the shared file, and every other module's `test_mutation_survivors_*` file, do not count toward it, and `discover_slice` keeps leaving them out. The kills they make are reported in their own column so nothing is hidden: the last column of the table for the remaining 37 above (11 in all, `protocol5` 7 and `public_transaction` 4), with the names in the table just above. Since the triage below, each of those 11 is also killed by a pin in its campaign's own file, so the own-slice scores in "Audit after the pins" need no shared file.
+
 ## Triage of the 22 survivors
 
 Done later on 2026-12-26, on branch `test/audit-survivors-20261226`. Each survivor was judged EQUIVALENT (no input gives a different return value, exception class and message, or built object) or a REAL GAP. Each real gap was pinned in that campaign's own `tests/test_mutation_survivors_<module>.py`, which every campaign slice keeps. Each pin calls the real code; none reads the module source as text. Each arm was shown to pass on the pristine module and to fail with its mutant served at import. Every verdict was then checked by an adversarial reviewer, who agreed with all 22. No `pqct/` module and no existing assertion was changed.
@@ -180,4 +182,18 @@ The finding above (a one-shot iterator of amounts gave an empty transcript that 
 
 Verdict: not equivalent, and live through an ordinary input, since every object is built by its own constructor. It stays in the ordinary-input row of the triage table. The arm was replaced by `test_an_amount_whose_sign_changes_between_reads_does_not_report_an_opening`, which keeps the old conserving-list assertions, asserts that an iterator gives the same transcript as the tuple, and pins the hostile case. A new arm, `test_a_float_sign_on_a_wide_ring_does_not_report_an_opening`, pins the float case. Each arm, run alone, fails with the mutant and passes without it. The campaign audits at 12 of 12 killed.
 
-**Recorded, not fixed:** a float sign on a ring with q above 2**53 corrupts the combined commitment, and only the eq.(11) comparison catches it. Neither `SignedAmount` nor the column builder refuses a non-int sign.
+**Then recorded, since fixed (next section):** a float sign on a ring with q above 2**53 corrupted the combined commitment, and only the eq.(11) comparison caught it. Neither `SignedAmount` nor the column builder refused a non-int sign.
+
+### The float-sign hole, fixed, and `combination_check_not_compared` measured a third time
+
+The float sign is FIXED in `pqct/balance_composition.py`. `SignedAmount.__post_init__` refuses a sign that is not an int, with the error "amount sign must be an integer +1 or -1, got float 1.0"; bool, `Fraction`, `Decimal`, str and None are refused the same way. `build_balance_columns` repeats the type test on its own line before its unchanged +1/-1 check, so an amount whose frozen sign was edited afterwards is refused too, and the `balance_composition` campaign's `sign_guard_removed` anchor still applies once (that campaign audits at 12 of 12 killed). The +1/-1 range check stays the builder's: `SignedAmount(5, 0)` is still built and then refused there. It is pinned by `tests/test_signed_amount_refuses_float_sign.py`: on the unfixed module 13 of its 16 collected arms fail and the 3 controls pass; on the fixed module all 16 pass.
+
+The float-sign arm in the survivor file now pins the refusal: `test_a_float_sign_on_a_wide_ring_is_refused_before_any_opening`. The mutant was then measured again against the fixed code, by four independent hunts (a randomized sweep, the key and parameter constructors, a reading of the arithmetic, and every other entry point), each followed by an adversarial verifier that tried to refute it:
+
+- **Inputs tried:** 12,089 by the hunts and 1,675 more by the verifiers, each run on a pristine and a mutant copy and diffed.
+- **Sign types:** every non-int sign tried (float including -0.0, inf and nan, bool, `Fraction`, `Decimal`, complex, str, bytes, None) is refused at construction. `dataclasses.replace` re-runs the check. No deserializer or tool builds a `SignedAmount` from anything but a literal int.
+- **A float modulus, found by the parameter hunt and again by the sweep's verifier:** `ToyParameters(n=2, q=float(q), k=1)` is accepted and compares equal to the int-q parameters, so `HMCKey` and `RingElement` let a key mix the two. A key whose `G_r` (or `G_m`) elements carry the float-q parameters rounds inside `commit` once a product passes 2**53. With `key_e`, `key_f` and `key_g` the honest key, every amount proof verifies. For the conserving pair `(SignedAmount(1, 1), SignedAmount(1, -1))` with q = 2**31 - 3 or 2**53 - 3 the fixed module gives (False, True, False) and the mutant (True, True, True). With q = 12289 or 2**27 - 3 both give (True, True, True). Reproduced by the verifier, and again by the new arm.
+
+Verdict: still live through an ordinary input. Not equivalent, and not killed by the float-sign fix: it is killed by the arms that pin the remaining routes. The survivor stays in the ordinary-input row of the triage table. The new arm `test_a_float_modulus_in_one_key_element_does_not_report_an_opening` and the hostile-amount arm each fail with the mutant and pass without it. The campaign audits at 12 of 12 killed.
+
+**Recorded, not fixed:** `ToyParameters` accepts a float modulus, and a key can mix float-q and int-q elements because the two parameter objects compare equal. A float-q key built by `generate_hmc_key` alone fails in `encode`, so the route needs a hand-built `HMCKey`. The sweep also reported two older behaviours, not checked further here: with any `key_e`, `key_f` or `key_g` distinct from `base_key`, the sampled prover's self-check fails ("accepted transcript failed independent verification"); and q at or above 2**64 raises a bare `OverflowError` from `ring_challenge` instead of a `BalanceTranscriptError`.

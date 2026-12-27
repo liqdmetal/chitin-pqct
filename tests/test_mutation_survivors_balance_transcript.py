@@ -24,13 +24,22 @@ Why each is a real gap by observable output, not by security argument:
       and refused sets; three rings; widths 3 to 5) give the same output with
       and without the mutant, as the linearity proof in
       `tests/test_combination_check_is_provably_redundant.py` predicts. The
-      mutant is still live in two ways, and the arm pins both. (1) An ordinary
-      input, found by the adversarial review: SignedAmount accepts a float
-      sign (1.0 == 1 passes the column builder), and on a ring with q above
-      2**53, `scalar_mul` by a float rounds, so the combined commitment is
-      wrong while the columns stay exact. (2) A hostile amount whose `sign`
-      changes between reads. In both cases eq.(11) is false, and the mutant
-      would publish the transcript as all_ok.
+      adversarial review then found an ordinary input: SignedAmount accepted a
+      float sign (1.0 == 1 passed the column builder), and on a ring with q
+      above 2**53 `scalar_mul` by a float rounds, so the combined commitment
+      was wrong while the columns stayed exact. That was a defect too, fixed in
+      `pqct/balance_composition.py` (a sign must be an integer, checked in the
+      constructor and again in the column builder; pinned in
+      `tests/test_signed_amount_refuses_float_sign.py`), and the float arm
+      below now pins the refusal. Re-measured on that fix, the mutant is
+      still live through an ordinary input, found by a second adversarial
+      hunt: ToyParameters accepts a float modulus and compares it equal to the
+      int one, so an HMCKey whose G_r elements carry the float-q parameters
+      passes every parameter check, and its `commit` rounds products above
+      2**53. With honest int signs eq.(11) is false and the mutant would
+      publish the transcript as all_ok. A hostile amount whose `sign`
+      changes between reads separates it too (a validation bypass). The arms
+      below pin both.
   opening_and_proof_share_one_domain / proof_domain_drops_the_amount_index --
       the opening and the proof are deterministic functions of the seed; each
       arm recomputes the published value from the public samplers under the
@@ -42,9 +51,10 @@ import copy
 
 import pytest
 
-from pqct.balance_composition import SignedAmount
+from pqct.balance_composition import BalanceCompositionError, SignedAmount
 from pqct.balance_transcript import BalanceTranscriptError, build_balance_transcript
 from pqct.binary_protocol1_ring import RingProtocol1Parameters
+from pqct.hmc import HMCKey
 from pqct.matrix_generation import generate_hmc_key
 from pqct.protocol1_sampled import prove_protocol1_ring_sampled
 from pqct.protocol1_sampling import (
@@ -52,7 +62,7 @@ from pqct.protocol1_sampling import (
     XofByteSource,
     sample_box_ring_vector,
 )
-from pqct.ring_commitment import ToyParameters
+from pqct.ring_commitment import RingElement, ToyParameters
 
 K = 5
 RING = ToyParameters(n=8, q=12289, k=1)
@@ -135,15 +145,61 @@ def build_wide(amounts):
         distribution=DIST, params=WIDE_P1)
 
 
-def test_a_float_sign_on_a_wide_ring_does_not_report_an_opening() -> None:
-    """combination_check_not_compared, through ordinary constructors only."""
+def test_a_float_sign_on_a_wide_ring_is_refused_before_any_opening() -> None:
+    """combination_check_not_compared: the ordinary-input route, now closed.
+
+    Before the fix this input built a transcript with (combination_opening_ok,
+    conservation_exact, all_ok) == (False, True, False), and the mutant turned
+    it into (True, True, True). It is now refused at construction, and an
+    amount whose frozen sign is edited to a float is refused by the builder.
+    """
     exact = build_wide((SignedAmount(5, 1), SignedAmount(5, -1)))
     assert (exact.combination_opening_ok, exact.conservation_exact, exact.all_ok) == (
         True, True, True)
-    rounded = build_wide((SignedAmount(5, 1.0), SignedAmount(5, -1.0)))
+    with pytest.raises(BalanceCompositionError):
+        SignedAmount(5, 1.0)
+    edited = SignedAmount(5, 1)
+    object.__setattr__(edited, "sign", 1.0)
+    with pytest.raises(BalanceTranscriptError) as caught:
+        build_wide((edited, SignedAmount(5, -1)))
+    assert str(caught.value) == "amount sign must be +1 or -1"
+
+
+def test_a_float_modulus_in_one_key_element_does_not_report_an_opening() -> None:
+    """combination_check_not_compared, through public constructors only.
+
+    The amounts are honest and conserving with int signs. The only odd value
+    is a builtin float passed to ToyParameters as q: the result compares equal
+    to the int-q parameters, so HMCKey and RingElement accept the mix, and the
+    key's commit rounds once a product passes 2**53. key_e, key_f and key_g
+    are the honest key, so every amount proof verifies.
+    """
+    q = 2**31 - 3
+    ints = ToyParameters(n=2, q=q, k=1)
+    floats = ToyParameters(n=2, q=float(q), k=1)
+    assert ints == floats
+    honest = generate_hmc_key(b"k", ints, 1, 2, ring_rows=1)
+    mixed = HMCKey(
+        G_r=tuple(tuple(RingElement(e.coeffs, floats) for e in row) for row in honest.G_r),
+        G_m=honest.G_m, params=ints)
+    params = RingProtocol1Parameters.from_paper_bounds(
+        challenge_weight=2, challenge_coefficient_bound=1,
+        B=1, p=1, k=1, m=1, d=2, phi1=2, phi2=8)
+
+    def build_with(base_key):
+        return build_balance_transcript(
+            seed=b"s", statement=b"t", base_key=base_key, key_e=honest, key_f=honest,
+            key_g=honest, amounts=(SignedAmount(1, 1), SignedAmount(1, -1)), bit_width=2,
+            p=1, w=2, distribution=DIST, params=params, max_attempts=512)
+
+    exact = build_with(honest)
+    assert (exact.combination_opening_ok, exact.conservation_exact, exact.all_ok) == (
+        True, True, True)
+    rounded = build_with(mixed)
     assert rounded.conservation_exact is True
     assert rounded.combination_opening_ok is False
     assert rounded.all_ok is False
+
 
 def test_each_opening_is_drawn_from_the_opening_domain() -> None:
     """opening_and_proof_share_one_domain."""
