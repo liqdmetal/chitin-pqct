@@ -16,10 +16,18 @@ Why each is a real gap by observable output, not by security argument:
       max_vectors < 1, but a params object that skipped its constructor (a copy
       whose field was set afterwards, or one rebuilt by pickle) reaches the
       prover, which refuses it under a different message.
-  combination_check_not_compared -- `amounts` is iterated twice: once for the
-      columns and once for the commitments. A one-shot iterator yields columns and
-      no commitments, so eq.(11) is genuinely false while the columns conserve.
-      Only the comparison stops that transcript from reporting all_ok.
+  combination_check_not_compared -- first pinned with a one-shot iterator,
+      which the builder used to consume before committing. That was a defect,
+      fixed in `pqct/balance_transcript.py` (the amounts are now read once).
+      Measured on the fixed module 2026-12-26: 2000 ordinary inputs (tuples,
+      lists, iterators and generators; conserving, non-conserving and refused
+      sets; three rings; widths 3 to 5) give the same output with and without
+      the mutant, as the linearity proof in
+      `tests/test_combination_check_is_provably_redundant.py` predicts. The
+      mutant is still live for an amount whose `sign` changes between reads,
+      a subclass that bypasses the frozen dataclass. The columns and the
+      combination then read different signs, eq.(11) is false, and the mutant
+      would publish that transcript as all_ok.
   opening_and_proof_share_one_domain / proof_domain_drops_the_amount_index --
       the opening and the proof are deterministic functions of the seed; each
       arm recomputes the published value from the public samplers under the
@@ -83,20 +91,30 @@ def test_params_forbidding_every_vector_are_named_at_the_boundary() -> None:
     assert str(caught.value) == "proof parameters must allow one vector"
 
 
-def test_a_transcript_with_no_commitments_does_not_report_an_opening() -> None:
-    """combination_check_not_compared."""
+class _SignFlipsOnEachRead(SignedAmount):
+    """A hostile amount: `sign` alternates +1, -1, ... on every read."""
+
+    def __getattribute__(self, name):
+        if name == "sign":
+            reads = object.__getattribute__(self, "__dict__").setdefault("_reads", [0])
+            reads[0] += 1
+            return 1 if reads[0] % 2 else -1
+        return object.__getattribute__(self, name)
+
+
+def test_an_amount_whose_sign_changes_between_reads_does_not_report_an_opening() -> None:
+    """combination_check_not_compared, on the module with the iterator fix."""
     # Conserved with non-zero columns: 2 - 1 - 1 = 0, c = (-2, +1, 0, 0, 0).
     amounts = (SignedAmount(2, 1), SignedAmount(1, -1), SignedAmount(1, -1))
     listed = build(amounts)
     assert listed.combination_opening_ok and listed.conservation_exact
     assert listed.all_ok
+    # The fixed builder reads an iterator once, so it gives the same transcript.
+    assert build(iter(amounts)) == listed
 
-    once = build(iter(amounts))
-    assert once.amounts == ()
-    assert once.conservation_exact
-    assert once.combination_opening_ok is False
-    assert once.all_ok is False
-
+    hostile = build((_SignFlipsOnEachRead(3, 1), SignedAmount(3, -1)))
+    assert hostile.combination_opening_ok is False
+    assert hostile.all_ok is False
 
 def test_each_opening_is_drawn_from_the_opening_domain() -> None:
     """opening_and_proof_share_one_domain."""
