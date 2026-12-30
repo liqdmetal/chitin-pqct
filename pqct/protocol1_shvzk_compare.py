@@ -374,6 +374,10 @@ def compare_fixed_challenge(
         raise SHVZKComparisonError("g_position must be a nonnegative (row, column)")
     if not seed or not statement or samples <= 0:
         raise SHVZKComparisonError("seed, statement, and samples must be positive")
+    # A str statement was never read by the prover (handed zeta and x) and
+    # failed only inside the verifier's transcript framing.
+    if not isinstance(statement, (bytes, bytearray)):
+        raise SHVZKComparisonError("statement must be bytes")
     if any(key.params != base_key.params for key in (key_e, key_f, key_g)):
         raise SHVZKComparisonError("commitment-key parameter mismatch")
     if zeta.params != base_key.params or challenge_x.params != base_key.params:

@@ -409,6 +409,20 @@ class ComparisonAgainstSecondImplementation(unittest.TestCase):
         # Control: the same seed with an in-range weight does accept.
         self.assertGreater(run(b"over-weight", 16, WIDE).honest_accepts, 0)
 
+    def test_a_verifier_refusal_is_a_rejection(self):
+        # honest_verifier_verdict_ignored. Every input that made the verifier
+        # refuse a transcript the prover had built is now refused before
+        # sampling, so the refusal is supplied here: with the verifier
+        # answering False, no honest sample may be accepted or reach the
+        # rejection step, whatever the seed would otherwise accept.
+        self.assertGreater(run(b"over-weight", 16, WIDE).honest_accepts, 0)
+        with mock.patch.object(C, "verify_protocol1_ring", lambda *a, **k: False):
+            got = run(b"over-weight", 16, WIDE)
+        self.assertEqual(got.honest_accepts, 0)
+        self.assertEqual(got.simulator_accepts, 0)
+        self.assertEqual(got.honest_response_histogram, ((REJECT, 16),))
+        self.assertIsNone(got.honest_mean_log_acceptance)
+
 
 class Gates(unittest.TestCase):
     def raises(self, pattern, **over):

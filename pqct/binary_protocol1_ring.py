@@ -180,7 +180,7 @@ def _transcript_frame(*parts: bytes) -> bytes:
 CHALLENGE_WEIGHT_ABOVE_RING_DEGREE = "challenge weight exceeds the ring degree"
 CHALLENGE_BOUND_TOO_LARGE_FOR_MODULUS = "challenge coefficient bound must satisfy 2 * bound < q"
 RING_MODULUS_TOO_WIDE_FOR_CHALLENGE = "ring modulus must be below 2**64 to derive a challenge"
-RING_SHAPE_TOO_WIDE_FOR_CHALLENGE = "ring degree and rank must fit in 32 bits to derive a challenge"
+RING_NOT_ENCODABLE_FOR_CHALLENGE = "ring cannot be encoded to derive a challenge"
 
 
 @dataclass(frozen=True)
@@ -201,6 +201,15 @@ class RingProtocol1Parameters:
     challenge_domain: bytes = b"PQCT-PROTOCOL1-RING-CHALLENGE-V2"
 
     def __post_init__(self) -> None:
+        # A float weight, or a str domain, passed every comparison below and
+        # failed only inside a challenge derivation, which the verifier turns
+        # into a bare False.
+        for name in ("challenge_weight", "challenge_coefficient_bound"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise RingProtocol1Error(f"{name} must be an integer")
+        if not isinstance(self.challenge_domain, bytes):
+            raise RingProtocol1Error("challenge domain must be bytes")
         if min(self.challenge_weight, self.challenge_coefficient_bound) <= 0:
             raise RingProtocol1Error("challenge parameters must be positive")
         # Each bound is checked on its own after numeric conversion so an
@@ -235,8 +244,14 @@ class RingProtocol1Parameters:
             raise RingProtocol1Error(CHALLENGE_BOUND_TOO_LARGE_FOR_MODULUS)
         if ring.q.bit_length() > 64:
             raise RingProtocol1Error(RING_MODULUS_TOO_WIDE_FOR_CHALLENGE)
-        if ring.n.bit_length() > 32 or ring.k.bit_length() > 32:
-            raise RingProtocol1Error(RING_SHAPE_TOO_WIDE_FOR_CHALLENGE)
+        # The derivation hashes the keys' and commitments' encodings, so the
+        # ring must be one the encoder accepts (n <= 4096, k <= 64, plain int
+        # fields). The encoder's own check is used so the two cannot drift.
+        from .encoding import ring_parameters
+        try:
+            ring_parameters(ring.n, ring.q, ring.k)
+        except ValueError as error:
+            raise RingProtocol1Error(f"{RING_NOT_ENCODABLE_FOR_CHALLENGE}: {error}") from error
 
     @classmethod
     def from_paper_bounds(

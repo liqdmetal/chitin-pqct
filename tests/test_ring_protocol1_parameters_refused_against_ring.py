@@ -2,13 +2,15 @@
 
 `RingProtocol1Parameters` does not know the ring, so it accepted four settings
 that `challenge.sample_sparse_challenge` and `ring_challenge` later refuse
-(the fourth, SHAPE, was found when the first three were closed: a rank k of
-2**33 built every honest proof and the verifier refused each one):
+(the fourth, SHAPE, was found when the first three were closed: a rank k of 65,
+one past the encoder's limit, built every honest proof and the verifier, which
+hashes encodings, refused each one):
 
   WEIGHT   challenge_weight > n           "challenge weight exceeds the ring degree"
   BOUND    2 * coefficient_bound >= q     "challenge coefficient bound must satisfy 2 * bound < q"
   MODULUS  q >= 2**64                     "ring modulus must be below 2**64 to derive a challenge"
-  SHAPE    n or k past 32 bits            "ring degree and rank must fit in 32 bits to derive a challenge"
+  SHAPE    a ring the encoder refuses     "ring cannot be encoded to derive a challenge: ..."
+           (rank k above 64, degree n above 4096)
 
 Nothing noticed until a Fiat-Shamir derivation ran. Found 2026-12-26 by the
 re-measurement of `honest_verifier_verdict_ignored`: `compare_fixed_challenge`
@@ -52,11 +54,11 @@ from pqct.ring_commitment import RingElement, ToyParameters
 WEIGHT = "challenge weight exceeds the ring degree"
 BOUND = "challenge coefficient bound must satisfy 2 * bound < q"
 MODULUS = "ring modulus must be below 2**64 to derive a challenge"
-SHAPE = "ring degree and rank must fit in 32 bits to derive a challenge"
+SHAPE = "ring cannot be encoded to derive a challenge: ring rows k=65 is outside 1..64"
 
 RING = ToyParameters(n=8, q=12289, k=1)
 WIDE_RING = ToyParameters(n=8, q=2**64 + 1, k=1)
-WIDE_RANK_RING = ToyParameters(n=8, q=12289, k=2**33)
+WIDE_RANK_RING = ToyParameters(n=8, q=12289, k=65)
 DIST = Protocol1DistributionParameters(B=1, gaussian_tail=8, phi1=1, phi2=2)
 STATEMENT = b"ring-check-statement"
 
@@ -199,3 +201,39 @@ def test_control_valid_settings_still_prove_verify_and_compare() -> None:
         zeta=result.zeta, challenge_x=result.x)
     assert transcript(NARROW, params()).all_ok
     assert compare(NARROW, params()).samples == 8
+
+
+# ---- wrong-typed settings that only a derivation used to notice ----------
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    (
+        ((2.0, 1), "challenge_weight must be an integer"),
+        ((True, 1), "challenge_weight must be an integer"),
+        ((2, 1.0), "challenge_coefficient_bound must be an integer"),
+    ),
+    ids=("float-weight", "bool-weight", "float-bound"),
+)
+def test_the_parameters_refuse_a_non_integer_challenge_setting(arguments, message) -> None:
+    with pytest.raises(RingProtocol1Error) as caught:
+        RingProtocol1Parameters(*arguments, 10**6, 10**6, 10**6)
+    assert str(caught.value) == message
+
+
+def test_the_parameters_refuse_a_challenge_domain_that_is_not_bytes() -> None:
+    with pytest.raises(RingProtocol1Error) as caught:
+        RingProtocol1Parameters(2, 1, 10**6, 10**6, 10**6, 2, "PQCT-domain")
+    assert str(caught.value) == "challenge domain must be bytes"
+
+
+def test_the_comparison_refuses_a_statement_that_is_not_bytes() -> None:
+    fx = NARROW
+    with pytest.raises(SHVZKComparisonError) as caught:
+        compare_fixed_challenge(
+            b"seed", "statement", *fx.keys(), fx.commitments, fx.bits, fx.openings,
+            1, 2, DIST, params(), fx.el(0, 1), fx.el(1, 0, 1), 8)
+    assert str(caught.value) == "statement must be bytes"
+
+
+def test_the_check_accepts_the_largest_encodable_rank() -> None:
+    params().check_against_ring(ToyParameters(n=8, q=12289, k=64))
