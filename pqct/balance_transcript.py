@@ -138,6 +138,7 @@ def build_balance_transcript(
     try:
         _check_key_shapes(base_key, key_e, key_f, key_g)
         _check_key_contract(base_key, key_e, key_f, key_g)
+        params.check_against_ring(base_key.params)
     except RingProtocol1Error as error:
         raise BalanceTranscriptError(str(error)) from error
 

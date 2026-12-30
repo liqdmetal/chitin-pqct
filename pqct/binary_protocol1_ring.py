@@ -18,7 +18,7 @@ from typing import Sequence
 
 from .hmc import HMCError, HMCKey, centered_coefficients, infinity_norm
 from .ring_challenge import RingChallengeParameters, derive_ring_challenge
-from .ring_commitment import EncodingError, RingElement
+from .ring_commitment import EncodingError, RingElement, ToyParameters
 
 
 class RingProtocol1Error(ValueError):
@@ -177,6 +177,11 @@ def _transcript_frame(*parts: bytes) -> bytes:
     return bytes(output)
 
 
+CHALLENGE_WEIGHT_ABOVE_RING_DEGREE = "challenge weight exceeds the ring degree"
+CHALLENGE_BOUND_TOO_LARGE_FOR_MODULUS = "challenge coefficient bound must satisfy 2 * bound < q"
+RING_MODULUS_TOO_WIDE_FOR_CHALLENGE = "ring modulus must be below 2**64 to derive a challenge"
+
+
 @dataclass(frozen=True)
 class RingProtocol1Parameters:
     """Challenge and verifier bounds for the research transcript.
@@ -206,6 +211,29 @@ class RingProtocol1Parameters:
             raise RingProtocol1Error("Gao Theorem 1 reference path supports S <= 2")
         if not self.challenge_domain or len(self.challenge_domain) > 220:
             raise RingProtocol1Error("challenge domain must contain 1..220 bytes")
+
+    def check_against_ring(self, ring: ToyParameters) -> None:
+        """Refuse challenge settings no challenge over `ring` can be drawn from.
+
+        These parameters do not know the ring, so they used to accept a weight
+        above the ring degree, a coefficient bound with 2 * bound >= q, and any
+        modulus. Nothing noticed until a Fiat-Shamir derivation ran: a builder
+        handed zeta and x built the proof, and only the verifier, which always
+        derives zeta, refused it, with False and no reason. Each condition is
+        now named at the first point that holds both the parameters and the
+        ring: the equation prover, the sampled wrapper and the balance
+        transcript before they sample, `compare_fixed_challenge` before its
+        first sample, and the verifier. `from_paper_bounds` does not refuse a
+        weight above its d: there d is an input to the displayed bound
+        formulas, and a formula-only fixture with no ring (weight 3, d = 2)
+        is pinned as golden values.
+        """
+        if self.challenge_weight > ring.n:
+            raise RingProtocol1Error(CHALLENGE_WEIGHT_ABOVE_RING_DEGREE)
+        if 2 * self.challenge_coefficient_bound >= ring.q:
+            raise RingProtocol1Error(CHALLENGE_BOUND_TOO_LARGE_FOR_MODULUS)
+        if ring.q.bit_length() > 64:
+            raise RingProtocol1Error(RING_MODULUS_TOO_WIDE_FOR_CHALLENGE)
 
     @classmethod
     def from_paper_bounds(
@@ -380,6 +408,7 @@ def build_protocol1_ring_transcript(
     """
     _check_key_shapes(base_key, key_e, key_f, key_g)
     _check_key_contract(base_key, key_e, key_f, key_g)
+    params.check_against_ring(base_key.params)
     normalized_bits, count, width = _check_bits(base_key, bit_commitments, bits, openings)
     if count > params.max_vectors:
         raise RingProtocol1Error("unsupported vector count")
@@ -492,6 +521,7 @@ def verify_protocol1_ring(
     try:
         _check_key_shapes(base_key, key_e, key_f, key_g)
         _check_key_contract(base_key, key_e, key_f, key_g)
+        params.check_against_ring(base_key.params)
         public = tuple(tuple(row) for row in bit_commitments)
         count = len(public)
         if count == 0 or count > params.max_vectors:

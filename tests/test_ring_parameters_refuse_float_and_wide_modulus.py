@@ -96,7 +96,11 @@ def test_a_modulus_of_two_to_the_64_is_a_transcript_error_not_an_overflow() -> N
     ring = ToyParameters(n=8, q=2**64 + 1, k=1)
     with pytest.raises(BalanceTranscriptError) as caught:
         build_on(ring)
-    assert "modulus q must be below 2**64, got 65 bits" in str(caught.value)
+    # PIN MOVED 2026-12-30: the transcript now checks its proof parameters
+    # against the ring before any amount is proved, so the wide modulus is
+    # named there instead of by the challenge hash inside the first proof
+    # ("amount proof failed: modulus q must be below 2**64, got 65 bits").
+    assert str(caught.value) == "ring modulus must be below 2**64 to derive a challenge"
 
 
 def test_the_challenge_names_a_wide_modulus() -> None:

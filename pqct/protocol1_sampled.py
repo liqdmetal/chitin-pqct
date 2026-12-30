@@ -164,6 +164,12 @@ def prove_protocol1_ring_sampled(
         _check_key_contract(base_key, key_e, key_f, key_g)
     except RingProtocol1Error as error:
         raise SampledProtocol1Error(f"Protocol 1 key contract refused: {error}") from error
+    # Challenge settings this ring cannot draw a challenge from are refused
+    # before zeta is derived or any attempt is sampled.
+    try:
+        params.check_against_ring(base_key.params)
+    except RingProtocol1Error as error:
+        raise SampledProtocol1Error(f"Protocol 1 parameters refused: {error}") from error
     try:
         distribution.profiles(p, w, width, base_key.randomness_width, base_key.params.n)
     except SamplingError as error:

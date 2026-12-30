@@ -395,21 +395,17 @@ class ComparisonAgainstSecondImplementation(unittest.TestCase):
         self.assertEqual(kinds["honest-norm"] + kinds["honest-rej"], 0)
         self.assertEqual(got.honest_response_histogram, ((REJECT, 16),))
 
-    def test_verifier_refusal_of_a_built_transcript_is_a_rejection(self):
-        # honest_verifier_verdict_ignored. With the key contract refused by the
-        # builder, the case above no longer reaches the verifier. This one does,
-        # through ordinary constructors: RingProtocol1Parameters accepts a
-        # challenge weight above the ring degree (9 > n = 8). The builder is
-        # handed zeta and x, so it never derives a challenge and builds the
-        # proof; the verifier always derives zeta, is refused, and returns
-        # False. Every sample is then a rejection, none of them a builder
-        # refusal or a rejection-step failure.
+    def test_a_challenge_weight_above_the_ring_degree_is_refused_up_front(self):
+        # PIN MOVED 2026-12-30. A challenge weight above the ring degree
+        # (9 > n = 8) used to be built by the prover, handed zeta and x, and
+        # refused sample by sample by the verifier, so the comparison reported
+        # a 0% honest acceptance rate. The parameters are now checked against
+        # the ring before the first sample, and the call is refused by name.
         over_weight = RingProtocol1Parameters(9, 1, 10 ** 6, 10 ** 6, 10 ** 6)
-        got, kinds = self.check(b"over-weight", 16, over_weight)
-        self.assertEqual(got.honest_accepts, 0)
-        self.assertEqual(
-            kinds["honest-norm"] + kinds["honest-rej"] + kinds["honest-contract"], 0)
-        self.assertEqual(got.honest_response_histogram, ((REJECT, 16),))
+        with self.assertRaisesRegex(
+                C.SHVZKComparisonError,
+                "^proof parameters refused: challenge weight exceeds the ring degree$"):
+            run(b"over-weight", 16, over_weight)
         # Control: the same seed with an in-range weight does accept.
         self.assertGreater(run(b"over-weight", 16, WIDE).honest_accepts, 0)
 

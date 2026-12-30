@@ -378,6 +378,13 @@ def compare_fixed_challenge(
         raise SHVZKComparisonError("commitment-key parameter mismatch")
     if zeta.params != base_key.params or challenge_x.params != base_key.params:
         raise SHVZKComparisonError("challenge parameter mismatch")
+    # Refused before any sample: otherwise the builder, handed zeta and x, built
+    # every honest proof and the verifier refused each one, so the result
+    # reported a 0% honest acceptance rate for parameters that cannot be used.
+    try:
+        params.check_against_ring(base_key.params)
+    except RingProtocol1Error as error:
+        raise SHVZKComparisonError(f"proof parameters refused: {error}") from error
     public = tuple(tuple(row) for row in bit_commitments)
     normalized_bits = tuple(tuple(row) for row in bits)
     normalized_openings = tuple(tuple(row) for row in openings)
