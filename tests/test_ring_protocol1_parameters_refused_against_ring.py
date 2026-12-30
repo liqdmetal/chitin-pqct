@@ -1,11 +1,14 @@
 """Challenge settings no challenge over the ring can be drawn from are refused, by name.
 
-`RingProtocol1Parameters` does not know the ring, so it accepted three settings
-that `challenge.sample_sparse_challenge` and `ring_challenge` later refuse:
+`RingProtocol1Parameters` does not know the ring, so it accepted four settings
+that `challenge.sample_sparse_challenge` and `ring_challenge` later refuse
+(the fourth, SHAPE, was found when the first three were closed: a rank k of
+2**33 built every honest proof and the verifier refused each one):
 
   WEIGHT   challenge_weight > n           "challenge weight exceeds the ring degree"
   BOUND    2 * coefficient_bound >= q     "challenge coefficient bound must satisfy 2 * bound < q"
   MODULUS  q >= 2**64                     "ring modulus must be below 2**64 to derive a challenge"
+  SHAPE    n or k past 32 bits            "ring degree and rank must fit in 32 bits to derive a challenge"
 
 Nothing noticed until a Fiat-Shamir derivation ran. Found 2026-12-26 by the
 re-measurement of `honest_verifier_verdict_ignored`: `compare_fixed_challenge`
@@ -26,7 +29,7 @@ parameters wherever they meet a ring.
 
 Every arm outside the "control" and "verifier" groups fails on the module before
 the change. The verifier arms are not in that claim: the verifier already
-returned False for all three, and still does. The controls pass on both.
+returned False for all four, and still does. The controls pass on both.
 """
 from __future__ import annotations
 
@@ -49,9 +52,11 @@ from pqct.ring_commitment import RingElement, ToyParameters
 WEIGHT = "challenge weight exceeds the ring degree"
 BOUND = "challenge coefficient bound must satisfy 2 * bound < q"
 MODULUS = "ring modulus must be below 2**64 to derive a challenge"
+SHAPE = "ring degree and rank must fit in 32 bits to derive a challenge"
 
 RING = ToyParameters(n=8, q=12289, k=1)
 WIDE_RING = ToyParameters(n=8, q=2**64 + 1, k=1)
+WIDE_RANK_RING = ToyParameters(n=8, q=12289, k=2**33)
 DIST = Protocol1DistributionParameters(B=1, gaussian_tail=8, phi1=1, phi2=2)
 STATEMENT = b"ring-check-statement"
 
@@ -79,12 +84,14 @@ class Fixture:
 
 NARROW = Fixture(RING)
 WIDE = Fixture(WIDE_RING)
+WIDE_RANK = Fixture(WIDE_RANK_RING)
 
 #: condition -> (fixture, parameters, message)
 CASES = {
     "weight": (NARROW, params(weight=9), WEIGHT),
     "bound": (NARROW, params(bound=6145), BOUND),
     "modulus": (WIDE, params(), MODULUS),
+    "shape": (WIDE_RANK, params(), SHAPE),
 }
 CONDITIONS = tuple(CASES)
 

@@ -180,6 +180,7 @@ def _transcript_frame(*parts: bytes) -> bytes:
 CHALLENGE_WEIGHT_ABOVE_RING_DEGREE = "challenge weight exceeds the ring degree"
 CHALLENGE_BOUND_TOO_LARGE_FOR_MODULUS = "challenge coefficient bound must satisfy 2 * bound < q"
 RING_MODULUS_TOO_WIDE_FOR_CHALLENGE = "ring modulus must be below 2**64 to derive a challenge"
+RING_SHAPE_TOO_WIDE_FOR_CHALLENGE = "ring degree and rank must fit in 32 bits to derive a challenge"
 
 
 @dataclass(frozen=True)
@@ -234,6 +235,8 @@ class RingProtocol1Parameters:
             raise RingProtocol1Error(CHALLENGE_BOUND_TOO_LARGE_FOR_MODULUS)
         if ring.q.bit_length() > 64:
             raise RingProtocol1Error(RING_MODULUS_TOO_WIDE_FOR_CHALLENGE)
+        if ring.n.bit_length() > 32 or ring.k.bit_length() > 32:
+            raise RingProtocol1Error(RING_SHAPE_TOO_WIDE_FOR_CHALLENGE)
 
     @classmethod
     def from_paper_bounds(
