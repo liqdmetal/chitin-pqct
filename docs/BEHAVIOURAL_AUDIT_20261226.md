@@ -239,4 +239,28 @@ Pins changed because the contract moved, each said so in its commit:
 
 The one status change: `protocol1_shvzk_compare` `honest_verifier_verdict_ignored` went from killed to SURVIVED (44 of 45). Its only killer had been the distinct-key_f transcript that the verifier refused; the builder now refuses it first. Measured by two adversarial hunts, each with a verifier: it is NOT equivalent, it is live through an ordinary input. `RingProtocol1Parameters` accepts challenge parameters that the ring cannot derive (a weight above n, a coefficient bound with 2·bound ≥ q, or a ring with q ≥ 2**64). `compare_fixed_challenge` hands the builder zeta and x, so it builds the proof without deriving a challenge, while the verifier always derives zeta, is refused, and returns False; the mutant ignores that False. The sweep hunt counted 3,010 built-but-refused samples among 9,685 built. Pinned by `test_verifier_refusal_of_a_built_transcript_is_a_rejection` (challenge weight 9 on n = 8): the campaign is back to 45 of 45 killed.
 
-**Recorded, not fixed:** `RingProtocol1Parameters` cannot check its challenge weight or coefficient bound against a ring it does not know, so parameters no challenge can be derived for are accepted until a verifier derives one.
+**Then recorded, since fixed (next section):** `RingProtocol1Parameters` could not check its challenge weight or coefficient bound against a ring it does not know, so parameters no challenge can be derived for were accepted until a verifier derived one.
+
+### Challenge settings the ring cannot draw from, refused by name
+
+Done 2026-12-30. `RingProtocol1Parameters.check_against_ring(ring)` names each setting no challenge can be derived from, and runs at the first point that holds both the parameters and the ring: the equation prover, the sampled wrapper and `build_balance_transcript` before they sample, `compare_fixed_challenge` before its first sample, and `verify_protocol1_ring` (which returns False, as it did).
+
+| Condition | Error |
+|---|---|
+| challenge weight above n | "challenge weight exceeds the ring degree" |
+| 2 · coefficient bound ≥ q | "challenge coefficient bound must satisfy 2 * bound < q" |
+| q ≥ 2**64 | "ring modulus must be below 2**64 to derive a challenge" |
+| a ring the encoder refuses (rank k above 64, degree n above 4096) | "ring cannot be encoded to derive a challenge: ..." |
+
+The fourth was not in the original list. With the first three refused, the mutant `honest_verifier_verdict_ignored` lost its killer again, and an adversarial re-measurement (two hunts, each with a verifier) found it still live through a ring rank k of 65 to 2**32 − 1: the derivation hashes encodings, the encoder refuses k above 64, and only the verifier derives. The check now runs the encoder's own ring check, so the two cannot drift. The same hunt found three wrong-typed inputs that only a derivation noticed, also closed: a float (or bool) challenge weight or bound and a str challenge domain are refused by `RingProtocol1Parameters`, and a str statement by `compare_fixed_challenge`. `from_paper_bounds` is deliberately left alone: its d is an input to the displayed formulas, and `tests/test_protocol1_ring.py` pins golden values for a formula-only fixture with weight 3 and d = 2.
+
+Pinned by `tests/test_ring_protocol1_parameters_refused_against_ring.py`, 33 collected arms. On the modules before the change 27 fail and 6 pass; the 6 are the four verifier arms (the verifier already returned False) and the two controls. After the change all 33 pass.
+
+Pins moved because the expected error moved:
+
+- `tests/test_ring_parameters_refuse_float_and_wide_modulus.py`: a balance transcript on q ≥ 2**64 is now refused by the up-front ring check, not by the challenge hash inside the first proof.
+- `tests/test_mutation_survivors_protocol1_shvzk_compare.py`: a challenge weight above the ring degree is now refused before sampling instead of counted as verifier rejections. With every such input refused, `honest_verifier_verdict_ignored` is killed by `test_a_verifier_refusal_is_a_rejection`, which supplies the verifier's refusal directly.
+
+**Mutation audits, before and after**, same 21 campaigns as the previous section, 672 mutants: every verdict is identical. All campaigns kill all their mutants except `protocol5`, which keeps its one equivalent survivor (19 of 20). In between, on the first version of the change, `honest_verifier_verdict_ignored` survived (44 of 45); it is killed again at the final version.
+
+**Status of `honest_verifier_verdict_ignored`:** no ordinary input is known that separates it any more, and its kill now rests on a supplied verifier refusal. That is not a proof of equivalence: the hunts were not repeated on the final version.
