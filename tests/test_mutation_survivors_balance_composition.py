@@ -218,7 +218,7 @@ def test_control_the_dropped_challenge_survives_the_weak_arm_only():
     # 2. visible on every non-conserved fixture -- the holes this file closes.
     caught = 0
     for fixture in NONCONSERVED_CASES:
-        amts = tuple(SignedAmount(value, sign) for value, sign in fixture)
+        amts = tuple(mutant.SignedAmount(value, sign) for value, sign in fixture)
         cols = mutant.build_balance_columns(amts, 8)
         exact = weighted(cols.columns)
         resp = mutant.build_masked_balance_response(cols.columns, 3, zero_mask(8))

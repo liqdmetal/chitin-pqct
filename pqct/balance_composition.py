@@ -90,6 +90,14 @@ def build_balance_columns(
     if not amounts:
         raise BalanceCompositionError("amount set cannot be empty")
     for amount in amounts:
+        # Exactly a SignedAmount, not a subclass or a look-alike: an object
+        # whose `sign` answered +1 on one read and -1 on the next passed every
+        # check below and then weighted its commitment with a different sign
+        # than its column, which only the eq.(11) comparison noticed.
+        if type(amount) is not SignedAmount:
+            raise BalanceCompositionError(
+                f"amount must be a SignedAmount, got {type(amount).__name__}"
+            )
         # The type test is repeated here: a frozen SignedAmount can still be
         # edited with object.__setattr__, and this is the gate every builder
         # (balance_transcript, protocol5, transaction_proof) passes through.

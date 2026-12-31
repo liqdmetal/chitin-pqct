@@ -56,7 +56,11 @@ from __future__ import annotations
 import copy
 import dataclasses
 
+from unittest import mock
+
 import pytest
+
+import pqct.balance_transcript as balance_transcript_module
 
 from pqct.balance_composition import BalanceCompositionError, SignedAmount
 from pqct.balance_transcript import BalanceTranscriptError, build_balance_transcript
@@ -131,9 +135,31 @@ def test_an_amount_whose_sign_changes_between_reads_does_not_report_an_opening()
     # The fixed builder reads an iterator once, so it gives the same transcript.
     assert build(iter(amounts)) == listed
 
-    hostile = build((_SignFlipsOnEachRead(3, 1), SignedAmount(3, -1)))
-    assert hostile.combination_opening_ok is False
-    assert hostile.all_ok is False
+    # The hostile amount used to build a transcript whose eq.(11) comparison
+    # was False; it is now refused before anything is committed.
+    with pytest.raises(BalanceTranscriptError) as caught:
+        build((_SignFlipsOnEachRead(3, 1), SignedAmount(3, -1)))
+    assert str(caught.value) == "amount must be a SignedAmount, got _SignFlipsOnEachRead"
+
+
+def test_columns_that_do_not_match_the_commitments_do_not_report_an_opening() -> None:
+    """combination_check_not_compared, with no input left that reaches it.
+
+    Every known input that made eq.(11) compare unequal is now refused up
+    front, so the mismatch is supplied: the column builder is made to answer
+    with columns for a different amount set than the one committed.
+    """
+    amounts = (SignedAmount(2, 1), SignedAmount(1, -1), SignedAmount(1, -1))
+    real = balance_transcript_module.build_balance_columns
+
+    def other_columns(_amounts, width):
+        return real((SignedAmount(3, 1), SignedAmount(3, -1), SignedAmount(0, 1)), width)
+
+    with mock.patch.object(balance_transcript_module, "build_balance_columns", other_columns):
+        got = build(amounts)
+    assert got.conservation_exact is True
+    assert got.combination_opening_ok is False
+    assert got.all_ok is False
 
 
 #: A modulus above 2**53, where a float times a coefficient no longer rounds exactly.
