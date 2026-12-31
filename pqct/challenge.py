@@ -34,6 +34,15 @@ class SparseChallenge:
             raise ChallengeError("challenge position outside ring")
         if any(coefficient == 0 for coefficient in self.coefficients):
             raise ChallengeError("challenge coefficients must be nonzero")
+        # The metadata is the centred representative, as plain integers. A
+        # coefficient of q is "nonzero" as an integer and zero in the ring, so
+        # the zero element passed as a member; and -1, q-1 and -1-q all named
+        # one element under unequal metadata.
+        for value in (*self.positions, *self.coefficients):
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ChallengeError("challenge metadata must be integers")
+        if any(2 * abs(coefficient) >= self.element.params.q for coefficient in self.coefficients):
+            raise ChallengeError("challenge coefficients must be centred: 2 * |c| < q")
         # C_{w,p} IS TWO INEQUALITIES AND THIS VALIDATOR ENFORCED NEITHER.
         #
         # The module docstring states the set: "exactly `w` nonzero
@@ -126,6 +135,11 @@ def sample_sparse_challenge(
     coefficient has magnitude exactly p. This sampler is deterministic and
     intended for vectors and tests, not as a claimed secure Fiat-Shamir map.
     """
+    # A bound of 0.5 passed the range test below and was truncated to 0 when
+    # the element was built: the result was the zero element reporting weight w.
+    for name, value in (("weight", weight), ("coefficient bound", coefficient_bound)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ChallengeError(f"challenge {name} must be an integer")
     if weight <= 0 or weight > params.n:
         raise ChallengeError("challenge weight outside ring dimension")
     if coefficient_bound <= 0 or 2 * coefficient_bound >= params.q:

@@ -26,6 +26,14 @@ class RingChallengeParameters:
     domain: bytes = b"PQCT-FS-RING-CHALLENGE-V1"
 
     def __post_init__(self) -> None:
+        # A bound of 0.5 passed the positivity test, was truncated to 0 when
+        # the element was built, and gave the ZERO challenge.
+        for name in ("weight", "coefficient_bound"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise RingChallengeError(f"{name} must be an integer")
+        if not isinstance(self.domain, bytes):
+            raise RingChallengeError("domain must be bytes")
         if self.weight <= 0 or self.coefficient_bound <= 0:
             raise RingChallengeError("weight and coefficient bound must be positive")
         if not self.domain or len(self.domain) > 255:
@@ -48,6 +56,12 @@ def _hash_seed(
 ) -> bytes:
     if not statement:
         raise RingChallengeError("statement cannot be empty")
+    # Read the commitments exactly once. An iterator was used up by the
+    # parameter check below and then framed as no commitment at all, so two
+    # different commitment sets got the same challenge.
+    commitments = tuple(tuple(row) for row in commitments)
+    if any(not isinstance(element, RingElement) for row in commitments for element in row):
+        raise RingChallengeError("commitments must be ring elements")
     if any(element.params != params for row in commitments for element in row):
         raise RingChallengeError("commitment parameter mismatch")
     # The transcript frames n and k in 4 bytes and q in 8. A ring past those

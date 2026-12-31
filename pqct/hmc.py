@@ -243,12 +243,16 @@ def verify_opening(
 ) -> bool:
     """Verify C = G_r r + G_m m."""
     try:
+        # An ordered sequence, not a set or an iterator: a set of the right
+        # rows was accepted in whatever order it iterated.
+        if not isinstance(commitment, (tuple, list)):
+            return False
         if len(commitment) != key.ring_rows:
             return False
         if any(element.params != key.params for element in commitment):
             return False
         return key.commit(message, randomness) == tuple(commitment)
-    except (HMCError, EncodingError, TypeError, ValueError):
+    except (HMCError, EncodingError, TypeError, ValueError, AttributeError, KeyError):
         return False
 
 
@@ -261,11 +265,18 @@ def verify_relaxed_opening(
 ) -> bool:
     """Verify y*C = Com(m; r), the paper's relaxed opening boundary."""
     try:
+        if not isinstance(commitment, (tuple, list)):
+            return False
         if relaxation.params != key.params or len(commitment) != key.ring_rows:
+            return False
+        # y = 0 turns the equation into 0 = Com(m; r), which the zero opening
+        # satisfies for EVERY commitment. The callers that consume a relaxed
+        # opening already refuse it by name; this is the same rule at the gate.
+        if relaxation == RingElement.zero(key.params):
             return False
         scaled = tuple(relaxation.mul(element) for element in commitment)
         return key.commit(message, randomness) == scaled
-    except (HMCError, EncodingError, TypeError, ValueError):
+    except (HMCError, EncodingError, TypeError, ValueError, AttributeError, KeyError):
         return False
 
 

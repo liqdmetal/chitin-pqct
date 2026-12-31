@@ -12,6 +12,13 @@ return value differs, so neither guard is equivalent.
 
 Each arm below was shown to pass on the pristine module and to fail with the
 mutant served at import (2026-12-26, `tools/audit_behavioural_kills.py hmc`).
+
+SINCE 2026-12-31 the verifier catches AttributeError itself and takes only a
+tuple or list as the commitment, so an opening that is not ring elements gives
+False with or without either guard. The arms below still hold, but they no
+longer separate the mutants: a wrong-length or foreign-ring commitment never
+equals the recomputed one, which makes both guards redundant again, and both
+mutants are recorded as equivalent in `docs/BEHAVIOURAL_AUDIT_20261226.md`.
 """
 from __future__ import annotations
 

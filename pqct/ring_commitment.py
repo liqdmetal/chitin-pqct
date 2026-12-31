@@ -237,6 +237,9 @@ def verify_opening(
         expected = commit(matrix, opening.randomness, opening.message, generator)
     except (EncodingError, ValueError):
         return False
+    except (TypeError, AttributeError):
+        # A wrong-typed opening, matrix or generator is not an opening.
+        return False
     return expected == commitment
 
 
