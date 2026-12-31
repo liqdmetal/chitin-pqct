@@ -272,3 +272,19 @@ Done 2026-12-30. `build_balance_columns`, the gate every builder passes through,
 Pinned by `tests/test_balance_columns_refuse_amount_lookalikes.py`: its four refusal arms fail on the module before the change and its control passes. Pins moved because the expected behaviour moved: the hostile-amount arm in `tests/test_mutation_survivors_balance_transcript.py` now expects the refusal, and `combination_check_not_compared` is killed by a new arm there that supplies mismatched columns directly; a control in `tests/test_mutation_survivors_balance_composition.py` that handed the real `SignedAmount` to a separately loaded mutant module now uses that module's own type.
 
 Mutation audits of the five campaigns that reach the column builder are unchanged: `balance_composition`, `balance_transcript` and `transaction_proof` kill all twelve of their mutants each, `public_transaction` all fourteen, and `protocol5` keeps its one equivalent survivor (19 of 20).
+
+### Hostile-input hunt, 2026-12-31: challenge samplers and opening verifiers
+
+Six hunters, each followed by an adversarial checker, attacked the code that takes outside input: the wire codec, the transaction and proof verifiers, Protocol 5, the envelope, authorization and recovery modules, the core commitment and challenge code, and the transcript verifiers. The checkers upheld 66 of 78 reported items. This section records the first batch fixed, all in the core area and each reproduced before the change:
+
+| Defect | Now |
+|---|---|
+| A coefficient bound of 0.5 was accepted and gave the all-zero ring challenge while reporting its weight | `RingChallengeParameters` and `sample_sparse_challenge` refuse a non-integer weight or bound by name |
+| Commitments passed as iterators were used up by a check and left out of the challenge hash, so different commitments got one challenge | `derive_ring_challenge` reads the commitments once and refuses a part that is not a ring element |
+| `verify_relaxed_opening` accepted a zero relaxation with the zero opening for any commitment | it returns False for y = 0 |
+| `SparseChallenge` accepted a coefficient of q, which is zero in the ring, and several spellings of one element | coefficients must be centred integers, 2·\|c\| < q |
+| The opening verifiers in `hmc` and `ring_commitment` raised AttributeError or KeyError on a wrong-typed part, and `hmc.verify_opening` accepted a set of the right rows in any order | they return False, and the commitment must be a tuple or list |
+
+Pinned by `tests/test_hostile_input_core_challenge_and_openings.py`. On the modules before the change its refusal arms fail and its two honest-path controls pass.
+
+**Mutation audits after the change:** `challenge` 12 of 12, `ring_challenge` 21 of 21, `ring_commitment` 17 of 17, `hmc` 19 of 21. The two `hmc` survivors are `commitment_row_count_not_checked` and `commitment_params_not_checked`. Before this change they were killed only by an opening whose values are not ring elements, where the mutant let an AttributeError escape. The verifier now catches that error itself, so those inputs give False with or without either guard, and a wrong-length or foreign-ring commitment never equals the recomputed one. Both are recorded as **equivalent**, which is what the survivor table above first called them.
