@@ -60,6 +60,12 @@ def step_pytest(step: Step) -> None:
     failed = re.search(r"(\d+) failed", out)
     step.ok = code == 0 and not failed
     step.detail = f"{count} passed" + (f", {failed.group(1)} FAILED" if failed else "")
+    # Name what failed: a bare count left an intermittent failure unidentified.
+    names = re.findall(r"^(?:FAILED|ERROR) (\S+)", out, flags=re.M)
+    if names:
+        step.detail += "; " + ", ".join(names[:5])
+    elif not step.ok:
+        step.detail += f"; exit code {code}; " + " | ".join(out.strip().splitlines()[-3:])[:300]
 
 
 def step_compile(step: Step) -> None:
