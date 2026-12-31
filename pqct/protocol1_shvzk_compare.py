@@ -378,6 +378,11 @@ def compare_fixed_challenge(
     # failed only inside the verifier's transcript framing.
     if not isinstance(statement, (bytes, bytearray)):
         raise SHVZKComparisonError("statement must be bytes")
+    # Any object carrying a matching `.params` passed the ring test below; with
+    # one committed vector the prover never touches zeta, and the verifier then
+    # failed on it with an AttributeError that left this function.
+    if not isinstance(zeta, RingElement) or not isinstance(challenge_x, RingElement):
+        raise SHVZKComparisonError("zeta and challenge x must be ring elements")
     if any(key.params != base_key.params for key in (key_e, key_f, key_g)):
         raise SHVZKComparisonError("commitment-key parameter mismatch")
     if zeta.params != base_key.params or challenge_x.params != base_key.params:

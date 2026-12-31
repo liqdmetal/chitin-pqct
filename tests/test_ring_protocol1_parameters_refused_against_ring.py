@@ -35,6 +35,8 @@ returned False for all four, and still does. The controls pass on both.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from pqct.balance_composition import SignedAmount
@@ -237,3 +239,16 @@ def test_the_comparison_refuses_a_statement_that_is_not_bytes() -> None:
 
 def test_the_check_accepts_the_largest_encodable_rank() -> None:
     params().check_against_ring(ToyParameters(n=8, q=12289, k=64))
+
+
+@pytest.mark.parametrize("which", ("zeta", "challenge_x"))
+def test_the_comparison_refuses_a_challenge_that_is_not_a_ring_element(which) -> None:
+    fx = NARROW
+    lookalike = SimpleNamespace(params=RING)
+    zeta = lookalike if which == "zeta" else fx.el(0, 1)
+    x = lookalike if which == "challenge_x" else fx.el(1, 0, 1)
+    with pytest.raises(SHVZKComparisonError) as caught:
+        compare_fixed_challenge(
+            b"seed", b"statement", *fx.keys(), fx.commitments, fx.bits, fx.openings,
+            1, 2, DIST, params(), zeta, x, 8)
+    assert str(caught.value) == "zeta and challenge x must be ring elements"
