@@ -62,6 +62,31 @@ def _zero_poly(params) -> RingElement:
     return RingElement.zero(params)
 
 
+def _is_int(value) -> bool:
+    """An exact integer: a bool is not one."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value) -> bool:
+    """What a phi or a norm bound may be: a finite Decimal or an exact int."""
+    if _is_int(value):
+        return True
+    return isinstance(value, Decimal) and value.is_finite()
+
+
+def _is_ring_vector(values) -> bool:
+    return isinstance(values, (tuple, list)) and all(
+        isinstance(value, RingElement) for value in values
+    )
+
+
+def _require_int_lambdas(values) -> None:
+    if not isinstance(values, (tuple, list)):
+        raise Protocol5Error("lambdas must be a sequence of integers")
+    if any(not _is_int(value) for value in values):
+        raise Protocol5Error("lambdas must be integers")
+
+
 @dataclass(frozen=True)
 class Protocol5Proof:
     """Public Protocol 5 transcript: D, response tail f_1..f_{k-1}, z."""
@@ -85,6 +110,11 @@ class Protocol5Result:
 
 def compute_t3(signs: Sequence[int], p: int, w: int, k: int) -> Decimal:
     """Gao Protocol 2 step 2: T3 = max(-sum_{neg} lam, sum_{pos} lam)*p*sqrt(wk)."""
+    _require_int_lambdas(signs)
+    if len(signs) == 0:
+        raise Protocol5Error("lambda vector cannot be empty")
+    if not (_is_int(p) and _is_int(w) and _is_int(k)):
+        raise Protocol5Error("p, w, k must be integers")
     positive = sum(value for value in signs if value > 0)
     negative = -sum(value for value in signs if value < 0)
     if min(p, w, k) <= 0:
@@ -104,6 +134,8 @@ def derive_ring_cycle_mask(
     cycle mask), which is what makes f_0 verifier-recoverable and the
     overflow gate sound. Gao eq.16 generalized from scalars to R.
     """
+    if not _is_ring_vector(sampled_tail):
+        raise Protocol5Error("sampled mask must be ring elements")
     k_minus_1 = len(sampled_tail)
     if k_minus_1 < 1:
         raise Protocol5Error("cycle mask needs at least one sampled coordinate")
@@ -121,6 +153,8 @@ def ring_cycle_mask_weighted_sum_is_zero(
     mask: Sequence[RingElement],
 ) -> bool:
     """Verify sum_j 2^j d_j == 0 coefficientwise over the integers."""
+    if not _is_ring_vector(mask):
+        return False
     if not mask:
         return False
     params = mask[0].params
@@ -164,6 +198,17 @@ class Protocol5Parameters:
     challenge_domain: bytes = b"PQCT-PROTOCOL5-CHALLENGE-V1"
 
     def __post_init__(self) -> None:
+        for name in ("p", "w", "k", "B", "m", "d", "omega_l1", "account_count"):
+            if not _is_int(getattr(self, name)):
+                raise Protocol5Error(f"{name} must be an integer")
+        for name in ("phi2", "phi3", "f_bound", "z_bound"):
+            # Finiteness BEFORE the ordering comparisons below: a NaN there
+            # raises decimal.InvalidOperation, and an infinite bound passes
+            # them and switches the verifier's norm gate off.
+            if not _is_finite_number(getattr(self, name)):
+                raise Protocol5Error(f"{name} must be a finite Decimal")
+        if not isinstance(self.challenge_domain, bytes) or not self.challenge_domain:
+            raise Protocol5Error("challenge_domain must be non-empty bytes")
         if min(self.p, self.w, self.k, self.B, self.m, self.d) <= 0:
             raise Protocol5Error("Protocol 5 dimensions must be positive")
         if self.phi2 <= 0 or self.phi3 <= 0:
@@ -172,6 +217,10 @@ class Protocol5Parameters:
             raise Protocol5Error("omega_l1 and account_count must be positive")
         if self.f_bound <= 0 or self.z_bound <= 0:
             raise Protocol5Error("verifier bounds must be positive")
+        if self.k < 2:
+            # k = 1 leaves no sampled mask coordinate: the prover can never
+            # succeed and the verifier has no response tail to lift f_0 from.
+            raise Protocol5Error("k must be at least 2")
 
     @property
     def t2_prime(self) -> Decimal:
@@ -207,6 +256,21 @@ class Protocol5Parameters:
         phi2: Decimal, phi3: Decimal, sign_max: int,
         omega_l1: int, account_count: int,
     ) -> "Protocol5Parameters":
+        for name, value in (
+            ("p", p), ("w", w), ("k", k), ("B", B), ("m", m), ("d", d),
+            ("sign_max", sign_max), ("omega_l1", omega_l1),
+            ("account_count", account_count),
+        ):
+            if not _is_int(value):
+                raise Protocol5Error(f"{name} must be an integer")
+        for name, value in (("phi2", phi2), ("phi3", phi3)):
+            if not _is_finite_number(value):
+                raise Protocol5Error(f"{name} must be a finite Decimal")
+        # Refused here, before the square roots below see a negative number.
+        if min(p, w, k, B, m, d) <= 0:
+            raise Protocol5Error("Protocol 5 dimensions must be positive")
+        if omega_l1 <= 0 or account_count <= 0:
+            raise Protocol5Error("omega_l1 and account_count must be positive")
         t3 = Decimal(sign_max * p) * Decimal(w * k).sqrt()
         inner = Decimal(m * d) * Decimal(omega_l1 * omega_l1 + account_count + 1)
         t2p = Decimal(B * w * p) * inner.sqrt()
@@ -226,6 +290,16 @@ def derive_protocol5_challenge(
     commitment_d: Sequence[RingElement],
 ) -> RingElement:
     """Fiat-Shamir challenge bound to statement, B_i's, and D."""
+    if not isinstance(statement, bytes):
+        raise Protocol5Error("statement must be bytes")
+    if not isinstance(p5, Protocol5Parameters):
+        raise Protocol5Error("p5 must be a Protocol5Parameters")
+    if not isinstance(bit_commitments, (tuple, list)) or not all(
+        _is_ring_vector(row) for row in bit_commitments
+    ):
+        raise Protocol5Error("B_i must be ring elements")
+    if not _is_ring_vector(commitment_d):
+        raise Protocol5Error("D must be ring elements")
     try:
         sparse = derive_ring_challenge(
             statement + b"|P5|" + p5.challenge_domain,
@@ -240,6 +314,7 @@ def derive_protocol5_challenge(
 
 def compute_sign_max(lambdas: Sequence[int]) -> int:
     """max(sum of positive lambdas, -sum of negative lambdas) for T3."""
+    _require_int_lambdas(lambdas)
     positive = sum(value for value in lambdas if value > 0)
     negative = -sum(value for value in lambdas if value < 0)
     return max(positive, negative)
@@ -260,6 +335,7 @@ def protocol5_params_for_lambdas(
         raise Protocol5Error("lambda vector cannot be empty")
     if any(value == 0 for value in lambdas):
         raise Protocol5Error("lambda entries must be nonzero")
+    _require_int_lambdas(lambdas)
     return Protocol5Parameters.from_research_bounds(
         p=p, w=w, k=k, B=B, m=m, d=d, phi2=phi2, phi3=phi3,
         sign_max=compute_sign_max(lambdas),
@@ -314,6 +390,33 @@ def verify_linear_equation(
     transcript is accepted only if f_0 lies in R_q's centered range,
     all norms pass, and x*C + D = Com((f_0,f_1..); z).
     """
+    if not isinstance(enforce_fiat_shamir, bool):
+        # A falsy None, 0 or "" would otherwise read as "binding off".
+        raise Protocol5Error("enforce_fiat_shamir must be a bool")
+    if not isinstance(statement, bytes):
+        raise Protocol5Error("statement must be bytes")
+    if len(statement) == 0:
+        raise Protocol5Error("statement cannot be empty")
+    if not isinstance(p5, Protocol5Parameters):
+        raise Protocol5Error("p5 must be a Protocol5Parameters")
+    if not isinstance(proof, Protocol5Proof):
+        raise Protocol5Error("proof must be a Protocol5Proof")
+    if not (
+        _is_ring_vector(proof.commitment_d)
+        and _is_ring_vector(proof.response_tail)
+        and _is_ring_vector(proof.response_z)
+    ):
+        raise Protocol5Error("proof fields must be tuples of ring elements")
+    if not isinstance(bit_commitments, (tuple, list)) or not all(
+        _is_ring_vector(row) for row in bit_commitments
+    ):
+        raise Protocol5Error("B_i must be ring elements")
+    if not isinstance(lambdas, (tuple, list)) or any(
+        not _is_int(value) for value in lambdas
+    ):
+        raise Protocol5Error("lambdas must be integers")
+    if challenge_x is not None and not isinstance(challenge_x, RingElement):
+        raise Protocol5Error("challenge_x must be a ring element")
     params = key_c.params
     public = tuple(tuple(row) for row in bit_commitments)
     if len(public) != len(lambdas) or not public:
@@ -324,8 +427,19 @@ def verify_linear_equation(
         raise Protocol5Error("p5.omega_l1 does not match the lambda vector")
     if p5.account_count != len(lambdas):
         raise Protocol5Error("p5.account_count does not match lambda count")
+    if any(lam == 0 for lam in lambdas):
+        raise Protocol5Error("lambda entries must be nonzero")
+    # C = sum lambda_i * B_i is formed mod q, so a lambda outside the centered
+    # range is silently replaced by its residue: a multiple of q vanishes and
+    # the equation then holds for any commitments.
+    if any(abs(lam) > params.q // 2 for lam in lambdas):
+        raise Protocol5Error("lambdas must lie in the centered range of q")
     if key_c.message_width != p5.k:
         raise Protocol5Error("HMC message width must equal k")
+    if key_c.randomness_width != p5.m:
+        raise Protocol5Error("randomness width must equal m")
+    if params.n != p5.d:
+        raise Protocol5Error("ring degree must equal d")
     if len(proof.response_tail) != p5.k - 1:
         raise Protocol5Error("response tail must have k-1 elements")
     if len(proof.response_z) != key_c.randomness_width:
@@ -427,6 +541,14 @@ def prove_linear_equation(
     with balance_transcript's per-amount proofs is the caller's job
     (steps 1/9 of the paper delegate to Pbin).
     """
+    if not isinstance(seed, bytes) or not isinstance(statement, bytes):
+        raise Protocol5Error("seed and statement must be bytes")
+    if not _is_int(max_attempts):
+        raise Protocol5Error("max_attempts must be an integer")
+    if not _is_int(bit_width):
+        raise Protocol5Error("bit_width must be an integer")
+    if not isinstance(p5, Protocol5Parameters):
+        raise Protocol5Error("p5 must be a Protocol5Parameters")
     if not seed or not statement:
         raise Protocol5Error("seed and statement cannot be empty")
     if max_attempts <= 0:
@@ -438,6 +560,16 @@ def prove_linear_equation(
     params = key.params
     if key.randomness_width != p5.m:
         raise Protocol5Error("randomness width must equal m")
+    if params.n != p5.d:
+        raise Protocol5Error("ring degree must equal d")
+    if not _is_finite_number(phi2) or not _is_finite_number(phi3):
+        raise Protocol5Error("phi2 and phi3 must be finite Decimals")
+    if phi2 != p5.phi2 or phi3 != p5.phi3:
+        # The verifier's bounds come from p5; masking at any other width
+        # returns a proof whose zero-knowledge margin is not the declared one.
+        raise Protocol5Error("phi2 and phi3 must equal the parameter set's")
+    if not isinstance(amounts, (tuple, list)):
+        raise Protocol5Error("amounts must be a sequence of signed amounts")
 
     signed = tuple(amounts)
     try:
@@ -455,6 +587,11 @@ def prove_linear_equation(
     f_profile = FiniteDiscreteGaussian(phi3 * t3, _tail_for_sigma(phi3 * t3))
     z_profile = FiniteDiscreteGaussian(phi2 * t2_prime, _tail_for_sigma(phi2 * t2_prime))
 
+    if openings_override is not None:
+        if not isinstance(openings_override, (tuple, list)) or not all(
+            _is_ring_vector(row) for row in openings_override
+        ):
+            raise Protocol5Error("override openings must be ring elements")
     fixed_openings = None
     if openings_override is not None:
         # Validated OUTSIDE the retry loop so malformed input raises

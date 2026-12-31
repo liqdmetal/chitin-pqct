@@ -226,6 +226,19 @@ class Protocol5TraceReport:
         }
 
 
+def _is_int(value) -> bool:
+    """An exact integer: a bool is not one."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _require_ring_elements(elements) -> None:
+    """Refuse what `_check_modulus` would read `.params` from and fail on."""
+    if not isinstance(elements, (tuple, list)):
+        raise Protocol5TraceError("expected a sequence of ring elements")
+    if any(not isinstance(element, RingElement) for element in elements):
+        raise Protocol5TraceError("expected a ring element")
+
+
 def trace_cycle_mask(mask: Sequence[RingElement], q: int) -> Observation:
     """sum_j 2^j d_j must be EXACTLY zero over Z, not just mod q.
 
@@ -234,6 +247,9 @@ def trace_cycle_mask(mask: Sequence[RingElement], q: int) -> Observation:
     """
     if not mask:
         raise Protocol5TraceError("mask must not be empty")
+    if not _is_int(q):
+        raise Protocol5TraceError("q must be an integer modulus")
+    _require_ring_elements(mask)
     _check_modulus(mask, q)
     n = len(mask[0].coeffs)
     total = _zero(n)
@@ -263,6 +279,25 @@ def trace_protocol5(
     """
     if not mask or not response_tail:
         raise Protocol5TraceError("mask and response tail must not be empty")
+    if not _is_int(q):
+        raise Protocol5TraceError("q must be an integer modulus")
+    for group in (
+        columns, mask, response_tail, openings, lambdas, mask_randomness, response_z,
+    ):
+        if not isinstance(group, (tuple, list)):
+            raise Protocol5TraceError(
+                "columns, mask, tail, openings, lambdas and z must be sequences"
+            )
+    if any(not isinstance(opening, (tuple, list)) for opening in openings):
+        raise Protocol5TraceError("each opening must be a sequence")
+    for group in ((challenge,), mask, response_tail, mask_randomness, response_z, *openings):
+        _require_ring_elements(group)
+    # The int() calls below would truncate 2.9 to 2 and parse "2": an
+    # instrument for the integer statement takes exact integers only.
+    if any(not _is_int(value) for value in columns):
+        raise Protocol5TraceError("columns must be integers")
+    if any(not _is_int(value) for value in lambdas):
+        raise Protocol5TraceError("lambdas must be integers")
     if len(lambdas) != len(openings):
         raise Protocol5TraceError("need exactly one lambda per opening")
     if any(len(opening) != len(openings[0]) for opening in openings):
