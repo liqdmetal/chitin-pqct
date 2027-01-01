@@ -47,6 +47,17 @@ class ToyParameters:
             raise ValueError("k must be positive")
 
 
+def _carries_ring_parameters(params) -> bool:
+    """True for an object that states n, q and k.
+
+    Checked by what it carries and not by class, because a second copy of this
+    module must take the parameters of the first. The class ToyParameters
+    itself also carries the three defaults, and is not a ring.
+    """
+    return not isinstance(params, type) and (
+        hasattr(params, "n") and hasattr(params, "q") and hasattr(params, "k"))
+
+
 @dataclass(frozen=True)
 class RingElement:
     """Polynomial in Z_q[x]/(x^n+1), in canonical coefficient form."""
@@ -55,9 +66,8 @@ class RingElement:
     params: ToyParameters
 
     def __post_init__(self) -> None:
-        # The parameters are checked by what they carry, not by class:
         # None used to leave as an AttributeError.
-        if not hasattr(self.params, "n") or not hasattr(self.params, "q"):
+        if not _carries_ring_parameters(self.params):
             raise EncodingError("params must be ring parameters")
         # The coefficients must be a TUPLE of integers. The checks below only
         # take len() and compare, so other containers got through: a dict
@@ -80,6 +90,8 @@ class RingElement:
 
     @classmethod
     def zero(cls, params: ToyParameters) -> "RingElement":
+        if not _carries_ring_parameters(params):
+            raise EncodingError("params must be ring parameters")
         return cls((0,) * params.n, params)
 
     @classmethod
@@ -90,9 +102,9 @@ class RingElement:
         # digit string and read bytes as numbers, so 1.9 became 1 with no
         # refusal. The input is also read no further than n + 1 items: the
         # whole of it used to be built before its length was compared.
-        if not hasattr(params, "n") or not hasattr(params, "q"):
+        if not _carries_ring_parameters(params):
             raise EncodingError("params must be ring parameters")
-        if isinstance(coeffs, (str, bytes, bytearray)):
+        if isinstance(coeffs, (str, bytes, bytearray, memoryview)):
             raise EncodingError("coefficients must be integers")
         try:
             source = iter(coeffs)
@@ -161,7 +173,7 @@ class Vector:
     def __post_init__(self) -> None:
         # A tuple of ring elements, as declared. A list compared unequal to
         # the same content held in a tuple and could grow after this check.
-        if not hasattr(self.params, "k"):
+        if not _carries_ring_parameters(self.params):
             raise EncodingError("params must be ring parameters")
         if not isinstance(self.elements, tuple):
             raise EncodingError(
@@ -178,6 +190,10 @@ class Vector:
     def from_rows(
         cls, rows: Sequence[Iterable[int]], params: ToyParameters
     ) -> "Vector":
+        if not _carries_ring_parameters(params):
+            raise EncodingError("params must be ring parameters")
+        if not hasattr(rows, "__len__"):
+            raise EncodingError("rows must be a sequence of coefficient rows")
         if len(rows) != params.k:
             raise EncodingError("wrong vector length")
         return cls(
@@ -208,7 +224,7 @@ class Matrix:
     params: ToyParameters
 
     def __post_init__(self) -> None:
-        if not hasattr(self.params, "k"):
+        if not _carries_ring_parameters(self.params):
             raise EncodingError("params must be ring parameters")
         if not isinstance(self.rows, tuple) or any(
             not isinstance(row, tuple) for row in self.rows

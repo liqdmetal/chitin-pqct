@@ -309,7 +309,7 @@ def bounded_ring_element(values: Iterable[int], params: ToyParameters) -> RingEl
     # Integers only, and no more of the input than n + 1 items is read.
     if not isinstance(params, ToyParameters):
         raise HMCError("params must be ToyParameters")
-    if isinstance(values, (str, bytes, bytearray)):
+    if isinstance(values, (str, bytes, bytearray, memoryview)):
         raise HMCError("coefficients must be integers")
     try:
         source = iter(values)

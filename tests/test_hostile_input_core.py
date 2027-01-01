@@ -11,6 +11,7 @@ integer input and every declared container still works.
 from __future__ import annotations
 
 import dataclasses
+import types
 
 import pytest
 
@@ -60,7 +61,8 @@ def test_from_coeffs_refuses_a_coefficient_that_is_not_an_integer(value) -> None
     assert message == "coefficients must be integers"
 
 
-@pytest.mark.parametrize("container", ("12345678", b"12345678", bytearray(b"12345678")))
+@pytest.mark.parametrize(
+    "container", ("12345678", b"12345678", bytearray(b"12345678"), memoryview(b"12345678")))
 def test_from_coeffs_refuses_text_or_bytes_as_the_coefficients(container) -> None:
     message = refusal(EncodingError, lambda: RingElement.from_coeffs(container, P))
     assert message == "coefficients must be integers"
@@ -90,7 +92,7 @@ def test_bounded_ring_element_refuses_a_coefficient_that_is_not_an_integer(value
     assert message == "coefficients must be integers"
 
 
-@pytest.mark.parametrize("container", ("12345678", b"12345678"))
+@pytest.mark.parametrize("container", ("12345678", b"12345678", memoryview(b"12345678")))
 def test_bounded_ring_element_refuses_text_or_bytes_as_the_coefficients(container) -> None:
     message = refusal(HMCError, lambda: bounded_ring_element(container, P))
     assert message == "coefficients must be integers"
@@ -220,6 +222,53 @@ def test_a_list_cannot_be_grown_into_an_opening_the_constructor_refuses() -> Non
     refusal(EncodingError, lambda: Vector(held, P))
     held.append(ZERO)
     assert refusal(EncodingError, lambda: Vector(tuple(held), P)) == "wrong vector length"
+
+
+@pytest.mark.parametrize("rows", (None, 5, iter(((0,) * 8, (0,) * 8))))
+def test_vector_from_rows_refuses_something_that_is_not_a_sequence(rows) -> None:
+    message = refusal(EncodingError, lambda: Vector.from_rows(rows, P))
+    assert message == "rows must be a sequence of coefficient rows"
+
+
+@pytest.mark.parametrize("params", (None, 5, "ring"))
+def test_the_zero_and_from_rows_builders_refuse_the_same_parameters(params) -> None:
+    for build in (
+        lambda: RingElement.zero(params),
+        lambda: Vector.zero(params),
+        lambda: Vector.from_rows(((0,) * 8, (0,) * 8), params),
+    ):
+        assert refusal(EncodingError, build) == "params must be ring parameters"
+
+
+def test_ring_objects_refuse_the_parameter_class_itself() -> None:
+    """The class carries the default n, q and k, so ToyParameters passed
+    without its parentheses built elements that no element of the ring equals."""
+    for build in (
+        lambda: RingElement((0,) * 8, ToyParameters),
+        lambda: RingElement.from_coeffs((0,) * 8, ToyParameters),
+        lambda: RingElement.zero(ToyParameters),
+        lambda: Vector.zero(ToyParameters),
+        lambda: Vector.from_rows(((0,) * 8, (0,) * 8), ToyParameters),
+    ):
+        assert refusal(EncodingError, build) == "params must be ring parameters"
+
+
+@pytest.mark.parametrize("missing", ("n", "q", "k"))
+def test_ring_objects_refuse_parameters_with_a_number_missing(missing) -> None:
+    carried = {name: getattr(P, name) for name in ("n", "q", "k") if name != missing}
+    params = types.SimpleNamespace(**carried)
+    for build in (
+        lambda: RingElement((0,) * 8, params),
+        lambda: RingElement.zero(params),
+        lambda: Vector((ZERO, ZERO), params),
+    ):
+        assert refusal(EncodingError, build) == "params must be ring parameters"
+
+
+@pytest.mark.parametrize("params", (None, 8, "ring"))
+def test_bounded_ring_element_refuses_parameters_that_are_not_ring_parameters(params) -> None:
+    message = refusal(HMCError, lambda: bounded_ring_element((0,) * 8, params))
+    assert message == "params must be ToyParameters"
 
 
 @pytest.mark.parametrize("params", (None, 5, "ring"))
