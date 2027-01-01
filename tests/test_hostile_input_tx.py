@@ -604,3 +604,89 @@ def test_a_note_commitment_refuses_a_row_without_ring_elements(transfer):
     for row in (None, 5, (1,) * config.key.ring_rows, (None,) * config.key.ring_rows):
         with pytest.raises(CodecError, match="note commitment does not match profile"):
             note_commitment(config, row)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("chain_id", "text"), ("chain_id", None), ("chain_id", b""), ("chain_id", b"x" * 65),
+    ("prev_state_root", None), ("prev_state_root", bytes(31)),
+    ("nonce", 1.0), ("nonce", -1), ("expiry_height", None), ("expiry_height", 2 ** 64)])
+def test_the_encoder_refuses_an_envelope_altered_after_it_was_built(transfer, field, value):
+    envelope = unchecked(transfer[1].envelope, **{field: value})
+    refused(transfer, "transaction envelope is not canonical", envelope=envelope)
+
+
+def altered_coefficients(element):
+    first, *rest = element.coeffs
+    for coeffs in ((first + 0.9, *rest), (True, *rest), (str(first), *rest), (None, *rest),
+                   (-1, *rest), (element.params.q, *rest), tuple(rest), None,
+                   list(element.coeffs)):
+        yield unchecked(element, coeffs=coeffs)
+
+
+def test_the_encoder_refuses_a_ring_element_altered_after_it_was_built(transfer):
+    proof = transfer[1].proof
+    first, *rest = proof.conservation.response_z
+    for altered in altered_coefficients(first):
+        refused(transfer, "ring element is not canonical", proof=replace(
+            proof, conservation=replace(proof.conservation, response_z=(altered, *rest))))
+
+
+def test_a_note_commitment_refuses_a_ring_element_altered_after_it_was_built(transfer):
+    from pqct.public_transaction import note_commitment
+    from pqct.wire_codec import CodecError
+    config, tx = transfer
+    first, *rest = tx.proof.bit_commitments[0]
+    for altered in altered_coefficients(first):
+        with pytest.raises(CodecError, match="ring element is not canonical"):
+            note_commitment(config, (altered, *rest))
+
+
+def relabelled(value):
+    """The same value under a subclass of its own type."""
+    kind = type(value)
+    copied = copy.copy(value)
+    object.__setattr__(copied, "__class__", type("Sub" + kind.__name__, (kind,), {}))
+    return copied
+
+
+def test_the_encoder_refuses_subclasses_of_the_types_it_writes(transfer):
+    _, tx = transfer
+    refused(transfer, "only a transaction envelope", envelope=relabelled(tx.envelope))
+    note, *notes = tx.created_notes
+    refused(transfer, "output note has the wrong type",
+            created_notes=(relabelled(note), *notes))
+    owner = type("SubBytes", (bytes,), {})(note.owner)
+    refused(transfer, "output note has the wrong type",
+            created_notes=(unchecked(note, owner=owner), *notes))
+    first, *rest = tx.proof.conservation.response_z
+    refused(transfer, "pinned shape", proof=replace(tx.proof, conservation=replace(
+        tx.proof.conservation, response_z=(relabelled(first), *rest))))
+
+
+# ---- a profile whose signs can wrap modulo q ------------------------------
+
+def small_ring(pairs):
+    """Profile parts over a modulus of 17, which carries at most 8 amounts."""
+    ring = ToyParameters(n=8, q=17, k=1)
+    signs = (1,) * pairs + (-1,) * pairs
+    return signs, dict(
+        key=generate_hmc_key(b"hostile-tx|small", ring, 1, K), p5=protocol5_params_for_lambdas(
+            signs, p=2, w=4, k=K, B=1, m=1, d=8, phi2=PHI, phi3=PHI))
+
+
+def test_the_profile_refuses_signs_that_can_wrap():
+    signs, parts = small_ring(5)
+    with pytest.raises(ValueError, match="profile lambda vector can wrap modulo q"):
+        VerifierConfig(p1=P1, signs=signs, **parts)
+
+
+def test_control_the_profile_takes_signs_exactly_at_the_limit():
+    signs, parts = small_ring(4)
+    assert VerifierConfig(p1=P1, signs=signs, **parts).signs == signs
+
+
+def test_the_transaction_prover_refuses_signs_that_can_wrap_before_any_attempt():
+    signs, parts = small_ring(5)
+    with pytest.raises(TransactionProofError, match="^lambda vector can wrap modulo q$"):
+        prove_transaction(**{**BASE, **parts, "amounts": tuple(
+            SignedAmount(1, sign) for sign in signs)})

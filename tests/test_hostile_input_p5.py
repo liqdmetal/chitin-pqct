@@ -324,6 +324,38 @@ def test_verify_refuses_a_lambda_vector_one_past_the_centered_range() -> None:
         assert not result.accepted and not result.commitment_equation_ok
 
 
+class Flat(int):
+    """An integer that tells every limit it is small."""
+
+    def __abs__(self):
+        return 1
+
+
+def test_verify_refuses_a_lambda_that_misstates_its_size() -> None:
+    lambdas = (Flat(Q), Flat(-Q))
+    assert sum(abs(value) for value in lambdas) == 2
+    verify_refuses("lambdas must be integers", lambdas=lambdas, **mask_only_forgery())
+
+
+def small_ring_parts(q: int, pairs: int) -> dict:
+    """`pairs` inputs of 1 and as many outputs of 1 over a ring of modulus q."""
+    key = generate_hmc_key(b"protocol5-small-ring", ToyParameters(n=8, q=q, k=1), 1, K)
+    signs = (1,) * pairs + (-1,) * pairs
+    return dict(key=key, p5=protocol5_params_for_lambdas(signs, **KW),
+                amounts=tuple(SignedAmount(1, sign) for sign in signs))
+
+
+def test_prove_refuses_a_lambda_vector_the_verifier_would_refuse() -> None:
+    prove_refuses("lambda vector can wrap modulo q", **small_ring_parts(17, 5))
+
+
+def test_control_prove_reads_a_lambda_vector_exactly_at_the_limit() -> None:
+    """8 = 17 // 2 is let through; whether an attempt then succeeds is luck."""
+    with pytest.raises(Protocol5Error) as caught:
+        prove(max_attempts=1, **small_ring_parts(17, 4))
+    assert "wrap" not in str(caught.value)
+
+
 def test_control_the_mask_only_forgery_fails_under_honest_lambdas() -> None:
     result = verify(
         lambdas=(1, 1), p5=protocol5_params_for_lambdas((1, 1), **KW),

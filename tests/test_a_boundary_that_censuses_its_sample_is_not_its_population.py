@@ -267,7 +267,7 @@ def test_the_secret_touching_kdf_site_is_named_and_reachable():
                and isinstance(n.func.value, ast.Name)
                and n.func.value.id == "hashlib"]
     assert hashers, (
-        "§2(c) names recovery.py:219 as the secret-fed stdlib site, but "
+        "§2(c) names recovery.py as the secret-fed stdlib site, but "
         "_derive no longer calls hashlib")
 
 

@@ -64,8 +64,24 @@ def _zero_poly(params) -> RingElement:
 
 
 def _is_int(value) -> bool:
-    """An exact integer: a bool is not one."""
-    return isinstance(value, int) and not isinstance(value, bool)
+    """An exact integer: a bool is not one.
+
+    Nor is a subclass, whose own abs() or comparison could answer one thing to
+    the limits here and another to the arithmetic they protect.
+    """
+    return type(value) is int
+
+
+def lambdas_can_wrap(omega_l1: int, q: int) -> bool:
+    """Whether a bit column sum lambda_i*b_ij can leave the centered range.
+
+    C = sum lambda_i * B_i is formed mod q. With lambdas that are, or add up
+    to, a multiple of q, C can vanish and a proof of nothing then verifies.
+    omega_l1 = sum |lambda_i| bounds every column, so at most q // 2 keeps each
+    one exact over Z. That is enough for a prime q, such as the 12289 in use;
+    modulo a composite q a smaller lambda can still be a zero divisor.
+    """
+    return omega_l1 > q // 2
 
 
 def _is_finite_number(value) -> bool:
@@ -441,11 +457,7 @@ def verify_linear_equation(
         raise Protocol5Error("p5.account_count does not match lambda count")
     if any(lam == 0 for lam in lambdas):
         raise Protocol5Error("lambda entries must be nonzero")
-    # C = sum lambda_i * B_i is formed mod q, so a bit column sum lambda_i*b_ij
-    # past the centered range wraps: with lambdas that are, or add up to, a
-    # multiple of q, C can vanish and a proof of nothing then verifies.
-    # omega_l1 bounds every column, so this keeps each column exact over Z.
-    if p5.omega_l1 > params.q // 2:
+    if lambdas_can_wrap(p5.omega_l1, params.q):
         raise Protocol5Error("lambda vector can wrap modulo q")
     if key_c.message_width != p5.k:
         raise Protocol5Error("HMC message width must equal k")
@@ -600,6 +612,9 @@ def prove_linear_equation(
         raise Protocol5Error("p5.omega_l1 does not match the amount signs")
     if p5.account_count != len(lambdas):
         raise Protocol5Error("p5.account_count does not match the amount count")
+    if lambdas_can_wrap(p5.omega_l1, params.q):
+        # The verifier refuses it, so every attempt would be wasted.
+        raise Protocol5Error("lambda vector can wrap modulo q")
     t3 = compute_t3(lambdas, p5.p, p5.w, p5.k)
     t2_prime = p5.t2_prime
 

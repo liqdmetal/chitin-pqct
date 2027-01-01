@@ -19,7 +19,7 @@ from .hmc import HMCKey
 from .protocol1_sampled import SampledProtocol1Result, prove_protocol1_ring_sampled
 from .protocol1_sampling import Protocol1DistributionParameters
 from .protocol5 import Protocol5Error, Protocol5Parameters, Protocol5Result, Protocol5Proof
-from .protocol5 import prove_linear_equation, verify_linear_equation
+from .protocol5 import lambdas_can_wrap, prove_linear_equation, verify_linear_equation
 from .ring_commitment import RingElement
 
 
@@ -342,6 +342,8 @@ def prove_transaction(
             f"(sum_j 2^j c_j = {columns.weighted_sum} != 0); "
             "no Protocol 5 proof can exist for it"
         )
+    if lambdas_can_wrap(sum(abs(amount.sign) for amount in signed), params.q):
+        raise TransactionProofError("lambda vector can wrap modulo q")
 
     from .protocol1_sampling import XofByteSource, sample_box_ring_vector
     from .relations import decompose_unsigned

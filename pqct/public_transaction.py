@@ -14,10 +14,10 @@ from decimal import Decimal
 from .authorization import Note, PUBLIC_KEY_SIZE, SIGNATURE_SIZE
 from .binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof
 from .hmc import HMCKey
-from .protocol5 import Protocol5Parameters, Protocol5Proof
-from .ring_commitment import RingElement
+from .protocol5 import Protocol5Parameters, Protocol5Proof, lambdas_can_wrap
+from .ring_commitment import EncodingError, RingElement
 from .transaction_proof import PublicTransactionProof
-from .tx_envelope import TransactionEnvelope
+from .tx_envelope import EnvelopeError, TransactionEnvelope
 from .wire_codec import CodecError, _Reader, _put_uint, encode_vector, decode_element
 
 MAGIC = b"CHITIN-PUBLIC-TX-EXPERIMENTAL-V2"
@@ -102,6 +102,9 @@ class VerifierConfig:
                 or not 1 <= self.key.randomness_width <= 64
                 or not 1 <= self.key.ring_rows <= 64):
             raise ValueError("profile key, shape and conservation parameters disagree")
+        if lambdas_can_wrap(self.p5.omega_l1, self.key.params.q):
+            # No proof under such a profile can be made or accepted.
+            raise ValueError("profile lambda vector can wrap modulo q")
         if self.p5.k < 2:
             # Protocol 5's cycle mask needs one sampled coordinate, so a
             # one-bit profile could never prove or verify anything.
@@ -138,12 +141,21 @@ def transaction_statement(config: VerifierConfig, envelope: TransactionEnvelope)
     ).digest()
 
 
+def _encoded(elements) -> bytes:
+    # Rebuilt, so that each element passes its own constructor's checks again:
+    # the codec turns a coefficient into an int, and 1.9 would be written as 1.
+    try:
+        return encode_vector(tuple(RingElement(e.coeffs, e.params) for e in elements))
+    except EncodingError as error:
+        raise CodecError(f"ring element is not canonical: {error}") from error
+
+
 def note_commitment(config: VerifierConfig, row) -> bytes:
     if not isinstance(row, (tuple, list)) or any(type(e) is not RingElement for e in row):
         raise CodecError("note commitment does not match profile")
     if len(row) != config.key.ring_rows or any(e.params != config.key.params for e in row):
         raise CodecError("note commitment does not match profile")
-    return b"CHITIN-NOTE-COMMITMENT-V2" + config.profile_id + encode_vector(row)
+    return b"CHITIN-NOTE-COMMITMENT-V2" + config.profile_id + _encoded(row)
 
 
 @dataclass(frozen=True)
@@ -170,7 +182,7 @@ def _vector(elements, count, config):
     if (type(elements) is not tuple or len(elements) != count
             or any(e.params != config.key.params for e in elements)):
         raise CodecError("proof vector does not match pinned shape")
-    return encode_vector(elements)
+    return _encoded(elements)
 
 
 def _read_vector(reader, count, config):
@@ -189,6 +201,11 @@ def encode_transaction(tx: PublicTransaction, config: VerifierConfig, *, unsigne
     # type it would otherwise write for the decoder to refuse, or leak from.
     if type(tx.envelope) is not TransactionEnvelope:
         raise CodecError("only a transaction envelope may be encoded")
+    try:
+        TransactionEnvelope(tx.envelope.chain_id, tx.envelope.prev_state_root,
+                            tx.envelope.nonce, tx.envelope.expiry_height)
+    except EnvelopeError as error:
+        raise CodecError(f"transaction envelope is not canonical: {error}") from error
     if (type(tx.proof.bit_width) is not int or type(tx.proof.signs) is not tuple
             or any(type(s) is not int for s in tx.proof.signs)
             or any(not isinstance(part, (tuple, list)) for part in (
