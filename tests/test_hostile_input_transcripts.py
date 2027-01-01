@@ -4,7 +4,8 @@ Each arm is an input found by an adversarial hunt on 2026-12-30 that a
 verifier let escape as an AttributeError or KeyError, that never returned,
 or that a constructor accepted although it switched a gate off. The verifiers
 answer False, the helpers raise their own error class, and the controls show
-the honest path is unchanged.
+the honest path is unchanged. A control also holds the inputs that were
+refused before the fixes: they pass on the old modules too.
 """
 
 from __future__ import annotations
@@ -13,17 +14,26 @@ import contextlib
 import copy
 import dataclasses
 import signal
+import types
+from collections import deque
 
 import pytest
 
 from pqct.binary_protocol1 import (
     Protocol1Error,
     Protocol1Parameters,
+    Protocol1Proof,
     derive_protocol1_challenge,
     prove_protocol1,
     verify_protocol1,
 )
-from pqct.hmc_transcript import prove_hmc_relation, verify_hmc_relation
+from pqct.hmc_transcript import (
+    HMCProof,
+    HMCTranscriptError,
+    derive_hmc_challenge,
+    prove_hmc_relation,
+    verify_hmc_relation,
+)
 from pqct.linear_equation_transcript import (
     LinearEquationError,
     build_cycle_mask_commitment,
@@ -48,6 +58,11 @@ from pqct.ring_commitment import RingElement, ToyParameters
 NAN = float("nan")
 INF = float("inf")
 S = b"stmt"
+
+#: Not bytes, but each hashes as S does: the verifiers answered True.
+S_LOOKALIKES = ([115, 116, 109, 116], (115, 116, 109, 116), memoryview(b"stmt"))
+#: Refused before the fixes, through the TypeError that bytearray raised.
+S_WRONG = ("stmt", 5)
 
 
 @contextlib.contextmanager
@@ -107,7 +122,6 @@ HMC_HOSTILE = {
         _swap(H_REL, 0, H_REL[0].encode()), H_PROOF),
     "tail_is_a_dict": lambda: (H_REL, dataclasses.replace(
         H_PROOF, response_tail={7: H_PROOF.response_tail[0], 8: H_PROOF.response_tail[1]})),
-    "relation_commitment_is_none": lambda: (None, H_PROOF),
 }
 
 
@@ -121,7 +135,26 @@ def test_hmc_verifier_refuses_a_key_that_is_not_a_key() -> None:
     assert verify_hmc_relation(None, S, H_REL, H_PROOF) is False
 
 
+@pytest.mark.parametrize("statement", S_LOOKALIKES)
+def test_hmc_verifier_refuses_a_statement_that_only_hashes_like_bytes(statement) -> None:
+    assert verify_hmc_relation(HK, statement, H_REL, H_PROOF) is False
+
+
+@pytest.mark.parametrize("statement", (*S_LOOKALIKES, *S_WRONG))
+def test_hmc_challenge_refuses_a_statement_that_is_not_bytes(statement) -> None:
+    with pytest.raises(HMCTranscriptError) as caught:
+        derive_hmc_challenge(HK, statement, H_REL, H_PROOF.mask_commitment)
+    assert str(caught.value) == "statement must be bytes"
+
+
+def test_control_hmc_arguments_refused_before_are_still_refused() -> None:
+    assert verify_hmc_relation(HK, S, None, H_PROOF) is False
+    for statement in (*S_WRONG, None, b""):
+        assert verify_hmc_relation(HK, statement, H_REL, H_PROOF) is False
+
+
 def test_control_the_honest_hmc_transcript_still_verifies() -> None:
+    assert verify_hmc_relation(HK, bytearray(S), H_REL, H_PROOF) is True
     assert verify_hmc_relation(HK, S, H_REL, H_PROOF) is True
     assert verify_hmc_relation(HK, S, list(H_REL), H_PROOF) is True
     as_lists = dataclasses.replace(
@@ -165,7 +198,6 @@ LINEQ_HOSTILE = {
     "tail_entry_is_a_coefficient_tuple": lambda: _arg(3, _swap(L_TAIL, 0, (1, 2, 3, 4))),
     "tail_is_all_none": lambda: _arg(3, (None, None)),
     "tail_is_a_dict": lambda: _arg(3, {7: L_TAIL[0], 8: L_TAIL[1]}),
-    "tail_is_an_int": lambda: _arg(3, 5),
     "challenge_is_none": lambda: _arg(0, None),
     "challenge_is_an_int": lambda: _arg(0, 1),
     "c_commitment_entry_is_an_int": lambda: _arg(1, _swap(L_C, 0, 0)),
@@ -208,7 +240,7 @@ def test_commitment_equation_refuses_a_dict_in_place_of_a_sequence() -> None:
     assert check_commitment_equation(None, L_X, L_C, L_D.commitment, f0, L_TAIL, L_Z) is False
 
 
-def test_commitment_equation_refuses_a_key_whose_message_matrix_is_missing() -> None:
+def test_control_a_key_whose_message_matrix_is_missing_is_still_refused() -> None:
     # Every argument has the right type, so the TypeError comes from the key
     # alone: the type gates above must not be the only thing answering False.
     key = copy.copy(LK)
@@ -216,6 +248,7 @@ def test_commitment_equation_refuses_a_key_whose_message_matrix_is_missing() -> 
     assert check_commitment_equation(
         key, L_X, L_C, L_D.commitment, _honest_f0(), L_TAIL, L_Z) is False
     assert verify_linear_equation_transcript(key, *L_HONEST) is False
+    assert verify_linear_equation_transcript(LK, *_arg(3, 5)) is False
 
 
 @pytest.mark.parametrize(
@@ -254,6 +287,14 @@ def test_response_tail_refuses_a_column_that_is_not_an_integer(columns) -> None:
     with pytest.raises(LinearEquationError) as caught:
         compute_response_tail(L_X, columns, L_D.mask)
     assert str(caught.value) == "columns must be integers"
+
+
+@pytest.mark.parametrize("columns", ({0: 2, 1: -1, 2: 0}, {0: 2, 1: -1.9, 2: 0}, {0: 2, 1: INF, 2: 0}, {2, -1, 0}, None))
+def test_response_tail_refuses_columns_that_are_not_a_tuple_or_list(columns) -> None:
+    # The keys of a dict are integers, and its values were the columns used.
+    with pytest.raises(LinearEquationError) as caught:
+        compute_response_tail(L_X, columns, L_D.mask)
+    assert str(caught.value) == "columns must be a tuple or list"
 
 
 def test_control_the_honest_linear_equation_transcript_still_verifies() -> None:
@@ -330,8 +371,6 @@ P1_HOSTILE_PROOFS = {
     "responses_g_row_is_a_dict": lambda: dataclasses.replace(
         P_PROOF, responses_g=_swap(
             P_PROOF.responses_g, 0, {7: P_PROOF.responses_g[0][0], 8: P_PROOF.responses_g[0][1]})),
-    "response_zb_is_a_dict": lambda: dataclasses.replace(
-        P_PROOF, response_zb={7: P_PROOF.response_zb[0], 8: P_PROOF.response_zb[1]}),
 }
 
 
@@ -340,13 +379,8 @@ def test_protocol1_verifier_refuses_a_wrong_typed_proof_or_element(name) -> None
     assert p1_verify(P1_HOSTILE_PROOFS[name]()) is False
 
 
-@pytest.mark.parametrize(
-    "comm",
-    (_swap(P_COMM, 0, (0, 0)), {7: P_COMM[0], 8: P_COMM[1]}, _swap(P_COMM, 1, None)),
-    ids=("row_of_ints", "dict", "row_is_none"),
-)
-def test_protocol1_verifier_refuses_wrong_typed_bit_commitments(comm) -> None:
-    assert p1_verify(P_PROOF, comm=comm) is False
+def test_protocol1_verifier_refuses_a_bit_commitment_row_of_ints() -> None:
+    assert p1_verify(P_PROOF, comm=_swap(P_COMM, 0, (0, 0))) is False
 
 
 @pytest.mark.parametrize("params", (None, 97, (10**6, 10**6, 97, 2)))
@@ -354,19 +388,42 @@ def test_protocol1_verifier_refuses_parameters_that_are_not_parameters(params) -
     assert p1_verify(P_PROOF, params=params) is False
 
 
-@pytest.mark.parametrize("position", range(4))
+@pytest.mark.parametrize("position", range(3))
 def test_protocol1_verifier_refuses_a_key_that_is_not_a_key(position) -> None:
     keys = [P_BASE, P_KE, P_KE, P_BASE]
     keys[position] = None
     assert verify_protocol1(S, *keys, P_COMM, P_PROOF, P_PRM) is False
 
 
-@pytest.mark.parametrize("statement", ("stmt", 5))
-def test_protocol1_verifier_refuses_a_statement_that_is_not_bytes(statement) -> None:
-    # Every proof field has the right type, so the TypeError comes from the
-    # statement alone: the type gates must not be the only thing answering False.
+@pytest.mark.parametrize("statement", S_LOOKALIKES)
+def test_protocol1_verifier_refuses_a_statement_that_only_hashes_like_bytes(statement) -> None:
     assert verify_protocol1(
         statement, P_BASE, P_KE, P_KE, P_BASE, P_COMM, P_PROOF, P_PRM) is False
+
+
+@pytest.mark.parametrize("statement", (*S_LOOKALIKES, *S_WRONG))
+def test_protocol1_challenge_refuses_a_statement_that_is_not_bytes(statement) -> None:
+    with pytest.raises(Protocol1Error) as caught:
+        derive_protocol1_challenge(
+            statement, P_BASE, P_KE, P_KE, P_BASE, P_COMM,
+            P_PROOF.commitment_e, P_PROOF.commitment_f, P_PROOF.commitment_g, 97)
+    assert str(caught.value) == "statement must be bytes"
+
+
+def test_control_protocol1_arguments_refused_before_are_still_refused() -> None:
+    for statement in (*S_WRONG, None, b""):
+        assert verify_protocol1(
+            statement, P_BASE, P_KE, P_KE, P_BASE, P_COMM, P_PROOF, P_PRM) is False
+    assert verify_protocol1(S, P_BASE, P_KE, P_KE, None, P_COMM, P_PROOF, P_PRM) is False
+    for comm in ({7: P_COMM[0], 8: P_COMM[1]}, _swap(P_COMM, 1, None)):
+        assert p1_verify(P_PROOF, comm=comm) is False
+    as_dict = {7: P_PROOF.response_zb[0], 8: P_PROOF.response_zb[1]}
+    assert p1_verify(dataclasses.replace(P_PROOF, response_zb=as_dict)) is False
+    # Only the matrix is missing, so the TypeError comes from the key alone:
+    # the type gates must not be the only thing answering False.
+    key = copy.copy(P_KE)
+    object.__setattr__(key, "G_m", None)
+    assert verify_protocol1(S, P_BASE, key, P_KE, P_BASE, P_COMM, P_PROOF, P_PRM) is False
 
 
 @pytest.mark.parametrize("field", ("response_bound", "opening_bound", "challenge_bound", "max_vectors"))
@@ -399,6 +456,8 @@ def test_protocol1_challenge_refuses_a_bound_that_is_not_an_integer(bound) -> No
 
 def test_control_the_honest_protocol1_transcript_still_verifies() -> None:
     assert p1_verify(P_PROOF) is True
+    assert verify_protocol1(
+        bytearray(S), P_BASE, P_KE, P_KE, P_BASE, P_COMM, P_PROOF, P_PRM) is True
     challenge = derive_protocol1_challenge(
         S, P_BASE, P_KE, P_KE, P_BASE, P_COMM,
         P_PROOF.commitment_e, P_PROOF.commitment_f, P_PROOF.commitment_g, 97)
@@ -463,6 +522,32 @@ def test_reduced_verifier_gives_one_verdict_for_a_float_tail() -> None:
     proof = dataclasses.replace(
         R_PROOF, response_tail=tuple(float(value) for value in R_PROOF.response_tail))
     assert verify_reduced_relation(RK, S, R_REL, proof, R_PRM) is False
+
+
+@pytest.mark.parametrize("statement", S_LOOKALIKES)
+def test_reduced_verifier_refuses_a_statement_that_only_hashes_like_bytes(statement) -> None:
+    assert verify_reduced_relation(RK, statement, R_REL, R_PROOF, R_PRM) is False
+
+
+@pytest.mark.parametrize("statement", (*S_LOOKALIKES, *S_WRONG))
+def test_reduced_challenge_refuses_a_statement_that_is_not_bytes(statement) -> None:
+    with pytest.raises(TranscriptError) as caught:
+        derive_challenge(RK, statement, R_REL, 34)
+    assert str(caught.value) == "statement must be bytes"
+
+
+@pytest.mark.parametrize("generators", (b"ab", {3, 5, 7}, {3: 0, 5: 0}, "ab", None, 5, iter((3, 5))))
+def test_key_refuses_generators_that_are_not_a_tuple_or_list(generators) -> None:
+    with pytest.raises(ValueError) as caught:
+        ToyVectorCommitmentKey(generators, 11, 12289)
+    assert str(caught.value) == "generators must be a tuple or list"
+
+
+@pytest.mark.parametrize("message", ({2, -1, 0}, {2: 0, -1: 0, 0: 0}, None, 5, iter((2, -1, 0))))
+def test_commit_refuses_a_message_that_is_not_a_tuple_or_list(message) -> None:
+    with pytest.raises(TranscriptError) as caught:
+        RK.commit(message, 7)
+    assert str(caught.value) == "message must be a tuple or list"
 
 
 @pytest.mark.parametrize("modulus", (2**256 + 2, 2**256 + 3, 2**300))
@@ -550,6 +635,7 @@ def test_commit_refuses_a_message_coordinate_that_is_not_an_integer(message) -> 
 def test_control_the_honest_reduced_transcript_still_verifies() -> None:
     assert R_PROOF == ReducedProof(34, (-4494, -1), 31489)
     assert verify_reduced_relation(RK, S, R_REL, R_PROOF, R_PRM) is True
+    assert verify_reduced_relation(RK, bytearray(S), R_REL, R_PROOF, R_PRM) is True
     as_list = dataclasses.replace(R_PROOF, response_tail=list(R_PROOF.response_tail))
     assert verify_reduced_relation(RK, S, R_REL, as_list, R_PRM) is True
     assert r_prove(list(R_COLS)) == R_PROOF
@@ -567,3 +653,58 @@ def test_control_the_largest_served_modulus_is_still_accepted(modulus) -> None:
     assert 1 <= challenge <= modulus - 1
     with deadline(20):
         assert verify_reduced_relation(key, S, 0, ReducedProof(0, (0,), 0), R_PRM) is True
+
+
+# ---- each gate alone --------------------------------------------------------
+# The type gates and the last `except` of a verifier cover for each other, so
+# the arms above still pass with either one removed. These separate them.
+
+def _twin(value):
+    """The same fields on an object of another class."""
+    return types.SimpleNamespace(
+        **{field.name: getattr(value, field.name) for field in dataclasses.fields(value)})
+
+
+def _hollow(kind):
+    """An object of the right class whose fields were never set."""
+    return object.__new__(kind)
+
+
+def test_verifiers_refuse_a_proof_or_parameters_of_another_class() -> None:
+    assert verify_hmc_relation(HK, S, H_REL, _twin(H_PROOF)) is False
+    assert p1_verify(_twin(P_PROOF)) is False
+    assert p1_verify(P_PROOF, params=_twin(P_PRM)) is False
+    assert verify_reduced_relation(RK, S, R_REL, _twin(R_PROOF), R_PRM) is False
+    assert verify_reduced_relation(RK, S, R_REL, R_PROOF, _twin(R_PRM)) is False
+
+
+def test_verifiers_refuse_a_proof_or_key_whose_fields_are_missing() -> None:
+    assert verify_hmc_relation(HK, S, H_REL, _hollow(HMCProof)) is False
+    assert p1_verify(_hollow(Protocol1Proof)) is False
+    assert verify_reduced_relation(RK, S, R_REL, _hollow(ReducedProof), R_PRM) is False
+    assert verify_reduced_relation(
+        _hollow(ToyVectorCommitmentKey), S, R_REL, R_PROOF, R_PRM) is False
+
+
+@pytest.mark.parametrize("field", ("mask_commitment", "response_tail", "opening_response"))
+def test_hmc_verifier_takes_only_a_tuple_or_list(field) -> None:
+    proof = dataclasses.replace(H_PROOF, **{field: deque(getattr(H_PROOF, field))})
+    assert verify_hmc_relation(HK, S, H_REL, proof) is False
+    assert verify_hmc_relation(HK, S, deque(H_REL), H_PROOF) is False
+
+
+def test_commitment_equation_takes_only_a_tuple_or_list() -> None:
+    f0 = _honest_f0()
+    for index in range(4):
+        parts = [L_C, L_D.commitment, L_TAIL, L_Z]
+        parts[index] = deque(parts[index])
+        c_row, d_row, tail, z = parts
+        assert check_commitment_equation(LK, L_X, c_row, d_row, f0, tail, z) is False
+
+
+def test_protocol1_verifier_takes_only_a_tuple_or_list() -> None:
+    assert p1_verify(P_PROOF, comm=deque(P_COMM)) is False
+    assert p1_verify(P_PROOF, comm=[deque(row) for row in P_COMM]) is False
+    for field in ("commitment_e", "commitment_f", "response_zg", "responses_g", "response_zb"):
+        moved = dataclasses.replace(P_PROOF, **{field: deque(getattr(P_PROOF, field))})
+        assert p1_verify(moved) is False

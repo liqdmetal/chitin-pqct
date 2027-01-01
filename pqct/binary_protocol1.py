@@ -137,6 +137,8 @@ def derive_protocol1_challenge(
         raise Protocol1Error("invalid challenge inputs")
     if not statement or challenge_bound <= 0:
         raise Protocol1Error("invalid challenge inputs")
+    if not isinstance(statement, (bytes, bytearray)):
+        raise Protocol1Error("statement must be bytes")
     transcript = _frame(
         b"challenge-scalar-reference",
         statement,

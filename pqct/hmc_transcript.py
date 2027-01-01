@@ -60,6 +60,8 @@ def derive_hmc_challenge(
     """Derive a nonzero scalar toy challenge from a bound transcript."""
     if not statement:
         raise HMCTranscriptError("statement cannot be empty")
+    if not isinstance(statement, (bytes, bytearray)):
+        raise HMCTranscriptError("statement must be bytes")
     if len(relation_commitment) != key.ring_rows or len(mask_commitment) != key.ring_rows:
         raise HMCTranscriptError("commitment dimensions differ")
     digest = sha256(

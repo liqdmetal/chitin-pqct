@@ -93,6 +93,9 @@ def compute_response_tail(
     f_0 is deliberately OMITTED (Gao step 10/16): the cycle mask makes
     <d,2^k> = 0, so f_0 is recoverable by the verifier from the tail.
     """
+    # A dict is checked below by its keys but read by its values.
+    if not isinstance(columns, (tuple, list)):
+        raise LinearEquationError("columns must be a tuple or list")
     if len(columns) != len(mask.values):
         raise LinearEquationError("column/mask length mismatch")
     if any(not isinstance(column, int) or isinstance(column, bool) for column in columns):

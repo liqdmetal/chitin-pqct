@@ -87,6 +87,8 @@ class ToyVectorCommitmentKey:
             raise ValueError("modulus must be an integer")
         if not isinstance(self.randomness_generator, int) or isinstance(self.randomness_generator, bool):
             raise ValueError("randomness_generator must be an integer")
+        if not isinstance(self.generators, (tuple, list)):
+            raise ValueError("generators must be a tuple or list")
         if any(not isinstance(generator, int) or isinstance(generator, bool) for generator in self.generators):
             raise ValueError("generators must be integers")
         if len(self.generators) < 2:
@@ -114,6 +116,9 @@ class ToyVectorCommitmentKey:
         )
 
     def commit(self, message: Sequence[int], randomness: int) -> int:
+        # A set has no order: {2, -1, 0} was committed as another message.
+        if not isinstance(message, (tuple, list)):
+            raise TranscriptError("message must be a tuple or list")
         if len(message) != self.width:
             raise TranscriptError("message width mismatch")
         if any(not isinstance(coordinate, int) or isinstance(coordinate, bool) for coordinate in message):
@@ -143,6 +148,8 @@ def derive_challenge(
     """Derive an unbiased nonzero challenge in [1, q-1]."""
     if not statement:
         raise TranscriptError("statement context cannot be empty")
+    if not isinstance(statement, (bytes, bytearray)):
+        raise TranscriptError("statement must be bytes")
     if not 0 <= relation_commitment < key.modulus:
         raise TranscriptError("noncanonical relation commitment")
     if not 0 <= mask_commitment < key.modulus:
