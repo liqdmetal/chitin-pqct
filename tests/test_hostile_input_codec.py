@@ -67,7 +67,19 @@ def test_the_reader_refuses_input_that_is_not_bytes(data, name) -> None:
 def test_the_reader_refuses_a_read_length_that_is_not_an_integer(count) -> None:
     reader = _Reader(bytes(8))
     refused(lambda: reader.take(count),
-            f"read length must be an integer, got {count!r}")
+            f"read length must be an integer, got {type(count).__name__}")
+    assert reader.pos == 0
+
+
+def test_the_reader_refuses_a_length_or_width_too_wide_to_print() -> None:
+    """The refusal printed the value, so it failed as a bare ValueError."""
+    reader = _Reader(bytes(8))
+    refused(lambda: reader.take([10 ** 5000]),
+            "read length must be an integer, got list")
+    refused(lambda: reader.uint(-10 ** 5000),
+            "uint width must be a positive integer")
+    with pytest.raises(CodecError, match="positive integer, got -1; a field"):
+        reader.uint(-1)
     assert reader.pos == 0
 
 
@@ -151,6 +163,7 @@ def test_encode_element_refuses_what_is_not_a_ring_element(element, name) -> Non
         (b"", "bytes"),
         (b"ab", "bytes"),
         (bytearray(), "bytearray"),
+        (memoryview(b""), "memoryview"),
         ({}, "dict"),
         ({E: "x"}, "dict"),
     ),

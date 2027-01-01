@@ -68,7 +68,7 @@ def _members(collection, what: str) -> tuple:
     AttributeError, and a dict lost its values without a word. Anything that
     cannot be iterated is refused here rather than as a raw TypeError.
     """
-    if isinstance(collection, (str, bytes, bytearray, dict)):
+    if isinstance(collection, (str, bytes, bytearray, memoryview, dict)):
         raise CodecError(
             f"{what}, got {type(collection).__name__}")
     try:
@@ -124,7 +124,8 @@ class _Reader:
 
     def take(self, count: int) -> bytes:
         if type(count) is not int:
-            raise CodecError(f"read length must be an integer, got {count!r}")
+            raise CodecError(
+                f"read length must be an integer, got {type(count).__name__}")
         if count < 0:
             raise CodecError("negative read length")
         end = self.pos + count
@@ -177,6 +178,9 @@ class _Reader:
         `value.bit_length()` or from a decoded length -- gets a silent zero
         instead of a refusal.
         """
+        # A negative width too wide to print must not fail while it is refused.
+        if type(width) is int and width < -(1 << MAX_MODULUS_BITS):
+            raise CodecError("uint width must be a positive integer")
         if type(width) is not int or width < 1:
             raise CodecError(
                 f"uint width must be a positive integer, got {width!r}; a field "
