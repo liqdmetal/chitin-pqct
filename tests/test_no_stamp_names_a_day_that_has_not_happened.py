@@ -163,7 +163,9 @@ def test_control_a_mutated_date_in_the_current_text_is_caught():
     original = dates[0]
     # Built, never written as a literal: this file is tracked, so a literal
     # future date here would be caught by the guard above (it grades itself).
-    injected = "%d%s" % (int(day[:4]) + 73, "-01-01")
+    # The last day of this century, because the scanner reads no later one: a
+    # fixed number of years from today left its range when the year turned.
+    injected = "%s%s" % (day[:2], "99-12-31")
     mutated = text.replace(original, injected, 1)
     hits = future_stamps(mutated, day)
     assert hits, (
