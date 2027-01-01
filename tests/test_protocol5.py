@@ -256,6 +256,14 @@ class Protocol5SameModulusDiscriminationTests(unittest.TestCase):
         self.cheat = (
             SignedAmount(8192, 1), SignedAmount(8192, 1), SignedAmount(4095, -1),
         )
+        # 16383 + 16383 - 8188 = 24578 == 2q. The full bound
+        # omega_l1 * (2^k - 1) < q does not hold at k=14 (3 * 16383 > q), and
+        # is deliberately not enforced: the f_0 range gate is what refuses a
+        # weighted sum that is a nonzero multiple of q, and this is its second
+        # multiple.
+        self.cheat_2q = (
+            SignedAmount(16383, 1), SignedAmount(16383, 1), SignedAmount(8188, -1),
+        )
 
     def _p5_for(self, amounts):
         return protocol5_params_for_lambdas(
@@ -298,12 +306,27 @@ class Protocol5SameModulusDiscriminationTests(unittest.TestCase):
         deterministic: every other verifier gate that can be read without the
         witness still passes, and f0_in_range is the one that refuses.
         """
-        cols = build_balance_columns(self.cheat, self.k)
-        lambdas = tuple(amount.sign for amount in self.cheat)
-        p5 = self._p5_for(self.cheat)
+        self._assert_only_the_f0_gate_refuses(self.cheat, self.params.q)
+
+    def test_a_weighted_sum_of_twice_q_is_refused_by_the_same_gate(self):
+        """The second multiple of q, at amounts the full bound would exclude.
+
+        The verifier does not enforce omega_l1 * (2^k - 1) < q; this pins that
+        the f_0 gate still refuses W = 2q, and that the prover gives up.
+        """
+        self._assert_only_the_f0_gate_refuses(self.cheat_2q, 2 * self.params.q)
+        with self.assertRaises(Protocol5Error):
+            self._prove(self.cheat_2q, max_attempts=32)
+
+    def _assert_only_the_f0_gate_refuses(self, amounts, weighted_sum):
+        cols = build_balance_columns(amounts, self.k)
+        self.assertEqual(cols.weighted_sum, weighted_sum)
+        self.assertFalse(cols.conserved)
+        lambdas = tuple(amount.sign for amount in amounts)
+        p5 = self._p5_for(amounts)
         openings = []
         commitments = []
-        for index, amount in enumerate(self.cheat):
+        for index, amount in enumerate(amounts):
             opening = sample_box_ring_vector(
                 XofByteSource(self.seed + b"|cheat-rb|" + index.to_bytes(4, "big")),
                 self.params, self.m, p5.B,

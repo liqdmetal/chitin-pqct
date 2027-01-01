@@ -34,7 +34,7 @@ as a commitment-level, rejection-gated, verifier-private protocol run.
   f/z norms, x*C + D = Com((f_0,f_1..); z). Per-gate booleans exposed
   so failures are diagnosable, not just a bool.
 
-## Verified discrimination (15 tests, `tests/test_protocol5.py`)
+## Verified discrimination (16 tests, `tests/test_protocol5.py`)
 
 The soundness crux: a transaction that balances mod q but NOT over the
 integers must be rejected. The original two halves were tested at DIFFERENT
@@ -69,6 +69,14 @@ the f_0 range gate (`f0_in_range=False`) while its f and z norms pass; the
 commitment equation is not evaluated because the gate refuses first. The
 q=17 case above remains a prover-refusal check only and is not evidence of
 discrimination.
+
+The same gate refuses the second multiple of q (2027-01-01): +16383+16383-8188
+has weighted_sum = 24578 = 2q, its deterministic transcript fails only the
+f_0 range gate, and the prover refuses it within 32 attempts. At k=14 the full
+bound omega_l1 * (2^k - 1) < q does not hold, and it is deliberately not
+enforced: the f_0 gate is what refuses a weighted sum that is a nonzero
+multiple of q, and enforcing the bound would refuse this very fixture. No
+soundness theorem is claimed for such a profile beyond what the gate refuses.
 
 Also tested: ring cycle-mask weighted-sum == 0, reproducibility from
 seed, Fiat-Shamir challenge derivation when verifier gets no explicit x,

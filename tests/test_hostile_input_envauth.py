@@ -18,13 +18,12 @@ The rule pinned here is the one each module already states for itself:
 Controls sit beside the refusals, so a guard that refused everything would
 fail here too.
 
-NOT PINNED HERE. `tests/test_no_production_caller_claims.py` counts the call
-sites of four names in the test package, and that figure is evidence for a
-documented sentence, so this file calls none of the four. For the three that
-changed besides `address_for`, the rules are pinned where they are decided:
-`_unreadable` for the replay guard, `_require_spend_types` and `_members` for
-`NoteRegistry.authorize_spend`, `_signed_ids` for the signed message. That the
-four entry points consult them is NOT pinned here.
+THE FOUR COUNTED ENTRY POINTS. `tests/test_no_production_caller_claims.py`
+counts the call sites of `check_and_record`, `authorize_spend`, `address_for`
+and `authorization_message` in the test package. The rules are pinned where
+they are decided (`_unreadable`, `_require_spend_types`, `_members`,
+`_signed_ids`), and the last section of this file pins that the four entry
+points consult them; the calls it adds are recorded in that census.
 """
 from __future__ import annotations
 
@@ -569,3 +568,66 @@ def test_payload_refuses_a_field_that_is_not_bytes(sealed):
         for value in ("a" * len(real), list(real), bytearray(real), None):
             with pytest.raises(recovery.RecoveryError, match=reason):
                 dataclasses.replace(payload, **{field: value})
+
+# --------------------------------------------------------------------------
+# the four counted entry points consult their helpers
+# --------------------------------------------------------------------------
+
+def test_check_and_record_returns_the_refusals_of_its_helper():
+    guard = tx_envelope.ReplayGuard()
+    assert guard.check_and_record(None, 5) == (False, "not a transaction envelope")
+    assert guard.check_and_record(_envelope(), "5") == (
+        False, "current_height must be an integer")
+    assert guard.check_and_record(_envelope(), True) == (
+        False, "current_height must be an integer")
+    assert guard.seen == set()
+
+
+def test_check_and_record_refuses_a_height_too_wide_to_print():
+    """Past 4,300 digits str() of an int raises ValueError; the reason counts bits."""
+    guard = tx_envelope.ReplayGuard()
+    ok, reason = guard.check_and_record(_envelope(), 2 ** 20000)
+    assert not ok
+    assert reason == "expired: height of 20001 bits > expiry 10"
+    assert guard.seen == set()
+
+
+def test_control_check_and_record_still_records_a_well_typed_envelope():
+    guard = tx_envelope.ReplayGuard()
+    ok, _reason = guard.check_and_record(_envelope(), 5)
+    assert ok and guard.seen == {(b"chain", 1)}
+
+
+def test_authorize_spend_returns_the_refusals_of_its_helpers():
+    registry = NoteRegistry()
+    assert registry.authorize_spend(
+        statement=None, spent_note_ids=(), created_notes=(), signatures=(),
+    ) == (False, "statement must be bytes")
+    assert registry.authorize_spend(
+        statement=b"s", spent_note_ids=5, created_notes=(), signatures=(),
+    ) == (False, "spent note ids must be iterable")
+
+
+def test_authorization_message_raises_the_refusals_of_its_helpers():
+    with pytest.raises(AuthorizationError, match="statement must be bytes"):
+        authorization.authorization_message(
+            statement="text", spent_note_ids=(), created_note_ids=())
+    with pytest.raises(AuthorizationError, match="note id must be bytes"):
+        authorization.authorization_message(
+            statement=b"s", spent_note_ids=("id",), created_note_ids=())
+    assert len(authorization.authorization_message(
+        statement=b"s", spent_note_ids=(b"id",), created_note_ids=())) == 32
+
+
+@pytest.mark.parametrize("value", ["text", None, 5, [1, 2]],
+                         ids=lambda v: type(v).__name__)
+def test_address_for_refuses_a_public_key_that_is_not_bytes(value):
+    with pytest.raises(AuthorizationError, match="public key must be bytes"):
+        authorization.address_for(value)
+
+
+def test_control_address_for_gives_a_bytearray_the_address_of_its_bytes():
+    key = bytes(range(32))
+    address = authorization.address_for(key)
+    assert authorization.address_for(bytearray(key)) == address
+    assert type(address) is bytes and len(address) == 20

@@ -139,11 +139,22 @@ DOCUMENTED_PRODUCTION_SITES = {
 #: `authorization_message` (one in the loop against a second implementation,
 #: two in the statement re-grouping arm, one to build the message the spent-
 #: output arm signs). NO call was added to production code.
+#:
+#: `check_and_record` moved 29 -> 34, `authorize_spend` 14 -> 16, `address_for`
+#: 2 -> 5 and `authorization_message` 13 -> 16 on 2027-01-01, and the delta is
+#: recorded for the same reason. tests/test_hostile_input_envauth.py, which had
+#: pinned the type rules only in the helpers, now pins that the four entry points
+#: consult them: five `check_and_record` (three unreadable pairs, the height too
+#: wide to print, and a well-typed control), two `authorize_spend` (a statement
+#: and a spent-id collection of the wrong type), three `address_for` (the
+#: refusal arm and the bytes-versus-bytearray control) and three
+#: `authorization_message` (two refusals and a control). NO call was added to
+#: production code.
 DOCUMENTED_TEST_CALLERS = {
-    "check_and_record": 29,
-    "authorize_spend": 14,
-    "address_for": 2,
-    "authorization_message": 13,
+    "check_and_record": 34,
+    "authorize_spend": 16,
+    "address_for": 5,
+    "authorization_message": 16,
 }
 
 #: `address_for`'s own documentation says it is reachable only from
