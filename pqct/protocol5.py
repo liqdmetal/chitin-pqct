@@ -38,6 +38,7 @@ from .ring_challenge import (
     derive_ring_challenge,
 )
 from .ring_commitment import EncodingError, RingElement
+from .ring_commitment import ToyParameters
 
 
 class Protocol5Error(ValueError):
@@ -78,6 +79,15 @@ def _is_ring_vector(values) -> bool:
     return isinstance(values, (tuple, list)) and all(
         isinstance(value, RingElement) for value in values
     )
+
+
+def _ring_rows(rows) -> tuple | None:
+    """Rows of ring elements, read once as tuples; None for anything else."""
+    try:
+        rows = tuple(tuple(row) for row in rows)
+    except TypeError:
+        return None
+    return rows if all(_is_ring_vector(row) for row in rows) else None
 
 
 def _require_int_lambdas(values) -> None:
@@ -294,9 +304,10 @@ def derive_protocol5_challenge(
         raise Protocol5Error("statement must be bytes")
     if not isinstance(p5, Protocol5Parameters):
         raise Protocol5Error("p5 must be a Protocol5Parameters")
-    if not isinstance(bit_commitments, (tuple, list)) or not all(
-        _is_ring_vector(row) for row in bit_commitments
-    ):
+    if not isinstance(ring_params, ToyParameters):
+        raise Protocol5Error("ring_params must be ToyParameters")
+    bit_commitments = _ring_rows(bit_commitments)
+    if bit_commitments is None:
         raise Protocol5Error("B_i must be ring elements")
     if not _is_ring_vector(commitment_d):
         raise Protocol5Error("D must be ring elements")
@@ -333,9 +344,9 @@ def protocol5_params_for_lambdas(
     """
     if not lambdas:
         raise Protocol5Error("lambda vector cannot be empty")
+    _require_int_lambdas(lambdas)
     if any(value == 0 for value in lambdas):
         raise Protocol5Error("lambda entries must be nonzero")
-    _require_int_lambdas(lambdas)
     return Protocol5Parameters.from_research_bounds(
         p=p, w=w, k=k, B=B, m=m, d=d, phi2=phi2, phi3=phi3,
         sign_max=compute_sign_max(lambdas),
@@ -397,6 +408,8 @@ def verify_linear_equation(
         raise Protocol5Error("statement must be bytes")
     if len(statement) == 0:
         raise Protocol5Error("statement cannot be empty")
+    if not isinstance(key_c, HMCKey):
+        raise Protocol5Error("key_c must be an HMCKey")
     if not isinstance(p5, Protocol5Parameters):
         raise Protocol5Error("p5 must be a Protocol5Parameters")
     if not isinstance(proof, Protocol5Proof):
@@ -407,9 +420,8 @@ def verify_linear_equation(
         and _is_ring_vector(proof.response_z)
     ):
         raise Protocol5Error("proof fields must be tuples of ring elements")
-    if not isinstance(bit_commitments, (tuple, list)) or not all(
-        _is_ring_vector(row) for row in bit_commitments
-    ):
+    bit_commitments = _ring_rows(bit_commitments)
+    if bit_commitments is None:
         raise Protocol5Error("B_i must be ring elements")
     if not isinstance(lambdas, (tuple, list)) or any(
         not _is_int(value) for value in lambdas
@@ -429,11 +441,12 @@ def verify_linear_equation(
         raise Protocol5Error("p5.account_count does not match lambda count")
     if any(lam == 0 for lam in lambdas):
         raise Protocol5Error("lambda entries must be nonzero")
-    # C = sum lambda_i * B_i is formed mod q, so a lambda outside the centered
-    # range is silently replaced by its residue: a multiple of q vanishes and
-    # the equation then holds for any commitments.
-    if any(abs(lam) > params.q // 2 for lam in lambdas):
-        raise Protocol5Error("lambdas must lie in the centered range of q")
+    # C = sum lambda_i * B_i is formed mod q, so a bit column sum lambda_i*b_ij
+    # past the centered range wraps: with lambdas that are, or add up to, a
+    # multiple of q, C can vanish and a proof of nothing then verifies.
+    # omega_l1 bounds every column, so this keeps each column exact over Z.
+    if p5.omega_l1 > params.q // 2:
+        raise Protocol5Error("lambda vector can wrap modulo q")
     if key_c.message_width != p5.k:
         raise Protocol5Error("HMC message width must equal k")
     if key_c.randomness_width != p5.m:
@@ -547,6 +560,8 @@ def prove_linear_equation(
         raise Protocol5Error("max_attempts must be an integer")
     if not _is_int(bit_width):
         raise Protocol5Error("bit_width must be an integer")
+    if not isinstance(key, HMCKey):
+        raise Protocol5Error("key must be an HMCKey")
     if not isinstance(p5, Protocol5Parameters):
         raise Protocol5Error("p5 must be a Protocol5Parameters")
     if not seed or not statement:
@@ -568,14 +583,18 @@ def prove_linear_equation(
         # The verifier's bounds come from p5; masking at any other width
         # returns a proof whose zero-knowledge margin is not the declared one.
         raise Protocol5Error("phi2 and phi3 must equal the parameter set's")
-    if not isinstance(amounts, (tuple, list)):
-        raise Protocol5Error("amounts must be a sequence of signed amounts")
+    try:
+        iter(amounts)
+    except TypeError:
+        raise Protocol5Error("amounts must be a sequence of signed amounts") from None
 
     signed = tuple(amounts)
     try:
         columns = build_balance_columns(signed, bit_width)
     except BalanceCompositionError as error:
         raise Protocol5Error(str(error)) from error
+    except TypeError as error:
+        raise Protocol5Error(f"malformed signed amount: {error}") from error
     lambdas = tuple(amount.sign for amount in signed)
     if p5.omega_l1 != sum(abs(value) for value in lambdas):
         raise Protocol5Error("p5.omega_l1 does not match the amount signs")
@@ -588,9 +607,8 @@ def prove_linear_equation(
     z_profile = FiniteDiscreteGaussian(phi2 * t2_prime, _tail_for_sigma(phi2 * t2_prime))
 
     if openings_override is not None:
-        if not isinstance(openings_override, (tuple, list)) or not all(
-            _is_ring_vector(row) for row in openings_override
-        ):
+        openings_override = _ring_rows(openings_override)
+        if openings_override is None:
             raise Protocol5Error("override openings must be ring elements")
     fixed_openings = None
     if openings_override is not None:

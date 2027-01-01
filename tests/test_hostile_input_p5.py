@@ -221,6 +221,20 @@ def test_verify_and_prove_refuse_a_parameter_set_of_the_wrong_type(p5) -> None:
     prove_refuses("p5 must be a Protocol5Parameters", p5=p5)
 
 
+@pytest.mark.parametrize("key", (None, 5, P5))
+def test_verify_and_prove_refuse_a_key_of_the_wrong_type(key) -> None:
+    verify_refuses("key_c must be an HMCKey", key_c=key)
+    prove_refuses("key must be an HMCKey", key=key)
+
+
+def test_control_commitments_amounts_and_openings_may_come_from_a_generator() -> None:
+    h = honest()
+    assert verify(bit_commitments=(row for row in h.bit_commitments)).accepted
+    assert prove(amounts=(amount for amount in AMOUNTS)).proof == h.proof
+    fixed = prove(openings_override=((Z,), (Z,)))
+    assert prove(openings_override=(row for row in ((Z,), (Z,)))).proof == fixed.proof
+
+
 # ---- an empty or non-bytes statement ---------------------------------------
 
 def test_verify_refuses_an_empty_statement() -> None:
@@ -235,6 +249,7 @@ def test_verify_refuses_a_statement_that_is_not_bytes(statement) -> None:
 def test_control_the_prover_still_refuses_an_empty_seed_or_statement() -> None:
     prove_refuses("seed and statement cannot be empty", statement=b"")
     prove_refuses("seed and statement cannot be empty", seed=b"")
+    prove_refuses("amount must be a SignedAmount, got NoneType", amounts=(None, None))
 
 
 # ---- lambdas the builder refuses, or that wrap modulo q ---------------------
@@ -268,29 +283,43 @@ def mask_only_forgery() -> dict:
 @pytest.mark.parametrize("lambdas", ((Q, Q), (Q, -2 * Q), (-Q, Q)))
 def test_verify_refuses_lambdas_that_vanish_modulo_q(lambdas) -> None:
     verify_refuses(
-        "lambdas must lie in the centered range of q",
+        "lambda vector can wrap modulo q",
         lambdas=lambdas, p5=protocol5_params_for_lambdas(lambdas, **KW),
         **mask_only_forgery(),
+    )
+
+
+@pytest.mark.parametrize(
+    "lambdas", ((6144, 6144, 1), (-6144, -6144, -1), (4096, 4096, 4097), (6145, 6144))
+)
+def test_verify_refuses_lambdas_that_only_together_add_up_to_q(lambdas) -> None:
+    """Each entry is its own residue, but one commitment repeated sums to q*B = 0."""
+    assert abs(sum(lambdas)) == Q and max(map(abs, lambdas)) <= Q // 2 + 1
+    forged = mask_only_forgery()
+    forged["bit_commitments"] = (KEY.commit(bits(5), (Z,)),) * len(lambdas)
+    verify_refuses(
+        "lambda vector can wrap modulo q",
+        lambdas=lambdas, p5=protocol5_params_for_lambdas(lambdas, **KW), **forged,
     )
 
 
 @pytest.mark.parametrize("lambdas", ((1 + Q, -1), (1, -1 - Q)))
 def test_verify_refuses_lambdas_congruent_to_the_honest_ones(lambdas) -> None:
     verify_refuses(
-        "lambdas must lie in the centered range of q",
+        "lambda vector can wrap modulo q",
         lambdas=lambdas, p5=protocol5_params_for_lambdas(lambdas, **KW),
     )
 
 
-def test_verify_refuses_a_lambda_one_past_the_centered_range() -> None:
+def test_verify_refuses_a_lambda_vector_one_past_the_centered_range() -> None:
     half = Q // 2
-    for lambdas in ((half + 1, -1), (1, -half - 1)):
+    for lambdas in ((half, -1), (1, -half), (-half, -1)):
         verify_refuses(
-            "lambdas must lie in the centered range of q",
+            "lambda vector can wrap modulo q",
             lambdas=lambdas, p5=protocol5_params_for_lambdas(lambdas, **KW),
         )
-    # The end values are their own residues: read, and the proof then fails.
-    for lambdas in ((half, -1), (1, -half)):
+    # One less and no column can wrap: it is read, and the proof then fails.
+    for lambdas in ((half - 1, -1), (1, 1 - half)):
         result = verify(lambdas=lambdas, p5=protocol5_params_for_lambdas(lambdas, **KW))
         assert not result.accepted and not result.commitment_equation_ok
 
@@ -451,6 +480,10 @@ def test_prove_refuses_a_phi_that_is_not_a_finite_decimal(over) -> None:
         ({"bit_width": 5.0}, "bit_width must be an integer"),
         ({"amounts": None}, "amounts must be a sequence of signed amounts"),
         ({"amounts": 5}, "amounts must be a sequence of signed amounts"),
+        ({"amounts": (SignedAmount(True, 1), SignedAmount(5, -1))},
+         "malformed signed amount: value must be an integer"),
+        ({"amounts": (SignedAmount("5", 1), SignedAmount(5, -1))},
+         "malformed signed amount: value must be an integer"),
         ({"openings_override": ((Z,), (None,))}, "override openings must be ring elements"),
         ({"openings_override": 5}, "override openings must be ring elements"),
         ({"openings_override": ((Z,), 5)}, "override openings must be ring elements"),
@@ -484,7 +517,8 @@ def test_compute_t3_refuses_an_empty_sign_vector(signs) -> None:
 
 
 @pytest.mark.parametrize(
-    "signs", ((NAN,), ("a",), (1.5, -1), (True, True), (Decimal("0.1"),), (Decimal("NaN"),))
+    "signs", ((NAN,), ("a",), (1.5, -1), (True, True), (Decimal("0.1"),), (Decimal("NaN"),),
+             (Decimal("sNaN"),), (0.0,))
 )
 def test_the_lambda_helpers_and_the_builder_refuse_entries_that_are_not_integers(signs) -> None:
     for call in (
@@ -497,9 +531,10 @@ def test_the_lambda_helpers_and_the_builder_refuse_entries_that_are_not_integers
         assert str(caught.value) == "lambdas must be integers"
 
 
-def test_the_builder_refuses_bytes_read_as_lambdas() -> None:
+@pytest.mark.parametrize("lambdas", (b"x", 5, {1: 1, -1: 1}))
+def test_the_builder_refuses_what_is_not_a_sequence_of_lambdas(lambdas) -> None:
     with pytest.raises(Protocol5Error) as caught:
-        protocol5_params_for_lambdas(b"x", **KW)
+        protocol5_params_for_lambdas(lambdas, **KW)
     assert str(caught.value) == "lambdas must be a sequence of integers"
 
 
@@ -519,7 +554,7 @@ def test_the_cycle_mask_refuses_what_is_not_ring_elements(tail) -> None:
     assert str(caught.value) == "sampled mask must be ring elements"
 
 
-@pytest.mark.parametrize("mask", (5, None, (Z, None), (Z, 5), "ab"))
+@pytest.mark.parametrize("mask", (5, (Z, None), (Z, 5), "ab"))
 def test_the_mask_sum_check_answers_false_for_what_is_not_ring_elements(mask) -> None:
     assert ring_cycle_mask_weighted_sum_is_zero(mask) is False
 
@@ -533,6 +568,9 @@ def test_the_challenge_derivation_refuses_wrong_typed_parts() -> None:
     assert derive_protocol5_challenge(**good) == h.challenge_x
     for over, message in (
         ({"p5": None}, "p5 must be a Protocol5Parameters"),
+        ({"ring_params": None}, "ring_params must be ToyParameters"),
+        ({"ring_params": 5, "bit_commitments": (), "commitment_d": ()},
+         "ring_params must be ToyParameters"),
         ({"bit_commitments": ((None,),)}, "B_i must be ring elements"),
         ({"bit_commitments": None}, "B_i must be ring elements"),
         ({"commitment_d": (None,)}, "D must be ring elements"),
@@ -558,6 +596,7 @@ def test_control_the_helpers_still_answer_for_honest_input() -> None:
     assert ring_cycle_mask_weighted_sum_is_zero(list(mask)) is True
     assert ring_cycle_mask_weighted_sum_is_zero(mask[:-1]) is False
     assert ring_cycle_mask_weighted_sum_is_zero(()) is False
+    assert ring_cycle_mask_weighted_sum_is_zero(None) is False
     with pytest.raises(Protocol5Error) as caught:
         protocol5_params_for_lambdas(None, **KW)
     assert str(caught.value) == "lambda vector cannot be empty"
@@ -602,10 +641,13 @@ def run_transaction_verifier(public):
 
 
 def test_control_the_honest_transaction_still_verifies() -> None:
-    assert run_transaction_verifier(public_transaction()[3]).accepted is True
+    public = public_transaction()[3]
+    assert run_transaction_verifier(public).accepted is True
+    no_z = replace(public, conservation=replace(public.conservation, response_z=None))
+    assert run_transaction_verifier(no_z).accepted is False
 
 
-@pytest.mark.parametrize("which", ("tail_none", "d_int", "z_coefficients", "none", "z_none"))
+@pytest.mark.parametrize("which", ("tail_none", "d_int", "z_coefficients", "none"))
 def test_the_transaction_verifier_rejects_a_malformed_conservation_proof(which) -> None:
     public = public_transaction()[3]
     c = public.conservation
@@ -614,7 +656,6 @@ def test_the_transaction_verifier_rejects_a_malformed_conservation_proof(which) 
         "d_int": replace(c, commitment_d=c.commitment_d[:-1] + (5,)),
         "z_coefficients": replace(c, response_z=(c.response_z[0].coeffs,)),
         "none": None,
-        "z_none": replace(c, response_z=None),
     }[which]
     assert run_transaction_verifier(replace(public, conservation=hostile)).accepted is False
 
