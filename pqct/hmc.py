@@ -133,6 +133,13 @@ class HMCKey:
         return _add_vectors(_mat_vec(self.G_r, randomness), _mat_vec(self.G_m, message))
 
     def encode(self) -> bytes:
+        # decode_header refuses every dimension above MAX_RING_ROWS, so bytes
+        # written past it could never be read back.
+        for name in ("ring_rows", "randomness_width", "message_width"):
+            value = getattr(self, name)
+            if not 1 <= value <= MAX_RING_ROWS:
+                raise HMCError(
+                    f"{name}={value} exceeds the wire ceiling of {MAX_RING_ROWS}")
         width = (self.params.q.bit_length() + 7) // 8
         header = (
             b"PQCT-HMC-V2"

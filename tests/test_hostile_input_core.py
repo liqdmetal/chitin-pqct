@@ -562,3 +562,27 @@ def test_control_decode_header_still_reads_what_encode_writes() -> None:
         read = decode_header(key.encode())
         assert (read["n"], read["q"], read["k"]) == (params.n, params.q, params.k)
         assert read["ring_rows"] == params.n
+
+# ---- the encoder writes only what the decoder reads ---------------------------
+
+def _key_with(rows, randomness=1, message=1):
+    # The generator refuses these sizes itself, so the key is made by replacing
+    # the matrices of a real one. That also adds no HMCKey construction site
+    # to the census in tests/test_hmckey_site_count.py.
+    return dataclasses.replace(KEY, G_r=((ZERO,) * randomness,) * rows,
+                               G_m=((ZERO,) * message,) * rows)
+
+
+@pytest.mark.parametrize("field, shape", (
+    ("ring_rows", (65, 1, 1)), ("randomness_width", (1, 65, 1)),
+    ("message_width", (1, 1, 65)),
+))
+def test_encode_refuses_a_dimension_past_the_wire_ceiling(field, shape) -> None:
+    """The encoder used to write these bytes, and decode_header refused them."""
+    message = refusal(HMCError, lambda: _key_with(*shape).encode())
+    assert message == f"{field}=65 exceeds the wire ceiling of 64"
+
+
+def test_control_a_key_at_the_ceiling_round_trips() -> None:
+    header = decode_header(_key_with(64, 64, 64).encode())
+    assert (header["ring_rows"], header["randomness_width"], header["message_width"]) == (64, 64, 64)

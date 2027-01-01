@@ -92,7 +92,7 @@ measured: by AST over `pqct/*.py` with import aliases resolved, `hashlib` 24,
 |---|---|---|
 | `hashlib.shake_256` | 16 | `authorization.py:138,237,258`, `challenge.py:126`, `experimental_node.py:49,53`, `gaussian.py:200`, `matrix_generation.py:27`, `protocol1_sampling.py:62`, `recovery.py:233`, `ring_challenge.py:94,107`, `tx_envelope.py:144,177`, `zeta_grinding.py:91,97` |
 | `hashlib.sha256` | 6 | `binary_hmc.py:121`, `binary_protocol1.py:149`, `hmc_transcript.py:67`, `reduced_transcript.py:163`, `ring_commitment.py:316`, `shvzk_empirical_stats.py:85` |
-| `hashlib.sha3_256` | 2 | `public_transaction.py:126,138` |
+| `hashlib.sha3_256` | 2 | `public_transaction.py:133,145` |
 | `secrets.randbelow` | 1 | `reduced_transcript.py:34` |
 
 A CENSUS IS ONLY AS GOOD AS ITS BINDING FORMS, and the first draft of this table

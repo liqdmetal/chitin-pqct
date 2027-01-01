@@ -19,7 +19,8 @@ from .hmc import HMCKey
 from .protocol1_sampled import SampledProtocol1Result, prove_protocol1_ring_sampled
 from .protocol1_sampling import Protocol1DistributionParameters
 from .protocol5 import Protocol5Error, Protocol5Parameters, Protocol5Result, Protocol5Proof
-from .protocol5 import lambdas_can_wrap, prove_linear_equation, verify_linear_equation
+from .protocol5 import (lambdas_can_wrap, masking_tails, modulus_is_prime,
+                        prove_linear_equation, verify_linear_equation)
 from .ring_commitment import RingElement
 
 
@@ -344,6 +345,15 @@ def prove_transaction(
         )
     if lambdas_can_wrap(sum(abs(amount.sign) for amount in signed), params.q):
         raise TransactionProofError("lambda vector can wrap modulo q")
+    if not modulus_is_prime(params.q):
+        raise TransactionProofError("ring modulus q must be prime")
+    try:
+        # Before any binary proof is made: a width the sampler refuses would
+        # otherwise surface only after all of them.
+        masking_tails(p5, tuple(amount.sign for amount in signed), phi2, phi3)
+    except Protocol5Error as error:
+        raise TransactionProofError(
+            f"Protocol 5 conservation proof failed: {error}") from error
 
     from .protocol1_sampling import XofByteSource, sample_box_ring_vector
     from .relations import decompose_unsigned

@@ -18,6 +18,7 @@ from .linear_equation_transcript import (
     reconstruct_f0_over_integers,
 )
 from .paper_bounds import gamma_le
+from .parameterization import _MR_EXACT_BELOW, _is_prime
 from .protocol1_sampling import (
     FiniteDiscreteGaussian,
     Protocol1DistributionParameters,
@@ -29,6 +30,7 @@ from .protocol1_sampling import (
     sample_box_ring_vector,
     sample_gaussian_ring_vector,
     tail_for_sigma,
+    MAX_GAUSSIAN_TAIL,
 )
 from .relations import decompose_unsigned
 from .ring_challenge import (
@@ -82,6 +84,52 @@ def lambdas_can_wrap(omega_l1: int, q: int) -> bool:
     modulo a composite q a smaller lambda can still be a zero divisor.
     """
     return omega_l1 > q // 2
+
+
+def modulus_is_prime(q) -> bool:
+    """Whether q is a prime, so that the bound above is enough.
+
+    Modulo a composite q a lambda within the bound can still be a zero divisor:
+    at q = 12321 = 111**2 the lambdas (3, -3) and commitments whose
+    coefficients are multiples of 4107 give C = 0, and a proof built from the
+    mask alone verified. Primality is exact below _MR_EXACT_BELOW; a larger q
+    is refused rather than guessed prime.
+    """
+    return type(q) is int and q < _MR_EXACT_BELOW and _is_prime(q)
+
+
+#: No integer field, slack or bound of a parameter set may reach 10**100 in
+#: magnitude, nor a nonzero Decimal fall below 10**-100. Real profiles stay far
+#: inside; past it the products below leave the decimal exponent range and
+#: raise decimal.Overflow instead of a refusal.
+_MAGNITUDE_DIGITS = 100
+
+
+def _is_moderate(value) -> bool:
+    """A finite Decimal or exact int whose size the arithmetic here can hold."""
+    if type(value) is int:
+        return -10 ** _MAGNITUDE_DIGITS < value < 10 ** _MAGNITUDE_DIGITS
+    return value == 0 or -_MAGNITUDE_DIGITS <= value.adjusted() < _MAGNITUDE_DIGITS
+
+
+def masking_tails(p5, lambdas, phi2, phi3):
+    """The (width, tail) of the two masking Gaussians the prover would build.
+
+    Refuses a width whose table the sampler does not build, before any table
+    or any proof work is started.
+    """
+    try:
+        widths = (phi3 * compute_t3(lambdas, p5.p, p5.w, p5.k), phi2 * p5.t2_prime)
+        tails = tuple(_tail_for_sigma(width) for width in widths)
+    except (SamplingError, ArithmeticError, TypeError, ValueError) as error:
+        if isinstance(error, Protocol5Error):
+            raise
+        raise Protocol5Error(f"masking width cannot be computed: {error}") from error
+    if max(tails) > MAX_GAUSSIAN_TAIL:
+        raise Protocol5Error(
+            f"phi2 or phi3 needs a masking table of {max(tails)} points, more "
+            f"than the {MAX_GAUSSIAN_TAIL} the sampler builds")
+    return tuple(zip(widths, tails))
 
 
 def _is_finite_number(value) -> bool:
@@ -233,6 +281,10 @@ class Protocol5Parameters:
             # them and switches the verifier's norm gate off.
             if not _is_finite_number(getattr(self, name)):
                 raise Protocol5Error(f"{name} must be a finite Decimal")
+        for name in ("p", "w", "k", "B", "m", "d", "omega_l1", "account_count",
+                     "phi2", "phi3", "f_bound", "z_bound"):
+            if not _is_moderate(getattr(self, name)):
+                raise Protocol5Error(f"{name} is outside the range a parameter set can hold")
         if not isinstance(self.challenge_domain, bytes) or not self.challenge_domain:
             raise Protocol5Error("challenge_domain must be non-empty bytes")
         if min(self.p, self.w, self.k, self.B, self.m, self.d) <= 0:
@@ -292,6 +344,13 @@ class Protocol5Parameters:
         for name, value in (("phi2", phi2), ("phi3", phi3)):
             if not _is_finite_number(value):
                 raise Protocol5Error(f"{name} must be a finite Decimal")
+        for name, value in (
+            ("p", p), ("w", w), ("k", k), ("B", B), ("m", m), ("d", d),
+            ("sign_max", sign_max), ("omega_l1", omega_l1),
+            ("account_count", account_count), ("phi2", phi2), ("phi3", phi3),
+        ):
+            if not _is_moderate(value):
+                raise Protocol5Error(f"{name} is outside the range a parameter set can hold")
         # Refused here, before the square roots below see a negative number.
         if min(p, w, k, B, m, d) <= 0:
             raise Protocol5Error("Protocol 5 dimensions must be positive")
@@ -459,6 +518,8 @@ def verify_linear_equation(
         raise Protocol5Error("lambda entries must be nonzero")
     if lambdas_can_wrap(p5.omega_l1, params.q):
         raise Protocol5Error("lambda vector can wrap modulo q")
+    if not modulus_is_prime(params.q):
+        raise Protocol5Error("ring modulus q must be prime")
     if key_c.message_width != p5.k:
         raise Protocol5Error("HMC message width must equal k")
     if key_c.randomness_width != p5.m:
@@ -615,11 +676,17 @@ def prove_linear_equation(
     if lambdas_can_wrap(p5.omega_l1, params.q):
         # The verifier refuses it, so every attempt would be wasted.
         raise Protocol5Error("lambda vector can wrap modulo q")
+    if not modulus_is_prime(params.q):
+        raise Protocol5Error("ring modulus q must be prime")
     t3 = compute_t3(lambdas, p5.p, p5.w, p5.k)
     t2_prime = p5.t2_prime
 
-    f_profile = FiniteDiscreteGaussian(phi3 * t3, _tail_for_sigma(phi3 * t3))
-    z_profile = FiniteDiscreteGaussian(phi2 * t2_prime, _tail_for_sigma(phi2 * t2_prime))
+    (f_sigma, f_tail), (z_sigma, z_tail) = masking_tails(p5, lambdas, phi2, phi3)
+    try:
+        f_profile = FiniteDiscreteGaussian(f_sigma, f_tail)
+        z_profile = FiniteDiscreteGaussian(z_sigma, z_tail)
+    except SamplingError as error:
+        raise Protocol5Error(f"masking distribution refused: {error}") from error
 
     if openings_override is not None:
         openings_override = _ring_rows(openings_override)

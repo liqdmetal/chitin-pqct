@@ -217,6 +217,9 @@ class RingProtocol1Parameters:
         # cannot escape as InvalidOperation.
         for name in ("g_bound", "zg_bound", "zb_bound"):
             _finite_positive(getattr(self, name), name)
+        if type(self.max_vectors) is not int:
+            # 1.5 passed the range check below, and "2" or None left as TypeError.
+            raise RingProtocol1Error("max_vectors must be an integer")
         if not 1 <= self.max_vectors <= 2:
             raise RingProtocol1Error("Gao Theorem 1 reference path supports S <= 2")
         if not self.challenge_domain or len(self.challenge_domain) > 220:

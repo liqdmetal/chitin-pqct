@@ -16,7 +16,11 @@ from decimal import Decimal
 import pytest
 
 from pqct.balance_composition import SignedAmount
-from pqct.binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof
+from pqct.binary_protocol1_ring import (
+    RingProtocol1Error,
+    RingProtocol1Parameters,
+    RingProtocol1Proof,
+)
 from pqct.matrix_generation import generate_hmc_key
 from pqct.protocol1_sampling import Protocol1DistributionParameters
 from pqct.protocol5 import Protocol5Proof, protocol5_params_for_lambdas
@@ -802,3 +806,65 @@ def test_the_transaction_prover_names_an_integer_subclass_at_once():
         prove_transaction(**{**BASE, "bit_width": SubInt(K)})
     with pytest.raises(TransactionProofError, match="^phi2 and phi3 must equal the slack"):
         prove_transaction(**{**BASE, "phi2": SubInt(4)})
+
+# ---- the ring modulus must be prime -----------------------------------------
+
+COMPOSITE = ToyParameters(n=8, q=12321, k=1)  # 111 ** 2: 3 is a zero divisor
+COMPOSITE_KEY = generate_hmc_key(b"hostile-tx|composite", COMPOSITE, 1, K)
+
+
+def test_prove_transaction_refuses_a_composite_modulus() -> None:
+    with pytest.raises(TransactionProofError) as caught:
+        prove_transaction(**{**BASE, "key": COMPOSITE_KEY})
+    assert str(caught.value) == "ring modulus q must be prime"
+
+
+def test_the_profile_refuses_a_composite_modulus() -> None:
+    with pytest.raises(ValueError) as caught:
+        config(key=COMPOSITE_KEY)
+    assert str(caught.value) == "profile ring modulus must be prime"
+
+
+# ---- a masking width the sampler cannot build ---------------------------------
+
+WIDE = Decimal(10 ** 9)
+
+
+def test_prove_transaction_refuses_a_wide_phi_before_any_binary_proof() -> None:
+    """The conservation half used to build its table after every binary proof,
+    and the table never finished. The refusal now comes first, in seconds."""
+    wide = protocol5_params_for_lambdas(
+        SIGNS, p=2, w=4, k=K, B=1, m=1, d=8, phi2=WIDE, phi3=WIDE)
+    with pytest.raises(TransactionProofError) as caught:
+        bounded(5, lambda: prove_transaction(**{**BASE, "p5": wide, "phi2": WIDE, "phi3": WIDE}))
+    message = str(caught.value)
+    assert message.startswith("Protocol 5 conservation proof failed: ")
+    assert "needs a masking table of" in message
+
+
+# ---- a bound too large for the profile id ------------------------------------
+
+@pytest.mark.parametrize("value", ("1E+999999999999999999", "1E+200", "1E-200"))
+@pytest.mark.parametrize("name", ("f_bound", "z_bound"))
+def test_the_profile_refuses_a_bound_outside_its_printable_range(name, value) -> None:
+    """The profile id of 1E+999999999999999999 raised decimal.Overflow, and so
+    did decode_transaction, which builds the profile."""
+    with pytest.raises(ValueError) as caught:
+        config(**with_bound(name, Decimal(value))).profile_id
+    assert str(caught.value) == "profile bounds must lie between 10**-100 and 10**100"
+
+
+# ---- RingProtocol1Parameters.max_vectors --------------------------------------
+
+@pytest.mark.parametrize("value", (1.5, "2", None, True, 2.0),
+                         ids=("half", "text", "none", "bool", "float"))
+def test_binary_parameters_refuse_a_max_vectors_that_is_not_an_integer(value) -> None:
+    """1.5 passed the range check; "2" and None left as TypeError."""
+    with pytest.raises(RingProtocol1Error) as caught:
+        replace(P1, max_vectors=value)
+    assert str(caught.value) == "max_vectors must be an integer"
+
+
+def test_control_max_vectors_one_and_two_are_still_accepted() -> None:
+    assert replace(P1, max_vectors=1).max_vectors == 1
+    assert replace(P1, max_vectors=2).max_vectors == 2

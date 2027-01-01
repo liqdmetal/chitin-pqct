@@ -14,7 +14,7 @@ from decimal import Decimal
 from .authorization import Note, PUBLIC_KEY_SIZE, SIGNATURE_SIZE
 from .binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof
 from .hmc import HMCKey
-from .protocol5 import Protocol5Parameters, Protocol5Proof, lambdas_can_wrap
+from .protocol5 import Protocol5Parameters, Protocol5Proof, lambdas_can_wrap, modulus_is_prime
 from .ring_commitment import EncodingError, RingElement
 from .transaction_proof import PublicTransactionProof
 from .tx_envelope import EnvelopeError, TransactionEnvelope
@@ -105,6 +105,8 @@ class VerifierConfig:
         if lambdas_can_wrap(self.p5.omega_l1, self.key.params.q):
             # No proof under such a profile can be made or accepted.
             raise ValueError("profile lambda vector can wrap modulo q")
+        if not modulus_is_prime(self.key.params.q):
+            raise ValueError("profile ring modulus must be prime")
         if self.p5.k < 2:
             # Protocol 5's cycle mask needs one sampled coordinate, so a
             # one-bit profile could never prove or verify anything.
@@ -116,6 +118,11 @@ class VerifierConfig:
             raise ValueError("profile bounds must be Decimal or int")
         if any(not Decimal(bound).is_finite() for bound in bounds):
             raise ValueError("profile bounds must be finite")
+        # The profile id prints each bound, which for 1E+999999999 raised
+        # decimal.Overflow, also from decode_transaction.
+        if any(Decimal(bound) != 0 and not -100 <= Decimal(bound).adjusted() < 100
+               for bound in bounds):
+            raise ValueError("profile bounds must lie between 10**-100 and 10**100")
         self.key.encode()  # bounded, canonical parameter encoding
 
     @property

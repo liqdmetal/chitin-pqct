@@ -19,11 +19,15 @@ from pqct.balance_composition import SignedAmount
 from pqct.binary_protocol1_ring import RingProtocol1Parameters
 from pqct.matrix_generation import generate_hmc_key
 from pqct.protocol1_sampling import (
+    MAX_GAUSSIAN_TAIL,
     FiniteDiscreteGaussian,
+    SamplingError,
     Protocol1DistributionParameters,
     XofByteSource,
     sample_gaussian_ring_vector,
 )
+import signal
+
 from pqct.protocol5 import (
     Protocol5Error,
     Protocol5Parameters,
@@ -32,6 +36,7 @@ from pqct.protocol5 import (
     compute_t3,
     derive_protocol5_challenge,
     derive_ring_cycle_mask,
+    modulus_is_prime,
     protocol5_params_for_lambdas,
     prove_linear_equation,
     ring_cycle_mask_weighted_sum_is_zero,
@@ -812,3 +817,123 @@ def test_the_cycle_mask_trace_refuses_wrong_typed_masks() -> None:
     with pytest.raises(Protocol5TraceError) as caught:
         trace_cycle_mask(None, 17)
     assert str(caught.value) == "mask must not be empty"
+
+# ---- the ring modulus must be prime -----------------------------------------
+
+COMPOSITE = ToyParameters(n=8, q=12321, k=1)  # 111 ** 2
+
+
+def zero_proof_for(ring):
+    """A proof built from nothing: zero mask, zero tail, zero z, D = Com(0; 0).
+
+    The first commitment has every coefficient 4107 and the second is zero, so
+    with lambdas (3, -3) the combined commitment C is 3 * 4107 per coefficient.
+    Modulo 12321 that is zero, and x*C + D = Com(0; 0) holds without a witness.
+    Modulo the prime 12289 it is 32, so the same proof fails the equation.
+    """
+    key = generate_hmc_key(b"protocol5-composite", ring, 1, K)
+    zero = RingElement.zero(ring)
+    rows = key.ring_rows
+    spent = tuple(RingElement.from_coeffs((4107,) * 8, ring) for _ in range(rows))
+    created = tuple(zero for _ in range(rows))
+    proof = Protocol5Proof(tuple(zero for _ in range(rows)), (zero,) * (K - 1), (zero,))
+    return dict(statement=b"t", key_c=key, bit_commitments=(spent, created),
+                lambdas=(3, -3), proof=proof,
+                p5=protocol5_params_for_lambdas((3, -3), **KW))
+
+
+def test_verify_refuses_a_composite_modulus_where_a_proof_of_nothing_passed() -> None:
+    """Lambda 3 is within the wrap bound, yet a zero divisor modulo 111 ** 2."""
+    with pytest.raises(Protocol5Error) as caught:
+        verify_linear_equation(**zero_proof_for(COMPOSITE))
+    assert str(caught.value) == "ring modulus q must be prime"
+
+
+def test_control_the_proof_of_nothing_fails_the_equation_at_a_prime_modulus() -> None:
+    verification = verify_linear_equation(**zero_proof_for(RING))
+    assert not verification.accepted
+    assert not verification.commitment_equation_ok
+    assert verification.f0_in_range and verification.f_norms_ok and verification.z_norm_ok
+
+
+def test_prove_refuses_a_composite_modulus() -> None:
+    key = generate_hmc_key(b"protocol5-composite", COMPOSITE, 1, K)
+    with pytest.raises(Protocol5Error) as caught:
+        prove(key=key)
+    assert str(caught.value) == "ring modulus q must be prime"
+
+
+def test_modulus_is_prime_answers_only_for_an_exact_integer() -> None:
+    assert modulus_is_prime(12289) and modulus_is_prime(2 ** 61 - 1)
+    for value in (12321, 1, 0, -12289, 2 ** 89 - 1, True, 12289.0, "12289", None):
+        assert not modulus_is_prime(value), value
+
+
+# ---- a masking width the sampler cannot build ---------------------------------
+
+def bounded(seconds, call):
+    """Run `call`, and fail instead of waiting if it works past `seconds`."""
+    if not hasattr(signal, "SIGALRM"):
+        return call()
+
+    def expired(*_):
+        pytest.fail("still running after %d seconds" % seconds)
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(seconds)
+    try:
+        return call()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+WIDE = Decimal(10 ** 9)
+
+
+def test_prove_refuses_a_phi_whose_masking_table_would_never_finish() -> None:
+    """A phi of 10**9 used to start a Decimal table of billions of points."""
+    p5 = protocol5_params_for_lambdas((1, -1), **{**KW, "phi2": WIDE, "phi3": WIDE})
+    with pytest.raises(Protocol5Error) as caught:
+        bounded(20, lambda: prove(p5=p5, phi2=WIDE, phi3=WIDE))
+    assert "needs a masking table of" in str(caught.value)
+    assert str(MAX_GAUSSIAN_TAIL) in str(caught.value)
+
+
+def test_the_sampler_refuses_a_tail_past_its_ceiling() -> None:
+    with pytest.raises(SamplingError) as caught:
+        bounded(20, lambda: FiniteDiscreteGaussian(Decimal(10 ** 5), MAX_GAUSSIAN_TAIL + 1))
+    assert "needs a larger table" in str(caught.value)
+
+
+def test_control_the_sampler_still_builds_a_suite_sized_table() -> None:
+    assert FiniteDiscreteGaussian(Decimal(3000), 36000).tail == 36000
+
+
+# ---- numbers too large for the decimal context ---------------------------------
+
+@pytest.mark.parametrize("value", ("1E+200", "1E+999999", "1E-200"))
+@pytest.mark.parametrize("name", ("phi2", "phi3"))
+def test_the_parameter_set_refuses_a_phi_outside_its_range(name, value) -> None:
+    """1E+999999 used to leave as decimal.Overflow; 1E+200 built a set nothing could use."""
+    with pytest.raises(Protocol5Error) as caught:
+        protocol5_params_for_lambdas((1, -1), **{**KW, name: Decimal(value)})
+    assert str(caught.value) == f"{name} is outside the range a parameter set can hold"
+
+
+@pytest.mark.parametrize("name", ("f_bound", "z_bound"))
+def test_the_parameter_set_refuses_a_bound_outside_its_range(name) -> None:
+    with pytest.raises(Protocol5Error) as caught:
+        replace(P5, **{name: Decimal("1E+999999")})
+    assert str(caught.value) == f"{name} is outside the range a parameter set can hold"
+
+
+def test_the_parameter_set_refuses_an_integer_field_past_its_range() -> None:
+    with pytest.raises(Protocol5Error) as caught:
+        replace(P5, omega_l1=10 ** 100, account_count=2)
+    assert str(caught.value) == "omega_l1 is outside the range a parameter set can hold"
+
+
+def test_control_a_wide_but_ordinary_phi_is_still_a_parameter_set() -> None:
+    p5 = protocol5_params_for_lambdas((1, -1), **{**KW, "phi2": Decimal("1E+30")})
+    assert p5.phi2 == Decimal("1E+30")

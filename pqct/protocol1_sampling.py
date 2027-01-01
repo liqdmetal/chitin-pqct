@@ -45,6 +45,13 @@ class SamplingError(ValueError):
     """Invalid sampling parameters or rejection input."""
 
 
+#: The largest support tail a FiniteDiscreteGaussian builds a table for. The
+#: table holds one Decimal weight per support point, so a width of 1e9 used to
+#: build for hours. The widest profile the test suite builds has a tail of
+#: 36,000; this one takes about five seconds.
+MAX_GAUSSIAN_TAIL = 2 ** 17
+
+
 class XofByteSource:
     """Deterministic injected byte source for reproducible experiment vectors."""
 
@@ -269,6 +276,10 @@ class FiniteDiscreteGaussian:
                 f"boolean tail is a flag read as a truncation radius")
         if self.sigma <= 0 or self.tail < 0:
             raise SamplingError("sigma must be positive and tail nonnegative")
+        if self.tail > MAX_GAUSSIAN_TAIL:
+            raise SamplingError(
+                f"tail {self.tail} needs a larger table than the "
+                f"{MAX_GAUSSIAN_TAIL} points this sampler builds")
         weights, total_weight, cumulative = _gaussian_tables(self.sigma,
                                                              self.tail)
         object.__setattr__(self, "_weights", weights)

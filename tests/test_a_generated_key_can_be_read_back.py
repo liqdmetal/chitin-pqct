@@ -50,7 +50,9 @@ ARMS
   * CONTROL: the same generator still produces reproducible, canonical
     coefficients (the module's real job);
   * NEGATIVE CONTROL BY VALUE on the pinned pre-fix blob, which must still BUILD
-    the n=128 key and must still emit bytes its decoder refuses.
+    the n=128 key. The shipped encoder now refuses to write that key, so the
+    control builds its 163,874-byte header and body by hand and shows that the
+    decoder refuses them.
 
 NOTHING HERE CLAIMS A CRYPTOGRAPHIC PROPERTY. This is the wire-agreement
 property only: a generator whose output the only reader rejects is a format two
@@ -239,7 +241,21 @@ def test_the_pinned_prefix_still_emits_a_key_it_cannot_read():
         'the pre-fix refused the key too, so there is no one-way key to '
         'measure: ring_rows=%r' % (key.ring_rows,))
 
-    blob = key.encode()
+    # The shipped encoder refuses to write it, naming the field and the ceiling.
+    with pytest.raises(HMCError) as refused:
+        key.encode()
+    assert 'ring_rows=128' in str(refused.value), str(refused.value)
+    assert 'wire ceiling' in str(refused.value), str(refused.value)
+
+    # The bytes the pre-fix encoder wrote, built by hand from the same format.
+    from pqct.encoding import ring_parameters, uint
+    width = (params.q.bit_length() + 7) // 8
+    header = (b'PQCT-HMC-V2' + ring_parameters(params.n, params.q, params.k)
+              + uint(key.ring_rows, 4) + uint(key.randomness_width, 4)
+              + uint(key.message_width, 4))
+    body = bytes(key.ring_rows * (key.randomness_width + key.message_width)
+                 * params.n * width)
+    blob = header + body
     assert len(blob) == 163874, (
         'the pre-fix emitted %d bytes; the measured figure was 163,874'
         % (len(blob),))
