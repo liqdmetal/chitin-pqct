@@ -288,3 +288,37 @@ Six hunters, each followed by an adversarial checker, attacked the code that tak
 Pinned by `tests/test_hostile_input_core_challenge_and_openings.py`. On the modules before the change its refusal arms fail and its two honest-path controls pass.
 
 **Mutation audits after the change:** `challenge` 12 of 12, `ring_challenge` 21 of 21, `ring_commitment` 17 of 17, `hmc` 19 of 21. The two `hmc` survivors are `commitment_row_count_not_checked` and `commitment_params_not_checked`. Before this change they were killed only by an opening whose values are not ring elements, where the mutant let an AttributeError escape. The verifier now catches that error itself, so those inputs give False with or without either guard, and a wrong-length or foreign-ring commitment never equals the recomputed one. Both are recorded as **equivalent**, which is what the survivor table above first called them.
+
+### Hostile-input hunt, 2026-12-31: the rest of the core area and the other five
+
+The remaining findings, except those listed as left open below, were fixed in six batches: core, codec, envelope with authorization and recovery, transcripts, Protocol 5, and the transaction layer. Most were a wrong-typed argument that left as a raw Python error instead of the module's own refusal. The main ones that accepted something they should not have, or never returned:
+
+| Defect | Now |
+|---|---|
+| `verify_linear_equation` with a falsy `enforce_fiat_shamir` other than False (None, 0, "") switched the challenge binding off, and with a zero `challenge_x` an all-zero proof verified | the flag must be a bool |
+| Lambdas that are each a multiple of q made the aggregate commitment vanish, so a proof built from the mask alone verified for any commitments; lambdas that only add up to q did the same when one commitment was repeated | a lambda vector whose absolute sum passes q // 2 is refused by the verifier, both provers and the verifier profile |
+| The integer trace truncated 2.9 to 2 and called the trace safe | exact integers only |
+| `RingElement.from_coeffs` and the reduced prover truncated fractions in the same way, and the toy key's `commit` took a set, in whatever order it came | integers only, in a tuple or list |
+| `encode_vector` wrote elements of two different rings as one vector, and an empty text as an empty vector | refused |
+| Three transcript verifiers took a list of numbers in place of the statement, and in the two that have a norm bound a NaN or infinite bound switched the norm gate off | a statement must be bytes, and the settings must be integers |
+| `verify_reduced_relation` never returned for a toy key with a modulus above 2**256 + 1 | the key refuses such a modulus |
+| The provers took a `phi2` or `phi3` other than the parameter set's. A small difference gave a proof masked at another width than declared; a large one built a Gaussian table that did not finish | both provers refuse a slack that differs from the parameter set's |
+| `Protocol5Parameters` took an infinite norm bound | bounds must be finite |
+| A note built with a bytearray owner was minted and could never be spent, and a height of NaN never expired | fields must be bytes, and heights integers |
+| `encode_transaction` wrote bytes its own decoder refuses, and wrote a coefficient altered to 1.9 as 1 | the envelope and every ring element are rebuilt through their constructors over the pinned ring, and every other part is checked by exact type, before anything is written |
+
+Pinned by the files `tests/test_hostile_input_*.py`. One existing pin moved because the error it expects moved: `tests/test_mutation_survivors_hmc.py` expects HMCError from `commit` on an opening without ring elements.
+
+**Changed for callers.** Protocol 5, the envelope, the authorization message, signing, notes and the codec reader take bytes and refuse a bytearray; the transaction prover and verifier still take one. Both provers refuse a slack that is not the parameter set's, Protocol 5 refuses k = 1, and `Vector` and `Matrix` take tuples only. Protocol 5 and its trace take exact ints as lambdas, signs, columns and settings, not subclasses; an amount's value may still be one. The transaction encoder takes exact types, with a tuple or list for the outer collections. One honest transaction compared before and after has the same profile id and the same bytes.
+
+**Mutation audits after the change.** On the combined result: `protocol5` 19 of 20, where the survivor is `challenge_params_not_checked`, already recorded as **equivalent**; `protocol5_integer_trace` 45 of 45, `public_transaction` 14 of 14, `transaction_proof` 12 of 12, `authorization` 57 of 57, `recovery` 25 of 25. On their own batch: `binary_protocol1`, `hmc_transcript` and `linear_equation_transcript` 45 of 45 each, `reduced_transcript` 40 of 40, `ring_challenge` 21 of 21, `ring_commitment` 17 of 17, `encoding` 16 of 16, `matrix_generation` 14 of 14, `tx_envelope` 14 of 14, `challenge` 12 of 12, `wire_codec` 11 of 11, and `hmc` 19 of 21 with the two equivalents named above. Run the audits in a clone: in a git worktree the tool's copy cannot find the history that some pins read, its control fails, and every kill it then prints is void.
+
+**Left open. Each needs a key, setting or argument chosen by the caller or operator; the bytes of a transaction cannot set any of them.**
+
+- The wrap bound is enough for a prime q. Modulo a composite q a smaller lambda can be a zero divisor: at q = 12321 a lambda of 3 still accepts a mask-only proof. Nothing refuses a composite modulus.
+- The full bound `omega_l1 * (2^k - 1) < q` is not enforced: existing pins accept q = 12289 with k = 14.
+- A Protocol 5 parameter set built with a very large phi still makes both provers build a Gaussian table that does not finish.
+- A finite Decimal with an enormous exponent still leaves some Protocol 5 helpers, and `VerifierConfig.profile_id`, as `decimal.Overflow`.
+- `RingProtocol1Parameters.max_vectors` is not type checked.
+- `HMCKey.encode` still writes a header past the wire ceiling, which an existing pin keeps as its control.
+- The type rules behind `check_and_record`, `authorize_spend` and `authorization_message` are pinned in their helper functions, but nothing pins that those three call the helpers. The `address_for` refusal, and the refusal of a height too wide to print in `check_and_record`, are not pinned at all. The reason is the call-site census, which counts every call of these four names in the test tree.
