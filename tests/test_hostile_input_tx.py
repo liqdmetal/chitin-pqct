@@ -830,16 +830,26 @@ def test_the_profile_refuses_a_composite_modulus() -> None:
 WIDE = Decimal(10 ** 9)
 
 
-def test_prove_transaction_refuses_a_wide_phi_before_any_binary_proof() -> None:
+def test_prove_transaction_refuses_a_wide_phi_before_any_binary_proof(monkeypatch) -> None:
     """The conservation half used to build its table after every binary proof,
-    and the table never finished. The refusal now comes first, in seconds."""
+    and the table never finished. The refusal now comes first.
+
+    Protocol 5's own prover refuses the same width, with the same message once
+    wrapped, so only a binary prover that must not run tells the two apart.
+    """
+    import pqct.transaction_proof as transaction_proof
+
+    def must_not_run(*_args, **_kwargs):
+        pytest.fail("a binary proof was started before the width was refused")
+
+    monkeypatch.setattr(transaction_proof, "prove_protocol1_ring_sampled", must_not_run)
     wide = protocol5_params_for_lambdas(
         SIGNS, p=2, w=4, k=K, B=1, m=1, d=8, phi2=WIDE, phi3=WIDE)
     with pytest.raises(TransactionProofError) as caught:
         bounded(5, lambda: prove_transaction(**{**BASE, "p5": wide, "phi2": WIDE, "phi3": WIDE}))
     message = str(caught.value)
     assert message.startswith("Protocol 5 conservation proof failed: ")
-    assert "needs a masking table of" in message
+    assert "needs a masking tail of" in message
 
 
 # ---- a bound too large for the profile id ------------------------------------
@@ -852,6 +862,26 @@ def test_the_profile_refuses_a_bound_outside_its_printable_range(name, value) ->
     with pytest.raises(ValueError) as caught:
         config(**with_bound(name, Decimal(value))).profile_id
     assert str(caught.value) == "profile bounds must lie between 10**-100 and 10**100"
+
+
+@pytest.mark.parametrize("name, value", (
+    ("phi2", Decimal("1E+999999999999999999")), ("phi3", Decimal("1E+999999999999999999")),
+    ("phi2", Decimal("1E-200")), ("p", 10 ** 5000),
+), ids=("phi2-huge", "phi3-huge", "phi2-tiny", "p-long"))
+def test_the_profile_refuses_any_printed_field_outside_that_range(name, value) -> None:
+    """Not only the bounds: the profile id prints every field of both sets."""
+    with pytest.raises(ValueError) as caught:
+        config(p5=unchecked(P5, **{name: value})).profile_id
+    assert str(caught.value) == (
+        f"profile parameter {name} must lie between 10**-100 and 10**100")
+
+
+def test_the_profile_refuses_a_binary_field_too_long_to_print() -> None:
+    """challenge_weight passes its own constructor at any size."""
+    with pytest.raises(ValueError) as caught:
+        config(p1=unchecked(P1, challenge_weight=10 ** 5000)).profile_id
+    assert str(caught.value) == (
+        "profile parameter challenge_weight must lie between 10**-100 and 10**100")
 
 
 # ---- RingProtocol1Parameters.max_vectors --------------------------------------

@@ -46,9 +46,11 @@ class SamplingError(ValueError):
 
 
 #: The largest support tail a FiniteDiscreteGaussian builds a table for. The
-#: table holds one Decimal weight per support point, so a width of 1e9 used to
-#: build for hours. The widest profile the test suite builds has a tail of
-#: 36,000; this one takes about five seconds.
+#: table holds one Decimal weight for each of the 2 * tail + 1 support points,
+#: so a width of 1e9 used to build for hours. The widest profile the test suite
+#: builds has a tail of 36,000. A table at this tail has 262,145 weights and
+#: took 5 to 9 seconds on a loaded test machine. The paper-size Section 8
+#: profile is past it: at phi = 15 its tails are 132,076 and 9,376,460.
 MAX_GAUSSIAN_TAIL = 2 ** 17
 
 
@@ -278,8 +280,8 @@ class FiniteDiscreteGaussian:
             raise SamplingError("sigma must be positive and tail nonnegative")
         if self.tail > MAX_GAUSSIAN_TAIL:
             raise SamplingError(
-                f"tail {self.tail} needs a larger table than the "
-                f"{MAX_GAUSSIAN_TAIL} points this sampler builds")
+                f"tail {self.tail} is past the largest tail of "
+                f"{MAX_GAUSSIAN_TAIL} this sampler builds a table for")
         weights, total_weight, cumulative = _gaussian_tables(self.sigma,
                                                              self.tail)
         object.__setattr__(self, "_weights", weights)

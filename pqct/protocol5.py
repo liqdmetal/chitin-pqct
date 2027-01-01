@@ -127,8 +127,8 @@ def masking_tails(p5, lambdas, phi2, phi3):
         raise Protocol5Error(f"masking width cannot be computed: {error}") from error
     if max(tails) > MAX_GAUSSIAN_TAIL:
         raise Protocol5Error(
-            f"phi2 or phi3 needs a masking table of {max(tails)} points, more "
-            f"than the {MAX_GAUSSIAN_TAIL} the sampler builds")
+            f"phi2 or phi3 needs a masking tail of {max(tails)}, past the "
+            f"largest tail of {MAX_GAUSSIAN_TAIL} the sampler builds a table for")
     return tuple(zip(widths, tails))
 
 

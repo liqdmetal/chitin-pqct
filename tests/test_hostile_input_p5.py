@@ -896,14 +896,14 @@ def test_prove_refuses_a_phi_whose_masking_table_would_never_finish() -> None:
     p5 = protocol5_params_for_lambdas((1, -1), **{**KW, "phi2": WIDE, "phi3": WIDE})
     with pytest.raises(Protocol5Error) as caught:
         bounded(20, lambda: prove(p5=p5, phi2=WIDE, phi3=WIDE))
-    assert "needs a masking table of" in str(caught.value)
+    assert "needs a masking tail of" in str(caught.value)
     assert str(MAX_GAUSSIAN_TAIL) in str(caught.value)
 
 
 def test_the_sampler_refuses_a_tail_past_its_ceiling() -> None:
     with pytest.raises(SamplingError) as caught:
         bounded(20, lambda: FiniteDiscreteGaussian(Decimal(10 ** 5), MAX_GAUSSIAN_TAIL + 1))
-    assert "needs a larger table" in str(caught.value)
+    assert "past the largest tail of" in str(caught.value)
 
 
 def test_control_the_sampler_still_builds_a_suite_sized_table() -> None:

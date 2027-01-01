@@ -55,6 +55,16 @@ def _decimal_field(value):
     return plain or "0"
 
 
+def _printable(value) -> bool:
+    """Whether the profile id can print this field without leaving the
+    decimal context or the int-to-text digit limit."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return -10 ** 100 < value < 10 ** 100
+    if isinstance(value, Decimal) and value.is_finite() and value != 0:
+        return -100 <= value.adjusted() < 100
+    return True
+
+
 def _policy_fields(value):
     out = {}
     for field in fields(value):
@@ -123,6 +133,16 @@ class VerifierConfig:
         if any(Decimal(bound) != 0 and not -100 <= Decimal(bound).adjusted() < 100
                for bound in bounds):
             raise ValueError("profile bounds must lie between 10**-100 and 10**100")
+        # The profile id prints every field of both parameter sets, not only
+        # the bounds: a phi of 1E+999999999 set past its own constructor raised
+        # decimal.Overflow there, and an integer of 5,000 digits the ValueError
+        # of int-to-text conversion.
+        for parameters in (self.p1, self.p5):
+            for field in fields(parameters):
+                if not _printable(getattr(parameters, field.name)):
+                    raise ValueError(
+                        f"profile parameter {field.name} must lie between "
+                        f"10**-100 and 10**100")
         self.key.encode()  # bounded, canonical parameter encoding
 
     @property
