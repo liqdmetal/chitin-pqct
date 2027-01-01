@@ -48,6 +48,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -134,12 +135,17 @@ def _load_blob(blob: str, name: str):
                     % (blob, proc.stderr.decode("utf-8", "replace")[:200]))
     source = proc.stdout.decode("utf-8")
     assert source, "pinned blob %s is empty" % blob
-    path = Path(tempfile.mkdtemp(prefix="chitin-void-")) / (name + ".py")
-    path.write_text(source, encoding="utf-8")
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
+    tmp = Path(tempfile.mkdtemp(prefix="chitin-void-"))
+    try:
+        path = tmp / (name + ".py")
+        path.write_text(source, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    finally:
+        # The module lives on in memory; the file is only read by exec_module.
+        shutil.rmtree(tmp, ignore_errors=True)
     return mod
 
 

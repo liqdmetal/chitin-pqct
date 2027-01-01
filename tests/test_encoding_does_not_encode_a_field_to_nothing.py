@@ -84,6 +84,7 @@ WHAT IS ASSERTED
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -132,13 +133,17 @@ def _load_pre_fix(blob: str):
 
     # Materialised in a TEMP dir, never inside the repo tree.
     tmp = Path(tempfile.mkdtemp(prefix="chitin-encoding-prefix-"))
-    dest = tmp / "_encoding_prefix.py"
-    dest.write_bytes(raw)
-    # Package-qualified so the module's own relative imports resolve.
-    spec = importlib.util.spec_from_file_location("pqct._encoding_prefix", dest)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["pqct._encoding_prefix"] = mod
-    spec.loader.exec_module(mod)
+    try:
+        dest = tmp / "_encoding_prefix.py"
+        dest.write_bytes(raw)
+        # Package-qualified so the module's own relative imports resolve.
+        spec = importlib.util.spec_from_file_location("pqct._encoding_prefix", dest)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["pqct._encoding_prefix"] = mod
+        spec.loader.exec_module(mod)
+    finally:
+        # The module lives on in memory; the file is only read by exec_module.
+        shutil.rmtree(tmp, ignore_errors=True)
     return mod
 
 

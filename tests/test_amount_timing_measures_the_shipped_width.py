@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,12 +76,16 @@ def _load_from_source(source: str, name: str):
     value, and a copy carrying its own literal must not.
     """
     tmp = Path(tempfile.mkdtemp(prefix="chitin-width-"))
-    path = tmp / f"{name}.py"
-    path.write_text(source, encoding="utf-8")
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
+    try:
+        path = tmp / f"{name}.py"
+        path.write_text(source, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    finally:
+        # The module lives on in memory; the file is only read by exec_module.
+        shutil.rmtree(tmp, ignore_errors=True)
     return module
 
 

@@ -49,6 +49,7 @@ as do 2, 4, 8 and 16; the bound is `__post_init__`'s, not a new one.
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,14 +126,18 @@ def _load_pre_fix(blob: str):
         )
 
     tmp = Path(tempfile.mkdtemp(prefix="chitin-encoding-pow2-"))
-    dest = tmp / "_encoding_pow2_prefix.py"
-    dest.write_bytes(raw)
-    spec = importlib.util.spec_from_file_location(
-        "pqct._encoding_pow2_prefix", dest
-    )
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["pqct._encoding_pow2_prefix"] = mod
-    spec.loader.exec_module(mod)
+    try:
+        dest = tmp / "_encoding_pow2_prefix.py"
+        dest.write_bytes(raw)
+        spec = importlib.util.spec_from_file_location(
+            "pqct._encoding_pow2_prefix", dest
+        )
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["pqct._encoding_pow2_prefix"] = mod
+        spec.loader.exec_module(mod)
+    finally:
+        # The module lives on in memory; the file is only read by exec_module.
+        shutil.rmtree(tmp, ignore_errors=True)
     return mod
 
 

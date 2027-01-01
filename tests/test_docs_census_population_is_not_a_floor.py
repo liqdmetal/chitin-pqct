@@ -178,12 +178,17 @@ class TheControlIsThePreFixCensus(unittest.TestCase):
         assert 'missing_tracked_docs' not in src, (
             'the pinned revision already carries the fix, so this control '
             'measures nothing')
+        import shutil
         import tempfile
         cls.tmp = tempfile.mkdtemp(prefix='chitin-census-prefix-')
-        path = os.path.join(cls.tmp, '%s_prefix.py' % CENSUS_MODULE)
-        with open(path, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(src)
-        cls.module = _load_module_at(path, CENSUS_MODULE + '_prefix')
+        try:
+            path = os.path.join(cls.tmp, '%s_prefix.py' % CENSUS_MODULE)
+            with open(path, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(src)
+            cls.module = _load_module_at(path, CENSUS_MODULE + '_prefix')
+        finally:
+            # The module lives on in memory; the file is only read at load.
+            shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_the_prefix_cannot_see_a_dropped_doc(self):
         census = self.module

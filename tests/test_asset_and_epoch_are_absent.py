@@ -485,6 +485,7 @@ def _prefix_module():
     the one failure this pin exists to keep loud.
     """
     import pathlib
+    import shutil
     import tempfile
 
     src = prefix_snapshots.read_text(
@@ -493,12 +494,16 @@ def _prefix_module():
         'PREFIX_SHA %s already carries the widened carriers, so it is not the '
         'pre-fix tree' % PREFIX_SHA[:12])
     directory = pathlib.Path(tempfile.mkdtemp(prefix='chitin-census-prefix-'))
-    target = directory / 'test_asset_and_epoch_are_absent.py'
-    target.write_text(src, encoding='utf-8', newline='')
-    spec = importlib.util.spec_from_file_location(
-        'census_prefix', target)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    try:
+        target = directory / 'test_asset_and_epoch_are_absent.py'
+        target.write_text(src, encoding='utf-8', newline='')
+        spec = importlib.util.spec_from_file_location(
+            'census_prefix', target)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        # The module lives on in memory; the file is only read by exec_module.
+        shutil.rmtree(directory, ignore_errors=True)
     return mod
 
 

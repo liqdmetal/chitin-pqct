@@ -66,6 +66,7 @@ WHAT IS ASSERTED
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -113,16 +114,18 @@ def _load_pre_fix(blob: str):
 
     # Materialised in a TEMP dir, never inside the repo tree.
     tmp = Path(tempfile.mkdtemp(prefix="chitin-range-prefix-"))
-    dest = tmp / "_range_policy_prefix.py"
-    dest.write_bytes(raw)
     try:
+        dest = tmp / "_range_policy_prefix.py"
+        dest.write_bytes(raw)
         spec = importlib.util.spec_from_file_location(
             "pqct._range_policy_prefix", dest)
         mod = importlib.util.module_from_spec(spec)
         sys.modules["pqct._range_policy_prefix"] = mod
         spec.loader.exec_module(mod)
     finally:
-        pass  # temp dir cleaned by the OS; the file must outlive exec_module
+        # Nothing cleans the temp dir for us: a run that left it behind left
+        # one per load. The file only has to outlive exec_module.
+        shutil.rmtree(tmp, ignore_errors=True)
     return mod
 
 

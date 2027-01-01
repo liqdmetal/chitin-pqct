@@ -489,8 +489,10 @@ class _SourceScopeControls(unittest.TestCase):
         count must collapse to the pkg-only count, which the scope guard
         rejects.
         """
+        import shutil
         import tempfile
         empty = tempfile.mkdtemp(prefix='chitin-empty-tools-')
+        self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
         policed = self._patched('TOOLSDIR', empty, lambda: _census())
         pkg_only = _census(SCOPE_PKG_ONLY)
         self.assertEqual(
@@ -512,8 +514,10 @@ class _SourceScopeControls(unittest.TestCase):
         and not a blind spot -- the exact distinction this repo's defect class
         keeps collapsing.
         """
+        import shutil
         import tempfile
         staging = tempfile.mkdtemp(prefix='chitin-offence-tools-')
+        self.addCleanup(shutil.rmtree, staging, ignore_errors=True)
         planted = os.path.join(staging, 'not_a_test_script.py')
         with open(planted, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write('# nonce -- per-tx uniqueness (replay protection)\n'
