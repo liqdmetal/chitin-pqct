@@ -15,6 +15,7 @@ from .authorization import Note, PUBLIC_KEY_SIZE, SIGNATURE_SIZE
 from .binary_protocol1_ring import RingProtocol1Parameters, RingProtocol1Proof
 from .hmc import HMCKey
 from .protocol5 import Protocol5Parameters, Protocol5Proof
+from .ring_commitment import RingElement
 from .transaction_proof import PublicTransactionProof
 from .tx_envelope import TransactionEnvelope
 from .wire_codec import CodecError, _Reader, _put_uint, encode_vector, decode_element
@@ -138,6 +139,8 @@ def transaction_statement(config: VerifierConfig, envelope: TransactionEnvelope)
 
 
 def note_commitment(config: VerifierConfig, row) -> bytes:
+    if not isinstance(row, (tuple, list)) or any(type(e) is not RingElement for e in row):
+        raise CodecError("note commitment does not match profile")
     if len(row) != config.key.ring_rows or any(e.params != config.key.params for e in row):
         raise CodecError("note commitment does not match profile")
     return b"CHITIN-NOTE-COMMITMENT-V2" + config.profile_id + encode_vector(row)
@@ -162,6 +165,8 @@ class PublicTransaction:
 
 
 def _vector(elements, count, config):
+    if type(elements) is not tuple or any(type(e) is not RingElement for e in elements):
+        raise CodecError("proof vector does not match pinned shape")
     if (type(elements) is not tuple or len(elements) != count
             or any(e.params != config.key.params for e in elements)):
         raise CodecError("proof vector does not match pinned shape")
@@ -180,6 +185,16 @@ def _read_vector(reader, count, config):
 def encode_transaction(tx: PublicTransaction, config: VerifierConfig, *, unsigned=False) -> bytes:
     if type(tx) is not PublicTransaction or type(tx.proof) is not PublicTransactionProof:
         raise CodecError("only public transaction/proof types may be encoded")
+    # The decoder judges bytes; this judges objects, so what it lets through by
+    # type it would otherwise write for the decoder to refuse, or leak from.
+    if type(tx.envelope) is not TransactionEnvelope:
+        raise CodecError("only a transaction envelope may be encoded")
+    if (type(tx.proof.bit_width) is not int or type(tx.proof.signs) is not tuple
+            or any(type(s) is not int for s in tx.proof.signs)
+            or any(not isinstance(part, (tuple, list)) for part in (
+                tx.proof.bit_commitments, tx.proof.binary_proofs,
+                tx.spent_note_ids, tx.created_notes, tx.signatures))):
+        raise CodecError("transaction parts have the wrong type")
     proof = tx.proof
     count, rows, width = len(config.signs), config.key.ring_rows, config.key.randomness_width
     if (tx.profile_id != config.profile_id or proof.bit_width != config.p5.k
@@ -203,6 +218,8 @@ def encode_transaction(tx: PublicTransaction, config: VerifierConfig, *, unsigne
             raise CodecError("private prover result is not a public binary proof")
         for vector in (binary.commitment_e, binary.commitment_f, binary.commitment_g):
             out += _vector(vector, rows, config)
+        if not isinstance(binary.responses_g, (tuple, list)):
+            raise CodecError("one binary proof required per amount")
         if len(binary.responses_g) != 1:
             raise CodecError("one binary proof required per amount")
         out += _vector(binary.responses_g[0], proof.bit_width, config)
@@ -220,6 +237,12 @@ def encode_transaction(tx: PublicTransaction, config: VerifierConfig, *, unsigne
         out += note_id
     out += _put_uint(len(tx.created_notes), 2)
     for index, note in enumerate(tx.created_notes):
+        if (type(note) is not Note or type(note.index) is not int
+                or any(type(part) is not bytes for part in (
+                    note.commitment, note.owner, note.created_by))):
+            raise CodecError("output note has the wrong type")
+        if len(note.commitment) != len(note_commitment(config, proof.bit_commitments[0])):
+            raise CodecError("output commitment size differs from profile")
         if (note.created_by != transaction_statement(config, tx.envelope)
                 or note.index != index or len(note.owner) != PUBLIC_KEY_SIZE):
             raise CodecError("output note creation context/index is not canonical")

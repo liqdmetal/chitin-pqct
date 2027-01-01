@@ -482,3 +482,125 @@ def test_the_profile_refuses_a_key_or_parameter_set_of_the_wrong_type(
     with pytest.raises(ValueError) as caught:
         config(**{argument: hostile})
     assert str(caught.value) == "profile key and parameter sets have the wrong type"
+
+
+# --------------------------------------------------------------------------
+# encode_transaction: it must write only what decode_transaction reads back
+# --------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def transfer():
+    """A profile and a transaction with notes that survives a round trip."""
+    from pqct.authorization import PUBLIC_KEY_SIZE, SIGNATURE_SIZE, Note
+    from pqct.public_transaction import (
+        decode_transaction, note_commitment, transaction_statement)
+    from tests.test_experimental_node import NodeTestBase
+
+    class Base(NodeTestBase):
+        def runTest(self):
+            pass
+
+    base = Base()
+    base.setUp()
+    config = base.config
+    tx = decode_transaction(base.payload(*base.build_tx(nonce=1)), config)
+    made_by = transaction_statement(config, tx.envelope)
+    spent = tuple(bytes([i + 1]) * 32 for i in range(len(config.input_positions)))
+    notes = tuple(
+        Note(note_commitment(config, tx.proof.bit_commitments[position]),
+             bytes(PUBLIC_KEY_SIZE), made_by, index)
+        for index, position in enumerate(config.output_positions))
+    return config, replace(
+        tx, proof_only=False, spent_note_ids=spent, created_notes=notes,
+        signatures=(bytes(SIGNATURE_SIZE),) * len(spent))
+
+
+def encoded(transfer, **changed):
+    from pqct.public_transaction import encode_transaction
+    config, tx = transfer
+    return encode_transaction(replace(tx, **changed), config)
+
+
+def refused(transfer, message, **changed):
+    from pqct.wire_codec import CodecError
+    with pytest.raises(CodecError, match=message):
+        encoded(transfer, **changed)
+
+
+def test_control_an_encoded_transfer_decodes_to_itself(transfer):
+    from pqct.public_transaction import decode_transaction
+    config, tx = transfer
+    assert decode_transaction(encoded(transfer), config) == tx
+
+
+def test_control_lists_of_notes_ids_and_signatures_encode_as_tuples_do(transfer):
+    _, tx = transfer
+    assert encoded(
+        transfer, spent_note_ids=list(tx.spent_note_ids),
+        created_notes=list(tx.created_notes), signatures=list(tx.signatures),
+    ) == encoded(transfer)
+
+
+@pytest.mark.parametrize("cut", [lambda c: c[:-1], lambda c: c + b"z", lambda c: b"z"])
+def test_the_encoder_refuses_a_note_commitment_of_another_size(transfer, cut):
+    first, *rest = transfer[1].created_notes
+    refused(transfer, "output commitment size differs from profile",
+            created_notes=(replace(first, commitment=cut(first.commitment)), *rest))
+
+
+@pytest.mark.parametrize("envelope", ["x", b"x", None, 5])
+def test_the_encoder_refuses_an_envelope_of_the_wrong_type(transfer, envelope):
+    refused(transfer, "only a transaction envelope", envelope=envelope)
+
+
+@pytest.mark.parametrize("field", ["spent_note_ids", "created_notes", "signatures"])
+@pytest.mark.parametrize("value", [None, 5])
+def test_the_encoder_refuses_a_part_that_is_not_a_sequence(transfer, field, value):
+    refused(transfer, "parts have the wrong type", **{field: value})
+
+
+@pytest.mark.parametrize("field,value", [
+    ("bit_commitments", None), ("binary_proofs", 5), ("signs", None),
+    ("bit_width", None)])
+def test_the_encoder_refuses_a_proof_part_of_the_wrong_type(transfer, field, value):
+    refused(transfer, "wrong type", proof=replace(transfer[1].proof, **{field: value}))
+
+
+def test_the_encoder_refuses_signs_that_only_compare_equal(transfer):
+    config, tx = transfer
+    for spelling in (float, lambda s: True if s == 1 else s):
+        signs = tuple(spelling(s) for s in config.signs)
+        assert signs == config.signs
+        refused(transfer, "wrong type", proof=replace(tx.proof, signs=signs))
+
+
+def test_the_encoder_refuses_a_note_that_is_not_a_note(transfer):
+    _, tx = transfer
+    for stranger in (None, 5, "note"):
+        refused(transfer, "output note has the wrong type",
+                created_notes=(stranger,) * len(tx.created_notes))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("commitment", None), ("owner", None), ("created_by", "x"), ("index", 0.0)])
+def test_the_encoder_refuses_a_note_field_of_the_wrong_type(transfer, field, value):
+    first, *rest = transfer[1].created_notes
+    refused(transfer, "output note has the wrong type",
+            created_notes=(unchecked(first, **{field: value}), *rest))
+
+
+def test_the_encoder_refuses_proof_vectors_without_ring_elements(transfer):
+    proof = transfer[1].proof
+    count = len(proof.conservation.response_z)
+    refused(transfer, "pinned shape", proof=replace(
+        proof, conservation=replace(proof.conservation, response_z=(1,) * count)))
+    refused(transfer, "one binary proof", proof=first_binary(proof, responses_g=None))
+
+
+def test_a_note_commitment_refuses_a_row_without_ring_elements(transfer):
+    from pqct.public_transaction import note_commitment
+    from pqct.wire_codec import CodecError
+    config, _ = transfer
+    for row in (None, 5, (1,) * config.key.ring_rows, (None,) * config.key.ring_rows):
+        with pytest.raises(CodecError, match="note commitment does not match profile"):
+            note_commitment(config, row)
