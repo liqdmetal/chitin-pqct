@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import islice
+from sys import maxsize
 from typing import Iterable, Sequence
 
 
@@ -53,6 +55,10 @@ class RingElement:
     params: ToyParameters
 
     def __post_init__(self) -> None:
+        # The parameters are checked by what they carry, not by class:
+        # None used to leave as an AttributeError.
+        if not hasattr(self.params, "n") or not hasattr(self.params, "q"):
+            raise EncodingError("params must be ring parameters")
         # The coefficients must be a TUPLE of integers. The checks below only
         # take len() and compare, so other containers got through: a dict
         # iterated its KEYS for the range check and for the arithmetic, while
@@ -80,6 +86,22 @@ class RingElement:
     def from_coeffs(
         cls, coeffs: Iterable[int], params: ToyParameters
     ) -> "RingElement":
+        # Only integers enter the ring. int() truncated a float, parsed a
+        # digit string and read bytes as numbers, so 1.9 became 1 with no
+        # refusal. The input is also read no further than n + 1 items: the
+        # whole of it used to be built before its length was compared.
+        if not hasattr(params, "n") or not hasattr(params, "q"):
+            raise EncodingError("params must be ring parameters")
+        if isinstance(coeffs, (str, bytes, bytearray)):
+            raise EncodingError("coefficients must be integers")
+        try:
+            source = iter(coeffs)
+        except TypeError:
+            raise EncodingError("coefficients must be an iterable of integers") from None
+        # islice takes no stop above maxsize; a ring may have such a degree.
+        coeffs = tuple(islice(source, min(params.n + 1, maxsize)))
+        if any(not isinstance(c, int) or isinstance(c, bool) for c in coeffs):
+            raise EncodingError("coefficients must be integers")
         values = tuple(int(c) % params.q for c in coeffs)
         return cls(values, params)
 
@@ -96,6 +118,9 @@ class RingElement:
         )
 
     def scalar_mul(self, scalar: int) -> "RingElement":
+        # '2' * 3 is the string '222', and int() then read it as a number.
+        if not isinstance(scalar, int) or isinstance(scalar, bool):
+            raise EncodingError("scalar must be an integer")
         return RingElement.from_coeffs(
             (scalar * a for a in self.coeffs), self.params
         )
@@ -134,8 +159,18 @@ class Vector:
     params: ToyParameters
 
     def __post_init__(self) -> None:
+        # A tuple of ring elements, as declared. A list compared unequal to
+        # the same content held in a tuple and could grow after this check.
+        if not hasattr(self.params, "k"):
+            raise EncodingError("params must be ring parameters")
+        if not isinstance(self.elements, tuple):
+            raise EncodingError(
+                f"vector elements must be a tuple, got {type(self.elements).__name__}"
+            )
         if len(self.elements) != self.params.k:
             raise EncodingError("wrong vector length")
+        if any(not isinstance(element, RingElement) for element in self.elements):
+            raise EncodingError("vector elements must be ring elements")
         if any(element.params != self.params for element in self.elements):
             raise EncodingError("vector parameter mismatch")
 
@@ -173,10 +208,18 @@ class Matrix:
     params: ToyParameters
 
     def __post_init__(self) -> None:
+        if not hasattr(self.params, "k"):
+            raise EncodingError("params must be ring parameters")
+        if not isinstance(self.rows, tuple) or any(
+            not isinstance(row, tuple) for row in self.rows
+        ):
+            raise EncodingError("matrix rows must be a tuple of tuples")
         if len(self.rows) != self.params.k or any(
             len(row) != self.params.k for row in self.rows
         ):
             raise EncodingError("wrong matrix dimensions")
+        if any(not isinstance(element, RingElement) for row in self.rows for element in row):
+            raise EncodingError("matrix entries must be ring elements")
         if any(element.params != self.params for row in self.rows for element in row):
             raise EncodingError("matrix parameter mismatch")
 
@@ -210,6 +253,13 @@ def commit(
     generator: Vector,
 ) -> Vector:
     """Compute the toy additive commitment C = A*r + g*m."""
+    if not (
+        isinstance(matrix, Matrix)
+        and isinstance(randomness, Vector)
+        and isinstance(message, RingElement)
+        and isinstance(generator, Vector)
+    ):
+        raise EncodingError("commit expects a matrix, a vector, a ring element and a vector")
     if randomness.params != matrix.params or message.params != matrix.params:
         raise ValueError("parameter mismatch")
     if generator.params != matrix.params:

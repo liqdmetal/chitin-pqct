@@ -56,6 +56,18 @@ def _hash_seed(
 ) -> bytes:
     if not statement:
         raise RingChallengeError("statement cannot be empty")
+    # A str statement, a list of numbers, a missing ring or a row that
+    # cannot be iterated used to leave as TypeError or AttributeError.
+    if not isinstance(statement, (bytes, bytearray)):
+        raise RingChallengeError("statement must be bytes")
+    if not isinstance(params, ToyParameters):
+        raise RingChallengeError("params must be ToyParameters")
+    if not isinstance(challenge_params, RingChallengeParameters):
+        raise RingChallengeError("challenge parameters must be RingChallengeParameters")
+    try:
+        commitments = tuple(tuple(row) for row in commitments)
+    except TypeError:
+        raise RingChallengeError("commitments must be a sequence of rows") from None
     # Read the commitments exactly once. An iterator was used up by the
     # parameter check below and then framed as no commitment at all, so two
     # different commitment sets got the same challenge.

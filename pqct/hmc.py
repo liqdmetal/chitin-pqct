@@ -9,6 +9,8 @@ consensus.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import islice
+from sys import maxsize
 from typing import Iterable, Sequence
 
 from .ring_commitment import EncodingError, RingElement, ToyParameters
@@ -34,8 +36,16 @@ def _check_matrix(
     matrix: Sequence[Sequence[RingElement]],
     params: ToyParameters,
 ) -> tuple[tuple[RingElement, ...], ...]:
+    # Read the matrix once, and name a matrix that is not rows of ring
+    # elements: it used to leave as a TypeError or an AttributeError.
+    try:
+        matrix = tuple(tuple(row) for row in matrix)
+    except TypeError:
+        raise HMCError("matrix must be a sequence of rows") from None
     rows = tuple(tuple(row) for row in matrix)
     _matrix_shape(rows)
+    if any(not isinstance(element, RingElement) for row in rows for element in row):
+        raise HMCError("matrix entries must be ring elements")
     if any(element.params != params for row in rows for element in row):
         raise HMCError("matrix parameter mismatch")
     return rows
@@ -110,10 +120,14 @@ class HMCKey:
         message: Sequence[RingElement],
         randomness: Sequence[RingElement],
     ) -> tuple[RingElement, ...]:
+        if not isinstance(message, (tuple, list)) or not isinstance(randomness, (tuple, list)):
+            raise HMCError("message and randomness must be sequences of ring elements")
         if len(message) != self.message_width:
             raise HMCError("message width mismatch")
         if len(randomness) != self.randomness_width:
             raise HMCError("randomness width mismatch")
+        if any(not isinstance(value, RingElement) for value in (*message, *randomness)):
+            raise HMCError("message and randomness must be sequences of ring elements")
         if any(value.params != self.params for value in (*message, *randomness)):
             raise HMCError("opening parameter mismatch")
         return _add_vectors(_mat_vec(self.G_r, randomness), _mat_vec(self.G_m, message))
@@ -207,6 +221,16 @@ def decode_header(data):
         if not 1 <= value <= MAX_RING_ROWS:
             raise HMCError("HMC header %s outside the bounded encoding" % name)
 
+    # The writer of this field refuses a degree that is not a power of two
+    # and a modulus that is not 1 mod 2n. No encoder can write such bytes,
+    # so the reader does not describe them either.
+    try:
+        ring_parameters(n, q, k)
+    except ValueError as error:
+        raise HMCError(
+            "HMC header ring parameters are not ones encode() can write: %s"
+            % error) from error
+
     coeff_width = (q.bit_length() + 7) // 8
     elements = ring_rows * randomness_width + ring_rows * message_width
     body = elements * n * coeff_width
@@ -282,6 +306,18 @@ def verify_relaxed_opening(
 
 def bounded_ring_element(values: Iterable[int], params: ToyParameters) -> RingElement:
     """Create a ring element from a small centered coefficient vector."""
+    # Integers only, and no more of the input than n + 1 items is read.
+    if not isinstance(params, ToyParameters):
+        raise HMCError("params must be ToyParameters")
+    if isinstance(values, (str, bytes, bytearray)):
+        raise HMCError("coefficients must be integers")
+    try:
+        source = iter(values)
+    except TypeError:
+        raise HMCError("coefficients must be an iterable of integers") from None
+    values = tuple(islice(source, min(params.n + 1, maxsize)))
+    if any(not isinstance(value, int) or isinstance(value, bool) for value in values):
+        raise HMCError("coefficients must be integers")
     values = tuple(int(value) for value in values)
     if len(values) != params.n:
         raise HMCError("coefficient width mismatch")

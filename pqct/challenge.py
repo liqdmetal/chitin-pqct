@@ -24,6 +24,18 @@ class SparseChallenge:
     coefficients: tuple[int, ...]
 
     def __post_init__(self) -> None:
+        # The three fields are checked for what they are before anything is
+        # read from them: None, a bare int or a string position used to
+        # leave as AttributeError or TypeError, and a list was accepted.
+        if not isinstance(self.element, RingElement):
+            raise ChallengeError("challenge element must be a ring element")
+        if not isinstance(self.positions, tuple) or not isinstance(self.coefficients, tuple):
+            raise ChallengeError("challenge metadata must be tuples")
+        if any(
+            not isinstance(entry, int) or isinstance(entry, bool)
+            for entry in (*self.positions, *self.coefficients)
+        ):
+            raise ChallengeError("challenge metadata must be integers")
         if len(self.positions) != len(self.coefficients):
             raise ChallengeError("challenge metadata dimensions differ")
         if len(set(self.positions)) != len(self.positions):
@@ -135,6 +147,10 @@ def sample_sparse_challenge(
     coefficient has magnitude exactly p. This sampler is deterministic and
     intended for vectors and tests, not as a claimed secure Fiat-Shamir map.
     """
+    if not isinstance(seed, (bytes, bytearray)):
+        raise ChallengeError("challenge seed must be bytes")
+    if not isinstance(params, ToyParameters):
+        raise ChallengeError("challenge params must be ToyParameters")
     # A bound of 0.5 passed the range test below and was truncated to 0 when
     # the element was built: the result was the zero element reporting weight w.
     for name, value in (("weight", weight), ("coefficient bound", coefficient_bound)):

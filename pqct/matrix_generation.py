@@ -44,6 +44,19 @@ def generate_hmc_key(
     ring_rows: int | None = None,
 ) -> HMCKey:
     """Generate a reproducible public HMC key for experiment vectors."""
+    # Wrong-typed settings used to leave as AttributeError or TypeError,
+    # and True was taken as a width of one.
+    if not isinstance(seed, (bytes, bytearray)):
+        raise HMCError("seed must be bytes")
+    if not isinstance(params, ToyParameters):
+        raise HMCError("params must be ToyParameters")
+    for setting, number in (("randomness_width", randomness_width),
+                            ("message_width", message_width),
+                            ("ring_rows", ring_rows)):
+        if setting == "ring_rows" and number is None:
+            continue
+        if not isinstance(number, int) or isinstance(number, bool):
+            raise HMCError("%s must be an integer" % setting)
     if not seed or randomness_width <= 0 or message_width <= 0:
         raise HMCError("invalid seeded HMC dimensions")
     rows = ring_rows if ring_rows is not None else params.n
@@ -91,6 +104,10 @@ def generate_hmc_key(
                 "emit a header decode_header() refuses, so the key could be "
                 "written but never read back"
                 % (label, value, MAX_RING_ROWS))
+    # The matrix label frames n in 4 bytes; a larger degree used to leave
+    # as a bare OverflowError from int.to_bytes.
+    if params.n.bit_length() > 32:
+        raise HMCError("ring degree n must fit in 32 bits")
     def matrix(width: int, matrix_label: bytes) -> tuple[tuple[RingElement, ...], ...]:
         domain = (
             b"PQCT-HMC-MATRIX-V1|" + matrix_label

@@ -22,7 +22,7 @@ mutants are recorded as equivalent in `docs/BEHAVIOURAL_AUDIT_20261226.md`.
 """
 from __future__ import annotations
 
-from pqct.hmc import verify_opening
+from pqct.hmc import HMCError, verify_opening
 from pqct.matrix_generation import generate_hmc_key
 from pqct.ring_commitment import RingElement, ToyParameters
 
@@ -32,7 +32,7 @@ KEY = generate_hmc_key(b"hmc-guard-pins", P, randomness_width=2, message_width=3
 
 
 class _NotARingElement:
-    """An opening value with no `.params`: `key.commit` raises AttributeError."""
+    """An opening value with no `.params`: `key.commit` refuses it (HMCError)."""
 
 
 def _good_opening() -> tuple[tuple[RingElement, ...], tuple[RingElement, ...]]:
@@ -54,7 +54,7 @@ def test_the_fixture_opens_and_the_bad_opening_really_reaches_commit() -> None:
     bad_message, bad_randomness = _bad_opening()
     try:
         KEY.commit(bad_message, bad_randomness)
-    except AttributeError:
+    except HMCError:
         pass
     else:  # pragma: no cover - the premise of both pins
         raise AssertionError("commit accepted opening values without .params")
