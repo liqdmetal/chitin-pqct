@@ -298,7 +298,7 @@ def prove_transaction(
             or not isinstance(p5, Protocol5Parameters)
             or not isinstance(distribution, Protocol1DistributionParameters)):
         raise TransactionProofError("key, parameter sets and distribution have the wrong type")
-    if isinstance(bit_width, bool) or not isinstance(bit_width, int):
+    if type(bit_width) is not int:
         raise TransactionProofError("bit width must be an integer")
     if isinstance(seed, bytearray):
         seed = bytes(seed)
@@ -307,7 +307,7 @@ def prove_transaction(
     # The f and z bounds in p5 were derived from p5's own slack, and the
     # Gaussian tables grow with the slack, so any other value is refused here.
     for slack, pinned in ((phi2, p5.phi2), (phi3, p5.phi3)):
-        if (isinstance(slack, bool) or not isinstance(slack, (int, Decimal))
+        if ((type(slack) is not int and not isinstance(slack, Decimal))
                 or (isinstance(slack, Decimal) and not slack.is_finite())
                 or slack != pinned):
             raise TransactionProofError(

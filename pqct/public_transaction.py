@@ -141,11 +141,24 @@ def transaction_statement(config: VerifierConfig, envelope: TransactionEnvelope)
     ).digest()
 
 
-def _encoded(elements) -> bytes:
-    # Rebuilt, so that each element passes its own constructor's checks again:
-    # the codec turns a coefficient into an int, and 1.9 would be written as 1.
+def _foreign(element, params) -> bool:
+    # 12289.0 equals 12289 and a signalling NaN raises when compared, so the
+    # types are settled before the values.
+    own = element.params
+    return (type(own) is not type(params)
+            or any(type(value) is not int for value in (own.n, own.q, own.k))
+            or own != params)
+
+
+def _encoded(elements, params) -> bytes:
+    # Rebuilt over the pinned ring, so that each element passes its own
+    # constructor's checks again: the codec turns a coefficient into an int,
+    # and 1.9 would be written as 1.
     try:
-        return encode_vector(tuple(RingElement(e.coeffs, e.params) for e in elements))
+        rebuilt = tuple(RingElement(e.coeffs, params) for e in elements)
+        if any(type(c) is not int for e in rebuilt for c in e.coeffs):
+            raise EncodingError("coefficients must be plain integers")
+        return encode_vector(rebuilt)
     except EncodingError as error:
         raise CodecError(f"ring element is not canonical: {error}") from error
 
@@ -153,9 +166,9 @@ def _encoded(elements) -> bytes:
 def note_commitment(config: VerifierConfig, row) -> bytes:
     if not isinstance(row, (tuple, list)) or any(type(e) is not RingElement for e in row):
         raise CodecError("note commitment does not match profile")
-    if len(row) != config.key.ring_rows or any(e.params != config.key.params for e in row):
+    if len(row) != config.key.ring_rows or any(_foreign(e, config.key.params) for e in row):
         raise CodecError("note commitment does not match profile")
-    return b"CHITIN-NOTE-COMMITMENT-V2" + config.profile_id + _encoded(row)
+    return b"CHITIN-NOTE-COMMITMENT-V2" + config.profile_id + _encoded(row, config.key.params)
 
 
 @dataclass(frozen=True)
@@ -179,10 +192,9 @@ class PublicTransaction:
 def _vector(elements, count, config):
     if type(elements) is not tuple or any(type(e) is not RingElement for e in elements):
         raise CodecError("proof vector does not match pinned shape")
-    if (type(elements) is not tuple or len(elements) != count
-            or any(e.params != config.key.params for e in elements)):
+    if len(elements) != count or any(_foreign(e, config.key.params) for e in elements):
         raise CodecError("proof vector does not match pinned shape")
-    return _encoded(elements)
+    return _encoded(elements, config.key.params)
 
 
 def _read_vector(reader, count, config):
@@ -201,6 +213,11 @@ def encode_transaction(tx: PublicTransaction, config: VerifierConfig, *, unsigne
     # type it would otherwise write for the decoder to refuse, or leak from.
     if type(tx.envelope) is not TransactionEnvelope:
         raise CodecError("only a transaction envelope may be encoded")
+    if (any(type(part) is not bytes for part in (
+                tx.profile_id, tx.envelope.chain_id, tx.envelope.prev_state_root))
+            or any(type(part) is not int for part in (
+                tx.envelope.nonce, tx.envelope.expiry_height))):
+        raise CodecError("profile id or envelope field has the wrong type")
     try:
         TransactionEnvelope(tx.envelope.chain_id, tx.envelope.prev_state_root,
                             tx.envelope.nonce, tx.envelope.expiry_height)

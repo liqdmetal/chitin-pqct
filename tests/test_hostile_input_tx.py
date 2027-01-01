@@ -40,7 +40,7 @@ DIST = Protocol1DistributionParameters(B=1, gaussian_tail=8, phi1=1, phi2=2)
 PHI = Decimal("4")
 
 
-def unchecked(params, **changed):
+def unchecked(params, /, **changed):
     """`params` with fields its own constructor may refuse.
 
     A parameter set that checks itself is the first line of defence; the guards
@@ -606,29 +606,99 @@ def test_a_note_commitment_refuses_a_row_without_ring_elements(transfer):
             note_commitment(config, row)
 
 
+class SubBytes(bytes):
+    """Bytes that are not plain bytes."""
+
+
+class SubInt(int):
+    """An integer that is not a plain one."""
+
+
 @pytest.mark.parametrize("field,value", [
-    ("chain_id", "text"), ("chain_id", None), ("chain_id", b""), ("chain_id", b"x" * 65),
-    ("prev_state_root", None), ("prev_state_root", bytes(31)),
-    ("nonce", 1.0), ("nonce", -1), ("expiry_height", None), ("expiry_height", 2 ** 64)])
-def test_the_encoder_refuses_an_envelope_altered_after_it_was_built(transfer, field, value):
+    ("chain_id", b""), ("chain_id", b"x" * 65), ("prev_state_root", bytes(31)),
+    ("nonce", -1), ("expiry_height", 2 ** 64)])
+def test_the_encoder_refuses_an_envelope_value_altered_after_it_was_built(
+        transfer, field, value):
     envelope = unchecked(transfer[1].envelope, **{field: value})
     refused(transfer, "transaction envelope is not canonical", envelope=envelope)
+
+
+@pytest.mark.parametrize("field", ["chain_id", "prev_state_root", "nonce", "expiry_height"])
+def test_the_encoder_refuses_an_envelope_field_of_another_type(transfer, field):
+    honest = getattr(transfer[1].envelope, field)
+    others = ((SubInt(honest), float(honest), None) if type(honest) is int
+              else (SubBytes(honest), bytearray(honest), "text", None))
+    for value in others:
+        refused(transfer, "profile id or envelope field has the wrong type",
+                envelope=unchecked(transfer[1].envelope, **{field: value}))
+
+
+@pytest.mark.parametrize("spelling", [SubBytes, bytearray])
+def test_the_encoder_refuses_a_profile_id_that_only_compares_equal(transfer, spelling):
+    honest = transfer[1].profile_id
+    assert spelling(honest) == honest
+    refused(transfer, "profile id or envelope field has the wrong type",
+            profile_id=spelling(honest))
+
+
+def altered_rings(element):
+    """The element with a ring that only equals its own, or is another one."""
+    for field in ("n", "q", "k"):
+        honest = getattr(element.params, field)
+        for value in (float(honest), Decimal(honest), SubInt(honest), Decimal("sNaN"), None):
+            yield unchecked(element, params=unchecked(element.params, **{field: value}))
+    for field, value in (("n", 16), ("q", 17), ("k", element.params.k + 1)):
+        yield unchecked(element, params=unchecked(element.params, **{field: value}))
+    yield unchecked(element, params=None)
+
+
+def each_position(elements):
+    """Every index of a vector, which has to be longer than one to say more."""
+    assert len(elements) > 1
+    return range(len(elements))
+
+
+def put(elements, index, value):
+    return (*elements[:index], value, *elements[index + 1:])
+
+
+def test_the_encoder_refuses_a_ring_altered_after_it_was_built(transfer):
+    proof = transfer[1].proof
+    tail = proof.conservation.response_tail
+    for index in each_position(tail):
+        for altered in altered_rings(tail[index]):
+            refused(transfer, "proof vector does not match pinned shape", proof=replace(
+                proof, conservation=replace(
+                    proof.conservation, response_tail=put(tail, index, altered))))
+
+
+def test_a_note_commitment_refuses_a_ring_altered_after_it_was_built(transfer):
+    from pqct.public_transaction import note_commitment
+    from pqct.wire_codec import CodecError
+    config, tx = transfer
+    first, *rest = tx.proof.bit_commitments[0]
+    for altered in (*altered_rings(first), relabelled(first)):
+        with pytest.raises(CodecError, match="note commitment does not match profile"):
+            note_commitment(config, (altered, *rest))
 
 
 def altered_coefficients(element):
     first, *rest = element.coeffs
     for coeffs in ((first + 0.9, *rest), (True, *rest), (str(first), *rest), (None, *rest),
                    (-1, *rest), (element.params.q, *rest), tuple(rest), None,
+                   (SubInt(first), *rest), (*element.coeffs[:-1], 1.9),
                    list(element.coeffs)):
         yield unchecked(element, coeffs=coeffs)
 
 
 def test_the_encoder_refuses_a_ring_element_altered_after_it_was_built(transfer):
     proof = transfer[1].proof
-    first, *rest = proof.conservation.response_z
-    for altered in altered_coefficients(first):
-        refused(transfer, "ring element is not canonical", proof=replace(
-            proof, conservation=replace(proof.conservation, response_z=(altered, *rest))))
+    tail = proof.conservation.response_tail
+    for index in each_position(tail):
+        for altered in altered_coefficients(tail[index]):
+            refused(transfer, "ring element is not canonical", proof=replace(
+                proof, conservation=replace(
+                    proof.conservation, response_tail=put(tail, index, altered))))
 
 
 def test_a_note_commitment_refuses_a_ring_element_altered_after_it_was_built(transfer):
@@ -655,12 +725,38 @@ def test_the_encoder_refuses_subclasses_of_the_types_it_writes(transfer):
     note, *notes = tx.created_notes
     refused(transfer, "output note has the wrong type",
             created_notes=(relabelled(note), *notes))
-    owner = type("SubBytes", (bytes,), {})(note.owner)
-    refused(transfer, "output note has the wrong type",
-            created_notes=(unchecked(note, owner=owner), *notes))
+    for changed in (dict(owner=SubBytes(note.owner)), dict(index=SubInt(note.index))):
+        refused(transfer, "output note has the wrong type",
+                created_notes=(unchecked(note, **changed), *notes))
+    refused(transfer, "input note ID must be 32 bytes", spent_note_ids=tuple(
+        SubBytes(note_id) for note_id in tx.spent_note_ids))
+    refused(transfer, "invalid signature encoding length", signatures=tuple(
+        SubBytes(signature) for signature in tx.signatures))
     first, *rest = tx.proof.conservation.response_z
     refused(transfer, "pinned shape", proof=replace(tx.proof, conservation=replace(
         tx.proof.conservation, response_z=(relabelled(first), *rest))))
+
+
+@pytest.mark.parametrize("field", ["spent_note_ids", "created_notes", "signatures"])
+@pytest.mark.parametrize("container", [dict.fromkeys, set, iter])
+def test_the_encoder_refuses_parts_in_a_container_without_an_order(transfer, field, container):
+    refused(transfer, "parts have the wrong type",
+            **{field: container(getattr(transfer[1], field))})
+
+
+@pytest.mark.parametrize("signatures", [None, {}, set()])
+def test_the_unsigned_payload_refuses_signatures_that_are_not_a_sequence(transfer, signatures):
+    from pqct.wire_codec import CodecError
+    config, tx = transfer
+    with pytest.raises(CodecError, match="parts have the wrong type"):
+        replace(tx, signatures=signatures).authorization_payload(config)
+
+
+@pytest.mark.parametrize("container", [list, iter, lambda vector: None])
+def test_the_encoder_refuses_a_proof_vector_that_is_not_a_tuple(transfer, container):
+    proof = transfer[1].proof
+    refused(transfer, "pinned shape", proof=replace(proof, conservation=replace(
+        proof.conservation, response_z=container(proof.conservation.response_z))))
 
 
 # ---- a profile whose signs can wrap modulo q ------------------------------
@@ -690,3 +786,19 @@ def test_the_transaction_prover_refuses_signs_that_can_wrap_before_any_attempt()
     with pytest.raises(TransactionProofError, match="^lambda vector can wrap modulo q$"):
         prove_transaction(**{**BASE, **parts, "amounts": tuple(
             SignedAmount(1, sign) for sign in signs)})
+
+
+def test_control_the_transaction_prover_reads_signs_exactly_at_the_limit():
+    """8 amounts at q = 17 pass the limit; whether an attempt succeeds is luck."""
+    signs, parts = small_ring(4)
+    with pytest.raises(TransactionProofError) as caught:
+        prove_transaction(**{**BASE, **parts, "p1_max_attempts": 1, "p5_max_attempts": 1,
+                             "amounts": tuple(SignedAmount(1, sign) for sign in signs)})
+    assert "wrap" not in str(caught.value)
+
+
+def test_the_transaction_prover_names_an_integer_subclass_at_once():
+    with pytest.raises(TransactionProofError, match="^bit width must be an integer$"):
+        prove_transaction(**{**BASE, "bit_width": SubInt(K)})
+    with pytest.raises(TransactionProofError, match="^phi2 and phi3 must equal the slack"):
+        prove_transaction(**{**BASE, "phi2": SubInt(4)})

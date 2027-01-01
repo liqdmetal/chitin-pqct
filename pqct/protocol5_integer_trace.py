@@ -227,8 +227,8 @@ class Protocol5TraceReport:
 
 
 def _is_int(value) -> bool:
-    """An exact integer: a bool is not one."""
-    return isinstance(value, int) and not isinstance(value, bool)
+    """An exact integer: neither a bool nor any other subclass is one."""
+    return type(value) is int
 
 
 def _require_ring_elements(elements) -> None:

@@ -337,6 +337,14 @@ def test_verify_refuses_a_lambda_that_misstates_its_size() -> None:
     verify_refuses("lambdas must be integers", lambdas=lambdas, **mask_only_forgery())
 
 
+def test_the_trace_refuses_a_column_that_misstates_its_value() -> None:
+    class Two(int):
+        def __int__(self):
+            return 2
+
+    trace_refuses("columns must be integers", columns=(Two(5), -1))
+
+
 def small_ring_parts(q: int, pairs: int) -> dict:
     """`pairs` inputs of 1 and as many outputs of 1 over a ring of modulus q."""
     key = generate_hmc_key(b"protocol5-small-ring", ToyParameters(n=8, q=q, k=1), 1, K)
