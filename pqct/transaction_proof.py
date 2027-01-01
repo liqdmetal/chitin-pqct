@@ -97,6 +97,47 @@ def _constant_poly(value: int, params) -> RingElement:
     return RingElement.from_coeffs((value,) + (0,) * (params.n - 1), params)
 
 
+_REFUSED_AS_MALFORMED = (False, 0, (), False, (False,) * 4, False, False)
+
+
+def _is_sequence(value) -> bool:
+    return isinstance(value, (tuple, list))
+
+
+def _is_ring_vector(value) -> bool:
+    return _is_sequence(value) and all(isinstance(e, RingElement) for e in value)
+
+
+def _public_proof_is_well_typed(statement, proof) -> bool:
+    """Types only. A proof part of the wrong type is a refusal, not a crash."""
+    if not isinstance(statement, (bytes, bytearray)):
+        return False
+    if not isinstance(proof, PublicTransactionProof):
+        return False
+    if isinstance(proof.bit_width, bool) or not isinstance(proof.bit_width, int):
+        return False
+    if not (_is_sequence(proof.bit_commitments) and _is_sequence(proof.binary_proofs)
+            and _is_sequence(proof.signs)):
+        return False
+    if not all(_is_ring_vector(row) for row in proof.bit_commitments):
+        return False
+    for binary in proof.binary_proofs:
+        if not isinstance(binary, RingProtocol1Proof):
+            return False
+        if not all(_is_ring_vector(vector) for vector in (
+                binary.commitment_e, binary.commitment_f, binary.commitment_g,
+                binary.response_zg, binary.response_zb)):
+            return False
+        if not (_is_sequence(binary.responses_g)
+                and all(_is_ring_vector(vector) for vector in binary.responses_g)):
+            return False
+    conservation = proof.conservation
+    return isinstance(conservation, Protocol5Proof) and all(
+        _is_ring_vector(vector) for vector in (
+            conservation.commitment_d, conservation.response_tail,
+            conservation.response_z))
+
+
 def verify_transaction(
     *,
     statement: bytes,
@@ -115,6 +156,14 @@ def verify_transaction(
     verify_public_transaction. This adapter retains consistency checks for
     experiment metadata so existing adversarial research remains meaningful.
     """
+    if (not isinstance(conservation, Protocol5Result)
+            or not _is_sequence(binary_proofs)
+            or any(not isinstance(result, SampledProtocol1Result) for result in binary_proofs)
+            or not _is_sequence(bit_commitments)
+            or any(not _is_sequence(row) for row in bit_commitments)
+            or not _is_sequence(signs)
+            or not _is_sequence(conservation.lambdas)):
+        return TransactionVerification(*_REFUSED_AS_MALFORMED)
     public = tuple(tuple(row) for row in bit_commitments)
     sign_tuple = tuple(signs)
     if (conservation.bit_commitments != public
@@ -151,6 +200,12 @@ def verify_public_transaction(
       4. the conservation proof must commit to exactly these commitments, so
          the two halves cannot prove facts about different values.
     """
+    if (not isinstance(key, HMCKey)
+            or not isinstance(p1_params, RingProtocol1Parameters)
+            or not isinstance(p5, Protocol5Parameters)):
+        raise TransactionProofError("key, p1_params and p5 have the wrong type")
+    if not _public_proof_is_well_typed(statement, proof):
+        return TransactionVerification(*_REFUSED_AS_MALFORMED)
     public = proof.bit_commitments
     proofs = proof.binary_proofs
     sign_tuple = proof.signs
@@ -236,11 +291,33 @@ def prove_transaction(
     """
     if not seed or not statement:
         raise TransactionProofError("seed and statement cannot be empty")
+    if (not isinstance(key, HMCKey)
+            or not isinstance(p1_params, RingProtocol1Parameters)
+            or not isinstance(p5, Protocol5Parameters)
+            or not isinstance(distribution, Protocol1DistributionParameters)):
+        raise TransactionProofError("key, parameter sets and distribution have the wrong type")
+    if isinstance(bit_width, bool) or not isinstance(bit_width, int):
+        raise TransactionProofError("bit width must be an integer")
+    # The f and z bounds in p5 were derived from p5's own slack, and the
+    # Gaussian tables grow with the slack, so any other value is refused here.
+    for slack, pinned in ((phi2, p5.phi2), (phi3, p5.phi3)):
+        if (isinstance(slack, bool) or not isinstance(slack, (int, Decimal))
+                or (isinstance(slack, Decimal) and not slack.is_finite())
+                or slack != pinned):
+            raise TransactionProofError(
+                "phi2 and phi3 must equal the slack of the protocol 5 parameter set")
+    try:
+        iter(amounts)
+    except TypeError:
+        raise TransactionProofError("amounts must be a sequence of signed amounts") from None
     signed = tuple(amounts)
     if not signed:
         raise TransactionProofError("amount set cannot be empty")
     if bit_width != key.message_width or bit_width != p5.k:
         raise TransactionProofError("bit width must equal HMC message width and k")
+    if bit_width < 2:
+        raise TransactionProofError(
+            "bit width must be at least 2 for the protocol 5 cycle mask")
     params = key.params
 
     # Fail fast: a non-conserved transaction can never yield an accepted
@@ -251,6 +328,8 @@ def prove_transaction(
         columns = build_balance_columns(signed, bit_width)
     except BalanceCompositionError as error:
         raise TransactionProofError(str(error)) from error
+    except (TypeError, ValueError, ArithmeticError) as error:
+        raise TransactionProofError(f"malformed signed amount: {error}") from error
     if not columns.conserved:
         raise TransactionProofError(
             "transaction is not conserved over the integers "
@@ -284,6 +363,8 @@ def prove_transaction(
         )
     except (TypeError, ValueError) as error:
         raise TransactionProofError(f"amount decomposition failed: {error}") from error
+    except (AttributeError, ArithmeticError) as error:
+        raise TransactionProofError(f"amount decomposition failed: {error}") from error
 
     binary_proofs = []
     for index in range(len(signed)):
@@ -297,6 +378,10 @@ def prove_transaction(
                 max_attempts=p1_max_attempts,
             )
         except (TypeError, ValueError) as error:
+            raise TransactionProofError(
+                f"Protocol 1 proof for amount {index} failed: {error}"
+            ) from error
+        except (AttributeError, ArithmeticError) as error:
             raise TransactionProofError(
                 f"Protocol 1 proof for amount {index} failed: {error}"
             ) from error
@@ -316,6 +401,10 @@ def prove_transaction(
             openings_override=openings,
         )
     except (TypeError, ValueError) as error:
+        raise TransactionProofError(
+            f"Protocol 5 conservation proof failed: {error}"
+        ) from error
+    except (AttributeError, ArithmeticError) as error:
         raise TransactionProofError(
             f"Protocol 5 conservation proof failed: {error}"
         ) from error

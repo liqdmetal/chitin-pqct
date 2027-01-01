@@ -86,6 +86,12 @@ class VerifierConfig:
                 or any(type(s) is not int or s not in (-1, 1) for s in self.signs)
                 or 1 not in self.signs or -1 not in self.signs):
             raise ValueError("profile needs bounded input/output roles")
+        if (not isinstance(self.key, HMCKey)
+                or not isinstance(self.p1, RingProtocol1Parameters)
+                or not isinstance(self.p5, Protocol5Parameters)):
+            raise ValueError("profile key and parameter sets have the wrong type")
+        if type(self.allow_proof_only) is not bool:
+            raise ValueError("allow_proof_only must be a bool")
         if (self.key.message_width != self.p5.k
                 or self.key.randomness_width != self.p5.m
                 or self.key.params.n != self.p5.d
@@ -95,8 +101,15 @@ class VerifierConfig:
                 or not 1 <= self.key.randomness_width <= 64
                 or not 1 <= self.key.ring_rows <= 64):
             raise ValueError("profile key, shape and conservation parameters disagree")
+        if self.p5.k < 2:
+            # Protocol 5's cycle mask needs one sampled coordinate, so a
+            # one-bit profile could never prove or verify anything.
+            raise ValueError("profile bit width must be at least 2")
         bounds = (self.p1.g_bound, self.p1.zg_bound, self.p1.zb_bound,
                   self.p5.f_bound, self.p5.z_bound)
+        if any(isinstance(bound, bool) or not isinstance(bound, (int, Decimal))
+               for bound in bounds):
+            raise ValueError("profile bounds must be Decimal or int")
         if any(not Decimal(bound).is_finite() for bound in bounds):
             raise ValueError("profile bounds must be finite")
         self.key.encode()  # bounded, canonical parameter encoding
