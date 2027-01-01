@@ -429,17 +429,20 @@ def _attach_type_rules(key_init, payload_init, decode, seal, open_payload):
         _require_bytes(recovery_payload=raw)
         return decode(cls, raw)
 
-    def own_refusals(entry_point, key_name):
-        """A width or key fault leaves `entry_point` as `RecoveryError`.
+    def own_refusals(entry_point, *names):
+        """A width, key or payload fault leaves `entry_point` as `RecoveryError`.
 
         A key of the right length can still fail the library's own check, and
         that left as a bare ValueError, which `except RecoveryError` misses.
         """
         @wraps(entry_point)
         def checked(*args, **options):
-            given = {**dict(zip((key_name,), args)), **options}
-            if key_name in given:
-                _require_bytes(**{key_name: given[key_name]})
+            given = {**dict(zip(names, args)), **options}
+            if names[0] in given:
+                _require_bytes(**{names[0]: given[names[0]]})
+            if "payload" in names and "payload" in given and not isinstance(
+                    given["payload"], RecoveryPayload):
+                raise RecoveryError("not a recovery payload")
             bit_width = options.get("bit_width", MAX_BIT_WIDTH)
             if isinstance(bit_width, bool) or not isinstance(bit_width, int):
                 raise RecoveryError("bit width must be an integer")
@@ -453,7 +456,7 @@ def _attach_type_rules(key_init, payload_init, decode, seal, open_payload):
 
     return (checked_key_init, checked_payload_init, classmethod(checked_decode),
             own_refusals(seal, "recipient_public_key"),
-            own_refusals(open_payload, "secret_key"))
+            own_refusals(open_payload, "secret_key", "payload"))
 
 
 (RecoveryKeypair.__post_init__, RecoveryPayload.__post_init__,

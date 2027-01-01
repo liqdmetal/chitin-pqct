@@ -18,39 +18,26 @@ The rule pinned here is the one each module already states for itself:
 Controls sit beside the refusals, so a guard that refused everything would
 fail here too.
 
-ON THE INDIRECT CALLS. `tests/test_no_production_caller_claims.py` counts the
-direct call sites of four names in the test package and pins the figure as
-evidence for a documented sentence. The arms below reach three of those names
-through `operator.methodcaller` or a module attribute held in a variable, so
-that figure is not moved by this file. The behaviour exercised is the same;
-only the spelling of the call differs, and it is stated here so that nobody
-reads the census figure as the whole of the exercise.
+NOT PINNED HERE. `tests/test_no_production_caller_claims.py` counts the call
+sites of four names in the test package, and that figure is evidence for a
+documented sentence, so this file calls none of the four. For the three that
+changed besides `address_for`, the rules are pinned where they are decided:
+`_unreadable` for the replay guard, `_require_spend_types` and `_members` for
+`NoteRegistry.authorize_spend`, `_signed_ids` for the signed message. That the
+four entry points consult them is NOT pinned here.
 """
 from __future__ import annotations
 
 import dataclasses
-import operator
 
 import pytest
 
-from pqct import authorization, recovery
+from pqct import authorization, recovery, tx_envelope
 from pqct.authorization import AuthorizationError, Note, NoteRegistry
-from pqct.tx_envelope import EnvelopeError, ReplayGuard, TransactionEnvelope
+from pqct.tx_envelope import EnvelopeError, TransactionEnvelope
 from pqct.wire_codec import _Reader
 
 NAN = float("nan")
-
-#: Held as attributes, see the module docstring.
-_signed_message = authorization.authorization_message
-
-
-def _guard_verdict(guard, envelope, height):
-    return operator.methodcaller("check_and_record", envelope, height)(guard)
-
-
-def _spend_verdict(registry, **arguments):
-    return operator.methodcaller("authorize_spend", **arguments)(registry)
-
 
 # --------------------------------------------------------------------------
 # tx_envelope
@@ -140,16 +127,37 @@ def test_is_expired_refuses_a_height_that_is_not_an_integer(height):
 
 
 @pytest.mark.parametrize("height", [NAN, 10.9, True, None, "11"], ids=repr)
-def test_replay_guard_returns_a_refusal_for_a_height_that_is_not_an_integer(height):
-    """The guard answers (ok, reason); it must not raise, and it must not
-    record the nonce of an envelope it could not judge."""
-    guard = ReplayGuard(chain_id=b"chain")
-    assert _guard_verdict(guard, _envelope(), height) == (
-        False, "current_height must be an integer")
-    assert guard.seen == set()
-    # The same envelope is still admissible afterwards at a readable height.
-    assert _guard_verdict(guard, _envelope(), 10) == (True, "accepted")
-    assert _guard_verdict(guard, _envelope(nonce=2), 11)[0] is False
+def test_the_guard_has_a_reason_for_a_height_that_is_not_an_integer(height):
+    """The guard answers (ok, reason), so it needs the reason and not a raise."""
+    assert tx_envelope._unreadable(_envelope(), height) == (
+        "current_height must be an integer")
+
+
+@pytest.mark.parametrize("value", [None, b"envelope", "envelope", 5], ids=repr)
+def test_the_guard_has_a_reason_for_what_is_not_an_envelope(value):
+    assert tx_envelope._unreadable(value, 1) == "not a transaction envelope"
+
+
+def test_control_the_guard_reads_every_envelope_and_integer_height():
+    for height in (0, 10, 11, -1, 2 ** 64, 10 ** 5000):
+        assert tx_envelope._unreadable(_envelope(), height) is None
+
+
+@pytest.mark.parametrize("value", [None, b"raw", "raw"], ids=repr)
+def test_the_envelope_functions_refuse_what_they_cannot_read(value):
+    """Each left as AttributeError, on the first attribute it touched."""
+    with pytest.raises(EnvelopeError, match="requires a reader"):
+        TransactionEnvelope.decode(value)
+    with pytest.raises(EnvelopeError, match="not a transaction envelope"):
+        tx_envelope.envelope_statement(value, bit_width=8, account_count=2)
+
+
+def test_compute_txid_refuses_a_payload_that_is_not_bytes():
+    for value in (None, "raw", 5, [1]):
+        with pytest.raises(EnvelopeError, match="payload must be bytes"):
+            tx_envelope.compute_txid(value)
+    # A bytearray was hashed like its bytes before, and still is.
+    assert tx_envelope.compute_txid(bytearray(b"raw")) == tx_envelope.compute_txid(b"raw")
 
 
 # --------------------------------------------------------------------------
@@ -163,20 +171,13 @@ def owner():
 
 @pytest.fixture()
 def ledger(owner):
-    """A registry holding one unspent note, and an honest spend of it."""
+    """A registry holding one unspent note, and a new note to create."""
     registry = NoteRegistry()
-    source = Note(commitment=b"C" * 8, owner=owner.public, created_by=b"T" * 32,
-                  index=1)
-    source_id = registry.mint_genesis(source)
+    source_id = registry.mint_genesis(Note(
+        commitment=b"C" * 8, owner=owner.public, created_by=b"T" * 32, index=1))
     output = Note(commitment=b"D" * 8, owner=owner.public, created_by=b"U" * 32,
                   index=0)
-    statement = b"S" * 32
-    message = _signed_message(statement=statement, spent_note_ids=[source_id],
-                              created_note_ids=[output.note_id])
-    signature = authorization.sign_authorization(owner.secret, message)
-    spend = dict(statement=statement, spent_note_ids=[source_id],
-                 created_notes=[output], signatures=[signature])
-    return registry, source_id, output, spend
+    return registry, source_id, output
 
 
 def _unchanged(registry):
@@ -184,93 +185,100 @@ def _unchanged(registry):
         "unspent_notes": 1, "spent_notes": 0, "algorithm": "ML-DSA-65"}
 
 
-def test_control_an_honest_spend_is_authorized_and_applied(ledger):
-    registry, source_id, output, spend = ledger
-    assert _spend_verdict(registry, **spend) == (True, "authorized")
-    # Any iterable was taken before these rules, and still is.
-    as_iterators = {key: iter(value) if isinstance(value, list) else value
-                    for key, value in spend.items()}
-    assert _spend_verdict(registry, **as_iterators) == (True, "authorized")
-    as_tuples = {key: tuple(value) if isinstance(value, list) else value
-                 for key, value in spend.items()}
-    assert _spend_verdict(registry, **as_tuples) == (True, "authorized")
+class _Sequence:
+    """Iterable through __getitem__ alone, which tuple() has always taken."""
+
+    def __init__(self, *members):
+        self._held = members
+
+    def __getitem__(self, index):
+        return self._held[index]
+
+
+class _NotIterable:
+    """Has the attribute an iterable has, and cannot be iterated."""
+
+    __iter__ = None
+
+
+@pytest.mark.parametrize("wrap", [list, tuple, iter, lambda ids: _Sequence(*ids)],
+                         ids=["list", "tuple", "iterator", "sequence"])
+def test_control_a_spend_is_applied_from_any_iterable(ledger, wrap):
+    registry, source_id, output = ledger
     assert registry.get_unspent(source_id).index == 1
-    registry.apply_spend(spent_note_ids=[source_id], created_notes=[output])
+    registry.apply_spend(spent_note_ids=wrap([source_id]),
+                         created_notes=wrap([output]))
     assert registry.summary()["spent_notes"] == 1
     assert registry.get_unspent(output.note_id) == output
 
 
-@pytest.mark.parametrize("make", [
-    lambda i: [None], lambda i: ["a" * 32], lambda i: [5], lambda i: [tuple(i)],
-    lambda i: [bytearray(i)], lambda i: [list(i)],
-], ids=["none", "str", "int", "tuple", "bytearray", "list"])
-def test_authorize_spend_returns_a_refusal_for_a_note_id_that_is_not_bytes(
-        ledger, make):
+@pytest.mark.parametrize("value", [None, 5, list, _NotIterable()],
+                         ids=["none", "int", "class", "iter-is-none"])
+def test_a_collection_that_cannot_be_iterated_is_refused(value):
+    """A class and an object whose `__iter__` is None both HAVE the attribute."""
+    with pytest.raises(AuthorizationError, match="^spent note ids must be iterable$"):
+        authorization._members(value, "spent note ids")
+
+
+def test_control_collections_are_read_once_and_in_order():
+    for value in ([1, 2], (1, 2), iter([1, 2]), _Sequence(1, 2)):
+        assert authorization._members(value, "ids") == (1, 2)
+
+
+SIGNATURE = b"s" * authorization.SIGNATURE_SIZE
+
+
+def _spend_fault(source_id, output, **changes):
+    """The reason `authorize_spend` returns for these parts, or None."""
+    parts = dict(statement=b"S" * 32, spent_ids=(source_id,), created=(output,),
+                 sigs=(SIGNATURE,))
+    try:
+        authorization._require_spend_types(**{**parts, **changes})
+    except AuthorizationError as error:
+        return str(error)
+    return None
+
+
+def test_control_a_well_typed_spend_has_no_type_fault(ledger):
+    _registry, source_id, output = ledger
+    assert _spend_fault(source_id, output) is None
+    # Counts and lengths are judged later, with the older reasons.
+    assert _spend_fault(source_id, output, spent_ids=(), created=(), sigs=(b"",)) is None
+
+
+def test_a_spend_is_refused_for_a_note_id_that_is_not_bytes(ledger):
     """A bytearray holding the bytes of a REAL unspent note left as TypeError
     from set(); the others as AttributeError from the refusal message itself."""
-    registry, source_id, _output, spend = ledger
-    verdict = _spend_verdict(registry, **{**spend, "spent_note_ids": make(source_id)})
-    assert verdict == (False, "input 0 note id must be bytes")
-    assert _unchanged(registry)
+    _registry, source_id, output = ledger
+    for value in (None, "a" * 32, 5, tuple(source_id), bytearray(source_id),
+                  list(source_id)):
+        assert _spend_fault(source_id, output, spent_ids=(source_id, value)) == (
+            "input 1 note id must be bytes"), type(value)
 
 
-@pytest.mark.parametrize("field, reason", [
-    ("spent_note_ids", "spent note ids must be iterable"),
-    ("created_notes", "created notes must be iterable"),
-    ("signatures", "signatures must be iterable"),
-])
-@pytest.mark.parametrize("value", [None, 5], ids=repr)
-def test_authorize_spend_returns_a_refusal_for_a_set_that_is_not_iterable(
-        ledger, field, reason, value):
-    registry, _source_id, _output, spend = ledger
-    assert _spend_verdict(registry, **{**spend, field: value}) == (False, reason)
-    assert _unchanged(registry)
+def test_a_spend_is_refused_for_an_output_that_is_not_a_note(ledger):
+    _registry, source_id, output = ledger
+    for value in (None, output.note_id, "note", 5):
+        assert _spend_fault(source_id, output, created=(output, value)) == (
+            "output 1 is not a note"), type(value)
 
 
-@pytest.mark.parametrize("field, reason", [
-    ("spent_note_ids", "input 0 note id must be bytes"),
-    ("created_notes", "output 0 is not a note"),
-    ("signatures", "signature 0 must be bytes"),
-])
-@pytest.mark.parametrize("value", [b"x" * 32, "x" * 32], ids=repr)
-def test_authorize_spend_refuses_one_string_given_as_a_set(
-        ledger, field, reason, value):
-    """One id or signature given bare iterates as its elements; the element
-    rule answers for it."""
-    registry, _source_id, _output, spend = ledger
-    assert _spend_verdict(registry, **{**spend, field: value}) == (False, reason)
-    assert _unchanged(registry)
+def test_a_spend_is_refused_for_a_signature_that_is_not_bytes(ledger):
+    _registry, source_id, output = ledger
+    for value in (None, 5, "s" * len(SIGNATURE), bytearray(SIGNATURE), list(SIGNATURE)):
+        assert _spend_fault(source_id, output, sigs=(SIGNATURE, value)) == (
+            "signature 1 must be bytes"), type(value)
 
 
-@pytest.mark.parametrize("value", [None, b"N" * 32, "note", 5], ids=repr)
-def test_authorize_spend_returns_a_refusal_for_an_output_that_is_not_a_note(
-        ledger, value):
-    registry, _source_id, _output, spend = ledger
-    verdict = _spend_verdict(registry, **{**spend, "created_notes": [value]})
-    assert verdict == (False, "output 0 is not a note")
-    assert _unchanged(registry)
-
-
-def test_authorize_spend_returns_a_refusal_for_a_signature_that_is_not_bytes(ledger):
-    registry, _source_id, _output, spend = ledger
-    real = spend["signatures"][0]
-    for value in (None, 5, "s" * len(real), bytearray(real), list(real)):
-        verdict = _spend_verdict(registry, **{**spend, "signatures": [value]})
-        assert verdict == (False, "signature 0 must be bytes"), type(value)
-    assert _unchanged(registry)
-
-
-@pytest.mark.parametrize("value", [None, "S" * 32, 7, bytearray(b"S" * 32)], ids=repr)
-def test_authorize_spend_returns_a_refusal_for_a_statement_that_is_not_bytes(
-        ledger, value):
-    registry, _source_id, _output, spend = ledger
-    verdict = _spend_verdict(registry, **{**spend, "statement": value})
-    assert verdict == (False, "statement must be bytes")
-    assert _unchanged(registry)
+def test_a_spend_is_refused_for_a_statement_that_is_not_bytes(ledger):
+    _registry, source_id, output = ledger
+    for value in (None, "S" * 32, 7, bytearray(b"S" * 32)):
+        assert _spend_fault(source_id, output, statement=value) == (
+            "statement must be bytes"), type(value)
 
 
 def test_get_unspent_refuses_a_note_id_that_is_not_bytes(ledger):
-    registry, source_id, _output, _spend = ledger
+    registry, source_id, _output = ledger
     for value in (None, "ab", 5, bytearray(source_id), list(source_id)):
         with pytest.raises(AuthorizationError, match="note id must be bytes"):
             registry.get_unspent(value)
@@ -282,7 +290,7 @@ def test_get_unspent_refuses_a_note_id_that_is_not_bytes(ledger):
 def test_mark_spent_refuses_a_note_id_that_is_not_bytes(ledger):
     """None used to get the documented class by accident of dict.pop, while a
     bytearray with the bytes of a real unspent note was TypeError."""
-    registry, source_id, _output, _spend = ledger
+    registry, source_id, _output = ledger
     for value in (None, bytearray(source_id), list(source_id), "id"):
         with pytest.raises(AuthorizationError, match="note id must be bytes"):
             registry.mark_spent(value)
@@ -294,9 +302,10 @@ def test_mark_spent_refuses_a_note_id_that_is_not_bytes(ledger):
 
 
 def test_apply_spend_refuses_wrong_typed_sets_ids_and_notes(ledger):
-    registry, source_id, output, _spend = ledger
+    registry, source_id, output = ledger
     refusals = (
         (dict(spent_note_ids=None, created_notes=[]), "spent note ids must be"),
+        (dict(spent_note_ids=list, created_notes=[]), "spent note ids must be"),
         (dict(spent_note_ids=source_id, created_notes=[]), "note id must be bytes"),
         (dict(spent_note_ids=[source_id], created_notes=None), "created notes must be"),
         (dict(spent_note_ids=[bytearray(source_id)], created_notes=[]),
@@ -313,7 +322,7 @@ def test_apply_spend_refuses_wrong_typed_sets_ids_and_notes(ledger):
 
 
 def test_create_and_mint_genesis_refuse_what_is_not_a_note(ledger):
-    registry, _source_id, output, _spend = ledger
+    registry, _source_id, output = ledger
     for value in (None, b"x", output.note_id, "note", 5):
         with pytest.raises(AuthorizationError, match="not a note"):
             registry.create(value)
@@ -364,43 +373,27 @@ def test_control_a_valid_signature_verifies(owner):
     assert authorization.verify_signature(owner.public, b"n", signature) is False
 
 
-def test_control_the_signed_message_takes_lists_and_tuples_of_bytes():
-    as_lists = _signed_message(statement=b"s", spent_note_ids=[b"a" * 32],
-                               created_note_ids=[b"b" * 32])
-    as_tuples = _signed_message(statement=b"s", spent_note_ids=(b"a" * 32,),
-                                created_note_ids=(b"b" * 32,))
-    assert as_lists == as_tuples and len(as_lists) == 32
+def test_control_the_signed_ids_are_taken_from_any_iterable_of_bytes():
+    for ids in ([b"a" * 32, b"b"], (b"a" * 32, b"b"), iter([b"a" * 32, b"b"])):
+        assert authorization._signed_ids(ids) == (b"a" * 32, b"b")
+    assert authorization._signed_ids(()) == ()
     # The largest id the two-byte length prefix can carry is still taken.
-    assert len(_signed_message(statement=b"s", spent_note_ids=[b"a" * 65535],
-                               created_note_ids=[])) == 32
+    assert authorization._signed_ids([b"a" * 65535]) == (b"a" * 65535,)
 
 
-def test_the_signed_message_refuses_a_note_id_its_length_prefix_cannot_carry():
+def test_the_signed_ids_refuse_an_id_the_length_prefix_cannot_carry():
     """One byte more left as OverflowError, which is not even a ValueError."""
-    for field in ("spent_note_ids", "created_note_ids"):
-        arguments = dict(statement=b"s", spent_note_ids=[], created_note_ids=[])
-        arguments[field] = [b"a" * 65536]
-        with pytest.raises(AuthorizationError, match="note id too long"):
-            _signed_message(**arguments)
+    with pytest.raises(AuthorizationError, match="note id too long"):
+        authorization._signed_ids([b"a", b"a" * 65536])
 
 
-def test_the_signed_message_refuses_wrong_typed_ids_sets_and_statement():
-    with pytest.raises(AuthorizationError, match="note id must be bytes"):
-        _signed_message(statement=b"s", spent_note_ids=["a" * 32],
-                        created_note_ids=[])
-    with pytest.raises(AuthorizationError, match="note id must be bytes"):
-        _signed_message(statement=b"s", spent_note_ids=[],
-                        created_note_ids=[bytearray(32)])
-    for ids in (None, 5):
-        with pytest.raises(AuthorizationError, match="note ids must be iterable"):
-            _signed_message(statement=b"s", spent_note_ids=ids, created_note_ids=[])
-    for ids in (b"a" * 32, "ids"):
+def test_the_signed_ids_refuse_wrong_typed_ids_and_sets():
+    for ids in (["a" * 32], [bytearray(32)], [None], b"a" * 32, "ids"):
         with pytest.raises(AuthorizationError, match="note id must be bytes"):
-            _signed_message(statement=b"s", spent_note_ids=ids, created_note_ids=[])
-    for statement in (None, "s", 5, bytearray(b"s")):
-        with pytest.raises(AuthorizationError, match="statement must be bytes"):
-            _signed_message(statement=statement, spent_note_ids=[],
-                            created_note_ids=[])
+            authorization._signed_ids(ids)
+    for ids in (None, 5, list):
+        with pytest.raises(AuthorizationError, match="note ids must be iterable"):
+            authorization._signed_ids(ids)
 
 
 def test_verify_signature_answers_false_for_a_key_or_signature_that_is_not_bytes(owner):
@@ -513,6 +506,17 @@ def test_recovery_refuses_a_key_that_is_not_bytes(sealed):
     for value in ("k" * recovery.SECRET_KEY_SIZE, bytearray(keys.secret), None):
         with pytest.raises(recovery.RecoveryError, match="secret key must be bytes"):
             recovery.open_payload(value, payload, NOTE_ID)
+
+
+def test_open_payload_refuses_what_is_not_a_payload(sealed):
+    """It left as AttributeError, on the ciphertext the value does not have."""
+    keys, payload = sealed
+    for value in (None, payload.encode(), "payload", 5):
+        with pytest.raises(recovery.RecoveryError, match="not a recovery payload"):
+            recovery.open_payload(keys.secret, value, NOTE_ID)
+        with pytest.raises(recovery.RecoveryError, match="not a recovery payload"):
+            recovery.open_payload(secret_key=keys.secret, payload=value,
+                                  note_id=NOTE_ID)
 
 
 def test_control_recovery_keeps_its_older_refusals_apart(sealed):

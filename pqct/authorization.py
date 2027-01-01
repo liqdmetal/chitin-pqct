@@ -162,13 +162,53 @@ def _require_bytes(**values: object) -> None:
             raise AuthorizationError(f"{name.replace('_', ' ')} must be bytes")
 
 
-def _attach_type_rules(key_init, sign, verify):
+def _members(collection, what: str) -> tuple:
+    """The members of a caller-supplied collection, or AuthorizationError."""
+    try:
+        return tuple(collection)
+    except TypeError:
+        raise AuthorizationError(f"{what} must be iterable") from None
+
+
+def _signed_ids(ids) -> tuple:
+    """The note ids a signed message can carry: bytes, under a u16 length."""
+    ids = _members(ids, "note ids")
+    for note_id in ids:
+        if not isinstance(note_id, bytes):
+            raise AuthorizationError("note id must be bytes")
+        if len(note_id) >= 2**16:
+            raise AuthorizationError("note id too long")
+    return ids
+
+
+def _require_spend_types(statement, spent_ids, created, sigs) -> None:
+    """Refuse a spend whose parts are not of the types it is judged by."""
+    _require_bytes(statement=statement)
+    for position, note_id in enumerate(spent_ids):
+        if not isinstance(note_id, bytes):
+            raise AuthorizationError(f"input {position} note id must be bytes")
+    for position, note in enumerate(created):
+        if not isinstance(note, Note):
+            raise AuthorizationError(f"output {position} is not a note")
+    for position, signature in enumerate(sigs):
+        if not isinstance(signature, bytes):
+            raise AuthorizationError(f"signature {position} must be bytes")
+
+
+def _attach_type_rules(key_init, address, sign, verify):
     from functools import wraps
 
     @wraps(key_init)
     def checked_key_init(self) -> None:
         _require_bytes(public_key=self.public, secret_key=self.secret)
         key_init(self)
+
+    @wraps(address)
+    def checked_address(public_key: bytes) -> bytes:
+        # A bytearray gives the same address as its bytes, and always did.
+        if not isinstance(public_key, (bytes, bytearray)):
+            raise AuthorizationError("public key must be bytes")
+        return address(public_key)
 
     @wraps(sign)
     def checked_sign(secret_key: bytes, message: bytes) -> bytes:
@@ -182,11 +222,12 @@ def _attach_type_rules(key_init, sign, verify):
             return False
         return verify(public_key, message, signature)
 
-    return checked_key_init, checked_sign, checked_verify
+    return checked_key_init, checked_address, checked_sign, checked_verify
 
 
-Keypair.__post_init__, sign_authorization, verify_signature = _attach_type_rules(
-    Keypair.__post_init__, sign_authorization, verify_signature)
+(Keypair.__post_init__, address_for, sign_authorization,
+ verify_signature) = _attach_type_rules(
+    Keypair.__post_init__, address_for, sign_authorization, verify_signature)
 
 
 @dataclass(frozen=True)
@@ -244,23 +285,17 @@ def authorization_message(
     spend; signing only the statement would let them swap which notes are
     consumed. Both sets are length-prefixed so no re-grouping is possible.
     """
-    if not isinstance(statement, bytes):
-        raise AuthorizationError("statement must be bytes")
+    _require_bytes(statement=statement)
     hasher = hashlib.shake_256()
     hasher.update(AUTH_DOMAIN)
     hasher.update(len(statement).to_bytes(4, "big"))
     hasher.update(statement)
     for label, ids in ((b"spend", spent_note_ids), (b"create", created_note_ids)):
-        if not hasattr(ids, "__iter__"):
-            raise AuthorizationError("note ids must be iterable")
+        ids = _signed_ids(ids)
         items = tuple(ids)
         hasher.update(label)
         hasher.update(len(items).to_bytes(4, "big"))
         for note_id in items:
-            if not isinstance(note_id, bytes):
-                raise AuthorizationError("note id must be bytes")
-            if len(note_id) >= 2**16:
-                raise AuthorizationError("note id too long")
             hasher.update(len(note_id).to_bytes(2, "big"))
             hasher.update(note_id)
     return hasher.digest(32)
@@ -331,26 +366,17 @@ class NoteRegistry:
         leave the registry half-updated.
         """
         # Wrong types are refusals like any other: this returns (ok, reason).
-        if not isinstance(statement, bytes):
-            return False, "statement must be bytes"
-        if not hasattr(spent_note_ids, "__iter__"):
-            return False, "spent note ids must be iterable"
-        if not hasattr(created_notes, "__iter__"):
-            return False, "created notes must be iterable"
-        if not hasattr(signatures, "__iter__"):
-            return False, "signatures must be iterable"
+        try:
+            spent_note_ids = _members(spent_note_ids, "spent note ids")
+            created_notes = _members(created_notes, "created notes")
+            signatures = _members(signatures, "signatures")
+            _require_spend_types(
+                statement, spent_note_ids, created_notes, signatures)
+        except AuthorizationError as error:
+            return False, str(error)
         spent_ids = tuple(spent_note_ids)
         created = tuple(created_notes)
         sigs = tuple(signatures)
-        for position, note_id in enumerate(spent_ids):
-            if not isinstance(note_id, bytes):
-                return False, f"input {position} note id must be bytes"
-        for position, note in enumerate(created):
-            if not isinstance(note, Note):
-                return False, f"output {position} is not a note"
-        for position, signature in enumerate(sigs):
-            if not isinstance(signature, bytes):
-                return False, f"signature {position} must be bytes"
 
         if not spent_ids:
             return False, "no inputs: value cannot be created outside genesis"
@@ -390,10 +416,8 @@ class NoteRegistry:
 
     def apply_spend(self, *, spent_note_ids, created_notes) -> None:
         """Atomically consume/create notes; authorization must already pass."""
-        if not hasattr(spent_note_ids, "__iter__"):
-            raise AuthorizationError("spent note ids must be iterable")
-        if not hasattr(created_notes, "__iter__"):
-            raise AuthorizationError("created notes must be iterable")
+        spent_note_ids = _members(spent_note_ids, "spent note ids")
+        created_notes = _members(created_notes, "created notes")
         spent_ids, created = tuple(spent_note_ids), tuple(created_notes)
         pending = NoteRegistry(dict(self.unspent), set(self.spent))
         for note_id in spent_ids:

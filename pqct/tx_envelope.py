@@ -121,6 +121,8 @@ class TransactionEnvelope:
 
     @staticmethod
     def decode(reader: _Reader) -> "TransactionEnvelope":
+        if not isinstance(reader, _Reader):
+            raise EnvelopeError("envelope decoder requires a reader")
         length = reader.uint(2)
         chain_id = reader.take(length)
         prev_state_root = reader.take(32)
@@ -162,16 +164,30 @@ class TransactionEnvelope:
 def envelope_statement(
     envelope: TransactionEnvelope, *, bit_width: int, account_count: int
 ) -> bytes:
+    if not isinstance(envelope, TransactionEnvelope):
+        raise EnvelopeError("not a transaction envelope")
     return envelope.statement(bit_width=bit_width, account_count=account_count)
 
 
 def compute_txid(payload: bytes) -> bytes:
     """Canonical txid over the full encoded transaction."""
+    # A bytearray gives the same txid as its bytes, and always did.
+    if not isinstance(payload, (bytes, bytearray)):
+        raise EnvelopeError("transaction payload must be bytes")
     hasher = hashlib.shake_256()
     hasher.update(TXID_DOMAIN)
     hasher.update(_put_uint(len(payload), 8))
     hasher.update(payload)
     return hasher.digest(32)
+
+
+def _unreadable(envelope, current_height) -> str | None:
+    """Why the guard cannot judge this pair at all, or None when it can."""
+    if not isinstance(envelope, TransactionEnvelope):
+        return "not a transaction envelope"
+    if isinstance(current_height, bool) or not isinstance(current_height, int):
+        return "current_height must be an integer"
+    return None
 
 
 @dataclass
@@ -243,14 +259,21 @@ class ReplayGuard:
     def check_and_record(
         self, envelope: TransactionEnvelope, current_height: int
     ) -> tuple[bool, str]:
+        refusal = _unreadable(envelope, current_height)
+        if refusal is not None:
+            return False, refusal
         if self.chain_scoped and envelope.chain_id != self.chain_id:
             return False, (
                 f"wrong chain: envelope {envelope.chain_id!r} != node "
                 f"{self.chain_id!r}"
             )
-        if isinstance(current_height, bool) or not isinstance(
-                current_height, int):
-            return False, "current_height must be an integer"
+        if (envelope.is_expired(current_height)
+                and current_height.bit_length() > 4096):
+            # An integer this wide cannot always be printed by the lines below.
+            return False, (
+                f"expired: height of {current_height.bit_length()} bits > "
+                f"expiry {envelope.expiry_height}"
+            )
         if envelope.is_expired(current_height):
             return False, (
                 f"expired: height {current_height} > expiry "
