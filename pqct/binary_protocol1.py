@@ -106,6 +106,16 @@ def _canonical_rows(rows: Sequence[Sequence[RingElement]], count: int, width: in
     return result
 
 
+def _holds_ring_elements(values) -> bool:
+    """True for a tuple or list whose every entry is a RingElement."""
+    return isinstance(values, (tuple, list)) and all(isinstance(entry, RingElement) for entry in values)
+
+
+def _holds_ring_rows(rows) -> bool:
+    """True for a tuple or list of rows that each hold only RingElements."""
+    return isinstance(rows, (tuple, list)) and all(_holds_ring_elements(row) for row in rows)
+
+
 def derive_protocol1_challenge(
     statement: bytes,
     base_key: HMCKey,
@@ -123,6 +133,8 @@ def derive_protocol1_challenge(
     The paper's challenge is ring-valued and sparse. This scalar path is kept
     separate and labeled so it cannot be mistaken for the final transform.
     """
+    if not isinstance(challenge_bound, int) or isinstance(challenge_bound, bool):
+        raise Protocol1Error("invalid challenge inputs")
     if not statement or challenge_bound <= 0:
         raise Protocol1Error("invalid challenge inputs")
     transcript = _frame(
@@ -143,6 +155,10 @@ class Protocol1Parameters:
     max_vectors: int = 2
 
     def __post_init__(self) -> None:
+        for name in ("response_bound", "opening_bound", "challenge_bound", "max_vectors"):
+            setting = getattr(self, name)
+            if not isinstance(setting, int) or isinstance(setting, bool):
+                raise Protocol1Error(f"{name} must be an integer")
         if min(self.response_bound, self.opening_bound, self.challenge_bound) <= 0:
             raise Protocol1Error("Protocol 1 bounds must be positive")
         if not 1 <= self.max_vectors <= 2:
@@ -277,6 +293,12 @@ def verify_protocol1(
     establish.
     """
     try:
+        if not isinstance(proof, Protocol1Proof) or not isinstance(params, Protocol1Parameters):
+            return False
+        if not all(_holds_ring_rows(rows) for rows in (bit_commitments, proof.commitment_g, proof.responses_g, proof.response_zb)):
+            return False
+        if not all(_holds_ring_elements(values) for values in (proof.commitment_e, proof.commitment_f, proof.response_zg)):
+            return False
         count = len(bit_commitments)
         if count == 0 or count > params.max_vectors:
             return False
@@ -307,4 +329,6 @@ def verify_protocol1(
         rhs_e = key_e.commit(e_message, proof.response_zg)
         return lhs_e == rhs_e
     except (HMCError, Protocol1Error, EncodingError, TypeError, ValueError, OverflowError):
+        return False
+    except (AttributeError, LookupError):
         return False

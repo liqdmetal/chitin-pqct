@@ -32,6 +32,11 @@ class CycleMaskCommitment:
     commitment: tuple[RingElement, ...]
 
 
+def _holds_ring_elements(values) -> bool:
+    """True for a tuple or list whose every entry is a RingElement."""
+    return isinstance(values, (tuple, list)) and all(isinstance(entry, RingElement) for entry in values)
+
+
 def build_cycle_mask_commitment(
     key: HMCKey,
     sampled_mask: Sequence[int],
@@ -47,13 +52,21 @@ def build_cycle_mask_commitment(
         mask = derive_cycle_mask(sampled_mask)
     except (TypeError, ValueError) as error:
         raise LinearEquationError(str(error)) from error
+    except OverflowError as overflow:
+        raise LinearEquationError(str(overflow)) from overflow
     if key.message_width != len(mask.values):
         raise LinearEquationError(
             "HMC message width must equal the cycle-mask length k"
         )
+    try:
+        iter(randomness)
+    except TypeError:
+        raise LinearEquationError("randomness must be a sequence") from None
     randomness_tuple = tuple(randomness)
     if len(randomness_tuple) != key.randomness_width:
         raise LinearEquationError("randomness width mismatch")
+    if any(not isinstance(entry, RingElement) for entry in randomness_tuple):
+        raise LinearEquationError("randomness must hold ring elements")
     if any(value.params != key.params for value in randomness_tuple):
         raise LinearEquationError("randomness parameter mismatch")
     params = key.params
@@ -82,6 +95,8 @@ def compute_response_tail(
     """
     if len(columns) != len(mask.values):
         raise LinearEquationError("column/mask length mismatch")
+    if any(not isinstance(column, int) or isinstance(column, bool) for column in columns):
+        raise LinearEquationError("columns must be integers")
     params = challenge.params
     tail = []
     for index in range(1, len(columns)):
@@ -105,6 +120,8 @@ def reconstruct_f0_over_integers(
     """
     if not response_tail:
         raise LinearEquationError("response tail cannot be empty")
+    if not _holds_ring_elements(response_tail):
+        raise LinearEquationError("response tail must hold ring elements")
     params = response_tail[0].params
     if any(value.params != params for value in response_tail):
         raise LinearEquationError("response parameter mismatch")
@@ -148,6 +165,11 @@ def check_commitment_equation(
     D the cycle-mask commitment, z = x*r_c + r_d the response opening.
     """
     try:
+        if not isinstance(challenge, RingElement) or not isinstance(f0_element, RingElement):
+            return False
+        for sequence in (c_commitment, mask_commitment, response_tail, z_randomness):
+            if not _holds_ring_elements(sequence):
+                return False
         if len(c_commitment) != key.ring_rows or len(mask_commitment) != key.ring_rows:
             return False
         if len(z_randomness) != key.randomness_width:
@@ -162,6 +184,8 @@ def check_commitment_equation(
         rhs = key.commit(f_vector, tuple(z_randomness))
         return lhs == rhs
     except (HMCError, EncodingError, TypeError, ValueError):
+        return False
+    except (AttributeError, LookupError):
         return False
 
 
@@ -190,6 +214,8 @@ def verify_linear_equation_transcript(
             tuple(value % q for value in f0_integers), key.params
         )
     except (TypeError, ValueError):  # HMCError, EncodingError included
+        return False
+    except (AttributeError, LookupError):
         return False
     return check_commitment_equation(
         key,

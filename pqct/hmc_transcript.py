@@ -36,6 +36,11 @@ def _zero(params) -> RingElement:
     return RingElement.zero(params)
 
 
+def _holds_ring_elements(values) -> bool:
+    """True for a tuple or list whose every entry is a RingElement."""
+    return isinstance(values, (tuple, list)) and all(isinstance(entry, RingElement) for entry in values)
+
+
 def _add_vectors(left: Sequence[RingElement], right: Sequence[RingElement]) -> tuple[RingElement, ...]:
     if len(left) != len(right):
         raise HMCTranscriptError("vector dimensions differ")
@@ -134,6 +139,11 @@ def verify_hmc_relation(
 ) -> bool:
     """Verify the HMC-backed reduced transcript without binary-proof claims."""
     try:
+        if not isinstance(proof, HMCProof):
+            return False
+        for sequence in (relation_commitment, proof.mask_commitment, proof.response_tail, proof.opening_response):
+            if not _holds_ring_elements(sequence):
+                return False
         if len(proof.response_tail) != key.message_width - 1:
             return False
         if len(proof.opening_response) != key.randomness_width:
@@ -148,4 +158,6 @@ def verify_hmc_relation(
         actual = key.commit(response, proof.opening_response)
         return actual == expected
     except (HMCError, HMCTranscriptError, EncodingError, TypeError, ValueError, OverflowError):
+        return False
+    except (AttributeError, LookupError):
         return False

@@ -83,10 +83,18 @@ class ToyVectorCommitmentKey:
     modulus: int
 
     def __post_init__(self) -> None:
+        if not isinstance(self.modulus, int) or isinstance(self.modulus, bool):
+            raise ValueError("modulus must be an integer")
+        if not isinstance(self.randomness_generator, int) or isinstance(self.randomness_generator, bool):
+            raise ValueError("randomness_generator must be an integer")
+        if any(not isinstance(generator, int) or isinstance(generator, bool) for generator in self.generators):
+            raise ValueError("generators must be integers")
         if len(self.generators) < 2:
             raise ValueError("at least two message generators are required")
         if self.modulus <= 2:
             raise ValueError("modulus must be greater than two")
+        if self.modulus - 1 > 1 << 256:
+            raise ValueError("modulus must be at most 2**256 + 1")
         if self.randomness_generator % self.modulus == 0:
             raise ValueError("randomness generator must be nonzero")
         if any(generator % self.modulus == 0 for generator in self.generators):
@@ -108,6 +116,8 @@ class ToyVectorCommitmentKey:
     def commit(self, message: Sequence[int], randomness: int) -> int:
         if len(message) != self.width:
             raise TranscriptError("message width mismatch")
+        if any(not isinstance(coordinate, int) or isinstance(coordinate, bool) for coordinate in message):
+            raise TranscriptError("message coordinates must be integers")
         if not isinstance(randomness, int) or isinstance(randomness, bool):
             raise TranscriptError("randomness must be an integer")
         value = sum(generator * coordinate for generator, coordinate in zip(self.generators, message))
@@ -139,6 +149,8 @@ def derive_challenge(
         raise TranscriptError("noncanonical mask commitment")
     span = key.modulus - 1
     limit = (1 << 256) - ((1 << 256) % span)
+    if limit == 0:
+        raise TranscriptError("modulus too large for the challenge sampler")
     counter = 0
     while True:
         digest = hashlib.sha256(
@@ -164,6 +176,10 @@ class ReducedRelationParameters:
     opening_bound: int
 
     def __post_init__(self) -> None:
+        for name in ("mask_sample_bound", "response_bound", "opening_bound"):
+            bound = getattr(self, name)
+            if not isinstance(bound, int) or isinstance(bound, bool):
+                raise ValueError(f"{name} must be an integer")
         if min(self.mask_sample_bound, self.response_bound, self.opening_bound) < 0:
             raise ValueError("bounds must be nonnegative")
 
@@ -182,6 +198,9 @@ def prove_reduced_relation(
     this opening through a linear combination of bit-commitment openings and
     would add the missing binary proof; this harness deliberately does not.
     """
+    columns = tuple(columns)
+    if any(not isinstance(column, int) or isinstance(column, bool) for column in columns):
+        raise TranscriptError("columns must be integers")
     c = tuple(int(value) for value in columns)
     if len(c) != key.width:
         raise TranscriptError("relation width mismatch")
@@ -220,6 +239,10 @@ def verify_reduced_relation(
 ) -> bool:
     """Verify the reduced transcript with exact integer and modular checks."""
     try:
+        if not isinstance(key, ToyVectorCommitmentKey) or not isinstance(proof, ReducedProof) or not isinstance(params, ReducedRelationParameters):
+            return False
+        if not isinstance(proof.response_tail, (tuple, list)):
+            return False
         if len(proof.response_tail) != key.width - 1:
             return False
         if not 0 <= relation_commitment < key.modulus:
@@ -241,4 +264,6 @@ def verify_reduced_relation(
         actual = key.commit(response, proof.opening_response)
         return actual == expected
     except (TranscriptError, TypeError, ValueError, OverflowError):
+        return False
+    except (AttributeError, LookupError):
         return False
