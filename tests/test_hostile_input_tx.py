@@ -8,6 +8,7 @@ that the honest path is unchanged.
 
 from __future__ import annotations
 
+import copy
 import signal
 from dataclasses import replace
 from decimal import Decimal
@@ -39,14 +40,26 @@ DIST = Protocol1DistributionParameters(B=1, gaussian_tail=8, phi1=1, phi2=2)
 PHI = Decimal("4")
 
 
+def unchecked(params, **changed):
+    """`params` with fields its own constructor may refuse.
+
+    A parameter set that checks itself is the first line of defence; the guards
+    under test here are the second, so they are given the value directly.
+    """
+    altered = copy.copy(params)
+    for name, value in changed.items():
+        object.__setattr__(altered, name, value)
+    return altered
+
+
 def profile(width):
     key = generate_hmc_key(b"hostile-tx|key|%d" % width, RING, 1, width)
     p1 = RingProtocol1Parameters.from_paper_bounds(
         challenge_weight=4, challenge_coefficient_bound=2,
         B=1, p=2, k=width, m=1, d=8, phi1=2, phi2=8)
     p5 = protocol5_params_for_lambdas(
-        SIGNS, p=2, w=4, k=width, B=1, m=1, d=8, phi2=PHI, phi3=PHI)
-    return key, p1, p5
+        SIGNS, p=2, w=4, k=max(width, 2), B=1, m=1, d=8, phi2=PHI, phi3=PHI)
+    return key, p1, unchecked(p5, k=width)
 
 
 KEY, P1, P5 = profile(K)
@@ -333,7 +346,7 @@ def test_the_prover_names_the_amount_whose_sampling_arithmetic_failed(changed) -
 
 
 def test_the_prover_refuses_an_infinite_dimension_in_the_conservation_half() -> None:
-    hostile = replace(P5, d=Decimal("Infinity"))
+    hostile = unchecked(P5, d=Decimal("Infinity"))
     with pytest.raises(TransactionProofError) as caught:
         prove_transaction(**dict(BASE, p5=hostile))
     assert str(caught.value).startswith("Protocol 5 conservation proof failed: ")
@@ -346,6 +359,12 @@ def test_the_prover_refuses_a_key_or_parameter_set_of_the_wrong_type(
     with pytest.raises(TransactionProofError) as caught:
         prove_transaction(**dict(BASE, **{argument: hostile}))
     assert str(caught.value) == "key, parameter sets and distribution have the wrong type"
+
+
+def test_control_a_bytearray_seed_or_statement_still_proves(proof) -> None:
+    for name in ("seed", "statement"):
+        again = prove_transaction(**dict(BASE, **{name: bytearray(BASE[name])}))
+        assert again.accepted and again.public_proof() == proof
 
 
 # ---- a one-bit profile can prove nothing ----------------------------------
@@ -422,7 +441,7 @@ def test_the_profile_refuses_a_proof_only_setting_that_is_not_a_bool(setting) ->
 def with_bound(name, value):
     if name in ("g_bound", "zg_bound", "zb_bound"):
         return dict(p1=replace(P1, **{name: value}))
-    return dict(p5=replace(P5, **{name: value}))
+    return dict(p5=unchecked(P5, **{name: value}))
 
 
 BOUNDS = ("g_bound", "zg_bound", "zb_bound", "f_bound", "z_bound")
@@ -432,14 +451,10 @@ BOUNDS = ("g_bound", "zg_bound", "zb_bound", "f_bound", "z_bound")
 def test_the_profile_refuses_a_bound_spelled_as_float_or_text(name) -> None:
     """Each spelling of one value used to give a profile id of its own.
 
-    Protocol 5's own parameter set already refuses a text bound, so only the
-    Protocol 1 bounds can arrive here as text.
+    The Protocol 5 bounds are set past that class's own constructor checks.
     """
     whole = int(getattr(P1 if name in BOUNDS[:3] else P5, name)) + 1
-    spellings = (float(whole),)
-    if name in BOUNDS[:3]:
-        spellings += (str(whole), "%d.0" % whole)
-    for spelling in spellings:
+    for spelling in (float(whole), str(whole), "%d.0" % whole):
         with pytest.raises(ValueError) as caught:
             config(**with_bound(name, spelling))
         assert str(caught.value) == "profile bounds must be Decimal or int"

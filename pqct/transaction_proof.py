@@ -206,6 +206,8 @@ def verify_public_transaction(
         raise TransactionProofError("key, p1_params and p5 have the wrong type")
     if not _public_proof_is_well_typed(statement, proof):
         return TransactionVerification(*_REFUSED_AS_MALFORMED)
+    # Read a bytearray once: the two halves see the same, unchangeable bytes.
+    statement = bytes(statement)
     public = proof.bit_commitments
     proofs = proof.binary_proofs
     sign_tuple = proof.signs
@@ -298,6 +300,10 @@ def prove_transaction(
         raise TransactionProofError("key, parameter sets and distribution have the wrong type")
     if isinstance(bit_width, bool) or not isinstance(bit_width, int):
         raise TransactionProofError("bit width must be an integer")
+    if isinstance(seed, bytearray):
+        seed = bytes(seed)
+    if isinstance(statement, bytearray):
+        statement = bytes(statement)
     # The f and z bounds in p5 were derived from p5's own slack, and the
     # Gaussian tables grow with the slack, so any other value is refused here.
     for slack, pinned in ((phi2, p5.phi2), (phi3, p5.phi3)):
