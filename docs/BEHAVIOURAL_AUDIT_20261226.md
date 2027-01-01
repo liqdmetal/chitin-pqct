@@ -313,7 +313,7 @@ Pinned by the files `tests/test_hostile_input_*.py`. One existing pin moved beca
 
 **Mutation audits after the change.** On the combined result: `protocol5` 19 of 20, where the survivor is `challenge_params_not_checked`, already recorded as **equivalent**; `protocol5_integer_trace` 45 of 45, `public_transaction` 14 of 14, `transaction_proof` 12 of 12, `authorization` 57 of 57, `recovery` 25 of 25. On their own batch: `binary_protocol1`, `hmc_transcript` and `linear_equation_transcript` 45 of 45 each, `reduced_transcript` 40 of 40, `ring_challenge` 21 of 21, `ring_commitment` 17 of 17, `encoding` 16 of 16, `matrix_generation` 14 of 14, `tx_envelope` 14 of 14, `challenge` 12 of 12, `wire_codec` 11 of 11, and `hmc` 19 of 21 with the two equivalents named above. Run the audits in a clone: in a git worktree the tool's copy cannot find the history that some pins read, its control fails, and every kill it then prints is void.
 
-**Left open. Each needs a key, setting or argument chosen by the caller or operator; the bytes of a transaction cannot set any of them.**
+**Left open at the time, and closed in the next section. Each needs a key, setting or argument chosen by the caller or operator; the bytes of a transaction cannot set any of them.**
 
 - The wrap bound is enough for a prime q. Modulo a composite q a smaller lambda can be a zero divisor: at q = 12321 a lambda of 3 still accepts a mask-only proof. Nothing refuses a composite modulus.
 - The full bound `omega_l1 * (2^k - 1) < q` is not enforced: existing pins accept q = 12289 with k = 14.
@@ -322,3 +322,21 @@ Pinned by the files `tests/test_hostile_input_*.py`. One existing pin moved beca
 - `RingProtocol1Parameters.max_vectors` is not type checked.
 - `HMCKey.encode` still writes a header past the wire ceiling, which an existing pin keeps as its control.
 - The type rules behind `check_and_record`, `authorize_spend` and `authorization_message` are pinned in their helper functions, but nothing pins that those three call the helpers. The `address_for` refusal, and the refusal of a height too wide to print in `check_and_record`, are not pinned at all. The reason is the call-site census, which counts every call of these four names in the test tree.
+
+### Open items closed, 2027-01-01
+
+The seven items left open above are now refused or pinned.
+
+| Item | Now |
+|---|---|
+| Composite q. At q = 12321 = 111², the lambdas (3, −3) with one commitment whose coefficients are all 4107 and one zero commitment give C = 0, and a proof made only of zeros verified | the Protocol 5 verifier, both provers and the verifier profile refuse a ring modulus that is not prime. Primality is exact below about 3.3 × 10^24, the Miller–Rabin bound the parameter module already uses; a larger q is refused rather than guessed prime |
+| The full bound `omega_l1 * (2^k - 1) < q` | not enforced, by decision. A weighted sum that is a nonzero multiple of q is refused by the f_0 range gate. That was pinned for W = q, and is now pinned for W = 2q as well, at q = 12289 with k = 14, where the full bound does not hold; the prover also gives up. Enforcing the bound would refuse the same-modulus fixture that shows the gate at work. No soundness theorem is claimed for such a profile beyond what the gate refuses |
+| A very large phi built a Gaussian table that never finished | the sampler refuses a table of more than 2^17 points, where the widest the suite builds has 36,000. Both provers work out the two masking widths first, and refuse before any table or binary proof is started |
+| A finite Decimal with an enormous exponent left as `decimal.Overflow` | `Protocol5Parameters` and `from_research_bounds` refuse an integer field of 10^100 or more in size and a Decimal outside 10^−100 to 10^100. The verifier profile refuses a bound outside that range, so `profile_id`, and `decode_transaction` through it, answer with a refusal |
+| `RingProtocol1Parameters.max_vectors` not type checked: 1.5 passed the range check | must be an exact int |
+| `HMCKey.encode` wrote a header past the wire ceiling | the encoder refuses any dimension above 64 and names it. The generated-key pin builds the old 163,874 bytes by hand for its control, and the decoder still refuses them |
+| The four counted entry points were not pinned | `tests/test_hostile_input_envauth.py` now pins that `check_and_record`, `authorize_spend` and `authorization_message` return or raise their helpers' refusals, the `address_for` refusal, and the refusal of a height too wide to print. The census in `tests/test_no_production_caller_claims.py` records the thirteen new calls; no production call was added |
+
+Pinned by `tests/test_hostile_input_p5.py`, `tests/test_hostile_input_tx.py`, `tests/test_hostile_input_core.py`, `tests/test_hostile_input_envauth.py` and `tests/test_protocol5.py`. Run against the previous master, the 31 new refusal arms for the first six items fail and their controls pass. On that master the composite proof made of zeros passed all four verifier gates.
+
+**Changed for callers.** A key over a composite modulus can still be built and used for commitments, but Protocol 5, the transaction prover and the verifier profile refuse it. `HMCKey.encode` raises HMCError for a key it used to write. A phi whose masking table would pass 2^17 points is refused up front. One honest transaction compared before and after has the same profile id and the same bytes.
