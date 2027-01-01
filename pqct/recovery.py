@@ -145,6 +145,19 @@ class AuthenticationFailed(RecoveryError):
     """
 
 
+def _require_bytes(**values: object) -> None:
+    """Refuse a value that is not bytes, without printing the value."""
+    for name, value in values.items():
+        if not isinstance(value, bytes):
+            raise RecoveryError(f"{name.replace('_', ' ')} must be bytes")
+
+
+def _require_width(bit_width: object) -> None:
+    """Refuse a width that is not an integer; the interval is checked apart."""
+    if isinstance(bit_width, bool) or not isinstance(bit_width, int):
+        raise RecoveryError("bit width must be an integer")
+
+
 @dataclass(frozen=True)
 class RecoveryKeypair:
     """An ML-KEM-768 keypair, separate from the ML-DSA-65 spending keypair.
@@ -157,6 +170,7 @@ class RecoveryKeypair:
     secret: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
+        _require_bytes(public_key=self.public, secret_key=self.secret)
         if len(self.public) != PUBLIC_KEY_SIZE:
             raise RecoveryError(
                 f"recovery public key must be {PUBLIC_KEY_SIZE} bytes, "
@@ -248,6 +262,7 @@ class RecoveryPayload:
     body: bytes
 
     def __post_init__(self) -> None:
+        _require_bytes(kem_ciphertext=self.kem_ciphertext, body=self.body)
         if len(self.kem_ciphertext) != KEM_CIPHERTEXT_SIZE:
             raise RecoveryError(
                 f"KEM ciphertext must be {KEM_CIPHERTEXT_SIZE} bytes, "
@@ -268,6 +283,9 @@ class RecoveryPayload:
         truncated artifact reads as a valid one; the total is fixed, so any other
         length is a hard error.
         """
+        if isinstance(raw, bytearray):
+            raw = bytes(raw)
+        _require_bytes(recovery_payload=raw)
         if len(raw) != PAYLOAD_SIZE:
             raise RecoveryError(
                 f"recovery payload must be {PAYLOAD_SIZE} bytes, got {len(raw)}")
@@ -288,6 +306,8 @@ def seal(recipient_public_key: bytes, amount: int, note_id: bytes, *,
     independent notions of "which note is this" is the defect class that lets a
     bound field drift from the field it is supposed to bind.
     """
+    _require_bytes(recipient_public_key=recipient_public_key)
+    _require_width(bit_width)
     if len(recipient_public_key) != PUBLIC_KEY_SIZE:
         raise RecoveryError(
             f"recovery public key must be {PUBLIC_KEY_SIZE} bytes, "
@@ -343,7 +363,12 @@ def seal(recipient_public_key: bytes, amount: int, note_id: bytes, *,
         raise RecoveryError(
             f"amount must satisfy 0 <= amount < 2^{bit_width}")
 
-    kem_ciphertext, shared_secret = ml_kem_768.encaps(recipient_public_key)
+    # A key of the right length can still fail the library's own check, and that
+    # left as a bare ValueError, which `except RecoveryError` misses.
+    try:
+        kem_ciphertext, shared_secret = ml_kem_768.encaps(recipient_public_key)
+    except ValueError as fault:
+        raise RecoveryError(f"ML-KEM-768 refused the key: {fault}") from None
     kem_ciphertext = bytes(kem_ciphertext)
     shared_secret = bytes(shared_secret)
     key = _key_for(shared_secret, note_id)
@@ -363,6 +388,10 @@ def open_payload(secret_key: bytes, payload: RecoveryPayload, note_id: bytes, *,
     see the module docstring). The failure therefore surfaces here, as
     `AuthenticationFailed`, and never as a plausible-looking wrong number.
     """
+    _require_bytes(secret_key=secret_key)
+    if not isinstance(payload, RecoveryPayload):
+        raise RecoveryError("not a recovery payload")
+    _require_width(bit_width)
     if len(secret_key) != SECRET_KEY_SIZE:
         raise RecoveryError(
             f"recovery secret key must be {SECRET_KEY_SIZE} bytes, "
@@ -378,7 +407,10 @@ def open_payload(secret_key: bytes, payload: RecoveryPayload, note_id: bytes, *,
     if not MIN_BIT_WIDTH <= bit_width <= MAX_BIT_WIDTH:
         raise RecoveryError(f"bit width must be within 1..{MAX_BIT_WIDTH}")
 
-    shared_secret = bytes(ml_kem_768.decaps(secret_key, payload.kem_ciphertext))
+    try:
+        shared_secret = bytes(ml_kem_768.decaps(secret_key, payload.kem_ciphertext))
+    except ValueError as fault:
+        raise RecoveryError(f"ML-KEM-768 refused the key: {fault}") from None
     key = _key_for(shared_secret, note_id)
     nonce = _nonce_for(shared_secret, note_id)
     try:
@@ -396,73 +428,6 @@ def open_payload(secret_key: bytes, payload: RecoveryPayload, note_id: bytes, *,
         raise RecoveryError(
             f"recovered amount does not fit {bit_width} bits")
     return amount
-
-
-# THE TYPE RULES FOR THE NAMES ABOVE are attached here, below them, and not
-# written inside them: docs/CONSTANT_TIME_BOUNDARY.md cites the library calls
-# above by line number, so a line added above those calls makes it wrong.
-
-def _require_bytes(**values: object) -> None:
-    """Refuse a value that is not bytes, without printing the value."""
-    for name, value in values.items():
-        if not isinstance(value, bytes):
-            raise RecoveryError(f"{name.replace('_', ' ')} must be bytes")
-
-
-def _attach_type_rules(key_init, payload_init, decode, seal, open_payload):
-    from functools import wraps
-
-    @wraps(key_init)
-    def checked_key_init(self) -> None:
-        _require_bytes(public_key=self.public, secret_key=self.secret)
-        key_init(self)
-
-    @wraps(payload_init)
-    def checked_payload_init(self) -> None:
-        _require_bytes(kem_ciphertext=self.kem_ciphertext, body=self.body)
-        payload_init(self)
-
-    @wraps(decode)
-    def checked_decode(cls, raw: bytes) -> "RecoveryPayload":
-        if isinstance(raw, bytearray):
-            raw = bytes(raw)
-        _require_bytes(recovery_payload=raw)
-        return decode(cls, raw)
-
-    def own_refusals(entry_point, *names):
-        """A width, key or payload fault leaves `entry_point` as `RecoveryError`.
-
-        A key of the right length can still fail the library's own check, and
-        that left as a bare ValueError, which `except RecoveryError` misses.
-        """
-        @wraps(entry_point)
-        def checked(*args, **options):
-            given = {**dict(zip(names, args)), **options}
-            if names[0] in given:
-                _require_bytes(**{names[0]: given[names[0]]})
-            if "payload" in names and "payload" in given and not isinstance(
-                    given["payload"], RecoveryPayload):
-                raise RecoveryError("not a recovery payload")
-            bit_width = options.get("bit_width", MAX_BIT_WIDTH)
-            if isinstance(bit_width, bool) or not isinstance(bit_width, int):
-                raise RecoveryError("bit width must be an integer")
-            try:
-                return entry_point(*args, **options)
-            except ValueError as fault:
-                if type(fault) is not ValueError:
-                    raise  # already a named class, this module's or another's
-                raise RecoveryError(f"ML-KEM-768 refused the key: {fault}") from None
-        return checked
-
-    return (checked_key_init, checked_payload_init, classmethod(checked_decode),
-            own_refusals(seal, "recipient_public_key"),
-            own_refusals(open_payload, "secret_key", "payload"))
-
-
-(RecoveryKeypair.__post_init__, RecoveryPayload.__post_init__,
- RecoveryPayload.decode, seal, open_payload) = _attach_type_rules(
-    RecoveryKeypair.__post_init__, RecoveryPayload.__post_init__,
-    RecoveryPayload.decode.__func__, seal, open_payload)
 
 
 def describe() -> dict:

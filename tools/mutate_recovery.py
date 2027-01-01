@@ -130,11 +130,13 @@ MUTANTS = (
      "    if not MIN_BIT_WIDTH <= bit_width <= MAX_BIT_WIDTH:\n"
      '        raise RecoveryError(f"bit width must be within 1..{MAX_BIT_WIDTH}")\n'
      "\n"
-     "    shared_secret",
+     "    try:\n"
+     "        shared_secret",
      "    if False:\n"
      '        raise RecoveryError(f"bit width must be within 1..{MAX_BIT_WIDTH}")\n'
      "\n"
-     "    shared_secret",
+     "    try:\n"
+     "        shared_secret",
      "a bad width leaves open as RangePolicyError"),
     ("open_amount_unchecked",
      "    if not amount_fits(amount, bit_width):\n"

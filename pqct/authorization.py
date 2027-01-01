@@ -68,6 +68,13 @@ class AuthorizationError(ValueError):
     """Raised on ownership, provenance, or double-spend violations."""
 
 
+def _require_bytes(**values: object) -> None:
+    """Refuse a value that is not bytes, without printing the value."""
+    for name, value in values.items():
+        if not isinstance(value, bytes):
+            raise AuthorizationError(f"{name.replace('_', ' ')} must be bytes")
+
+
 @dataclass(frozen=True)
 class Keypair:
     """An ML-DSA-65 keypair. `secret` never leaves the owner."""
@@ -76,6 +83,7 @@ class Keypair:
     secret: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
+        _require_bytes(public_key=self.public, secret_key=self.secret)
         if len(self.public) != PUBLIC_KEY_SIZE:
             raise AuthorizationError(
                 f"public key must be {PUBLIC_KEY_SIZE} bytes, got {len(self.public)}"
@@ -124,6 +132,9 @@ def generate_keypair() -> Keypair:
 
 
 def address_for(public_key: bytes) -> bytes:
+    # A bytearray gives the same address as its bytes, and always did.
+    if not isinstance(public_key, (bytes, bytearray)):
+        raise AuthorizationError("public key must be bytes")
     hasher = hashlib.shake_256()
     hasher.update(b"CHITIN-ADDR-V1")
     hasher.update(public_key)
@@ -131,6 +142,7 @@ def address_for(public_key: bytes) -> bytes:
 
 
 def sign_authorization(secret_key: bytes, message: bytes) -> bytes:
+    _require_bytes(secret_key=secret_key, message=message)
     if len(secret_key) != SECRET_KEY_SIZE:
         raise AuthorizationError("malformed secret key")
     return bytes(ml_dsa_65.sign(secret_key, AUTH_DOMAIN + message))
@@ -142,6 +154,9 @@ def verify_signature(public_key: bytes, message: bytes, signature: bytes) -> boo
     pqcrypto.verify returns None (falsy!) on success and raises on failure.
     Never call it directly in a boolean context.
     """
+    # A verifier answers; None used to leave as TypeError from len().
+    if not isinstance(public_key, bytes) or not isinstance(signature, bytes):
+        return False
     if len(public_key) != PUBLIC_KEY_SIZE or len(signature) != SIGNATURE_SIZE:
         return False
     try:
@@ -149,17 +164,6 @@ def verify_signature(public_key: bytes, message: bytes, signature: bytes) -> boo
         return True
     except Exception:  # noqa: BLE001 - any failure means invalid
         return False
-
-
-# THE TYPE RULES FOR THE NAMES ABOVE are attached here, below them, and not
-# written inside them: docs/CONSTANT_TIME_BOUNDARY.md cites the library calls
-# above by line number, so a line added above those calls makes it wrong.
-
-def _require_bytes(**values: object) -> None:
-    """Refuse a value that is not bytes, without printing the value."""
-    for name, value in values.items():
-        if not isinstance(value, bytes):
-            raise AuthorizationError(f"{name.replace('_', ' ')} must be bytes")
 
 
 def _members(collection, what: str) -> tuple:
@@ -193,41 +197,6 @@ def _require_spend_types(statement, spent_ids, created, sigs) -> None:
     for position, signature in enumerate(sigs):
         if not isinstance(signature, bytes):
             raise AuthorizationError(f"signature {position} must be bytes")
-
-
-def _attach_type_rules(key_init, address, sign, verify):
-    from functools import wraps
-
-    @wraps(key_init)
-    def checked_key_init(self) -> None:
-        _require_bytes(public_key=self.public, secret_key=self.secret)
-        key_init(self)
-
-    @wraps(address)
-    def checked_address(public_key: bytes) -> bytes:
-        # A bytearray gives the same address as its bytes, and always did.
-        if not isinstance(public_key, (bytes, bytearray)):
-            raise AuthorizationError("public key must be bytes")
-        return address(public_key)
-
-    @wraps(sign)
-    def checked_sign(secret_key: bytes, message: bytes) -> bytes:
-        _require_bytes(secret_key=secret_key, message=message)
-        return sign(secret_key, message)
-
-    @wraps(verify)
-    def checked_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
-        # A verifier answers; None used to leave as TypeError from len().
-        if not isinstance(public_key, bytes) or not isinstance(signature, bytes):
-            return False
-        return verify(public_key, message, signature)
-
-    return checked_key_init, checked_address, checked_sign, checked_verify
-
-
-(Keypair.__post_init__, address_for, sign_authorization,
- verify_signature) = _attach_type_rules(
-    Keypair.__post_init__, address_for, sign_authorization, verify_signature)
 
 
 @dataclass(frozen=True)

@@ -42,12 +42,12 @@ docstring is not a call). The delegation surface is TWO families, and until
 
 | file:line | call | operates on a secret? |
 |---|---|---|
-| `pqct/authorization.py:122` | `ml_dsa_65.keygen()` | produces one |
-| `pqct/authorization.py:136` | `ml_dsa_65.sign()` | **takes** the signing secret |
-| `pqct/authorization.py:148` | `ml_dsa_65.verify()` | public only |
-| `pqct/recovery.py:198` | `ml_kem_768.keygen()` | produces one |
-| `pqct/recovery.py:346` | `ml_kem_768.encaps()` | produces a shared secret |
-| `pqct/recovery.py:381` | `ml_kem_768.decaps()` | **takes** the recovery secret |
+| `pqct/authorization.py:130` | `ml_dsa_65.keygen()` | produces one |
+| `pqct/authorization.py:148` | `ml_dsa_65.sign()` | **takes** the signing secret |
+| `pqct/authorization.py:163` | `ml_dsa_65.verify()` | public only |
+| `pqct/recovery.py:212` | `ml_kem_768.keygen()` | produces one |
+| `pqct/recovery.py:369` | `ml_kem_768.encaps()` | produces a shared secret |
+| `pqct/recovery.py:411` | `ml_kem_768.decaps()` | **takes** the recovery secret |
 
 **(b) The AEAD that seals the amount.** Exactly two call sites, both in
 `pqct/recovery.py`, and both operate on the KEM-derived key and the recovered
@@ -55,8 +55,8 @@ plaintext:
 
 | file:line | call | operates on a secret? |
 |---|---|---|
-| `pqct/recovery.py:351` | `ChaCha20Poly1305(key).encrypt()` | **takes** the derived key |
-| `pqct/recovery.py:385` | `ChaCha20Poly1305(key).decrypt()` | **takes** the derived key |
+| `pqct/recovery.py:376` | `ChaCha20Poly1305(key).encrypt()` | **takes** the derived key |
+| `pqct/recovery.py:417` | `ChaCha20Poly1305(key).decrypt()` | **takes** the derived key |
 
 WHY (b) IS ITS OWN PARAGRAPH. It was missing, and §1's *"every secret-touching
 operation ... is in exactly one of these"* was therefore false: two calls on key
@@ -90,9 +90,9 @@ measured: by AST over `pqct/*.py` with import aliases resolved, `hashlib` 24,
 
 | family | calls | sites |
 |---|---|---|
-| `hashlib.shake_256` | 16 | `authorization.py:127,180,200`, `challenge.py:105`, `experimental_node.py:49,53`, `gaussian.py:200`, `matrix_generation.py:27`, `protocol1_sampling.py:62`, `recovery.py:219`, `ring_challenge.py:61,74`, `tx_envelope.py:130,153`, `zeta_grinding.py:91,97` |
-| `hashlib.sha256` | 6 | `binary_hmc.py:121`, `binary_protocol1.py:110`, `hmc_transcript.py:60`, `reduced_transcript.py:144`, `ring_commitment.py:220`, `shvzk_empirical_stats.py:54` |
-| `hashlib.sha3_256` | 2 | `public_transaction.py:109,121` |
+| `hashlib.shake_256` | 16 | `authorization.py:138,237,258`, `challenge.py:126`, `experimental_node.py:49,53`, `gaussian.py:200`, `matrix_generation.py:27`, `protocol1_sampling.py:62`, `recovery.py:233`, `ring_challenge.py:94,107`, `tx_envelope.py:144,177`, `zeta_grinding.py:91,97` |
+| `hashlib.sha256` | 6 | `binary_hmc.py:121`, `binary_protocol1.py:149`, `hmc_transcript.py:67`, `reduced_transcript.py:163`, `ring_commitment.py:316`, `shvzk_empirical_stats.py:85` |
+| `hashlib.sha3_256` | 2 | `public_transaction.py:123,135` |
 | `secrets.randbelow` | 1 | `reduced_transcript.py:34` |
 
 A CENSUS IS ONLY AS GOOD AS ITS BINDING FORMS, and the first draft of this table
@@ -103,7 +103,7 @@ scanner that produced this table resolves imports, and a control in the pin file
 fails if it stops doing so.
 
 ONE OF THEM IS FED A SECRET, and that is why the family cannot be left out.
-`recovery.py:219` is the SHAKE256 inside `_derive`, and `_derive` is reached as
+`recovery.py:233` is the SHAKE256 inside `_derive`, and `_derive` is reached as
 `_key_for(shared_secret, note_id)` and `_nonce_for(shared_secret, note_id)` from
 `seal()` and `open_payload()`, where `shared_secret` is the `ml_kem_768.encaps` /
 `decaps` output. So the KDF that turns the KEM secret into the AEAD key and nonce
@@ -160,8 +160,8 @@ is stated plainly rather than buried.
 The comparison layer, which is the one place this tree previously *created* an
 oracle out of whole cloth:
 
-- `Keypair.__eq__` (`pqct/authorization.py:108`) and `RecoveryKeypair.__eq__`
-  (`pqct/recovery.py:190`) compare their secrets with `hmac.compare_digest`, and
+- `Keypair.__eq__` (`pqct/authorization.py:116`) and `RecoveryKeypair.__eq__`
+  (`pqct/recovery.py:204`) compare their secrets with `hmac.compare_digest`, and
   compare their public halves first.
 - Both define `__hash__` over the PUBLIC key only, so hashing never walks key
   material.
