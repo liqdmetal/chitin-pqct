@@ -87,6 +87,18 @@ class TransactionEnvelope:
     expiry_height: int
 
     def __post_init__(self) -> None:
+        # Types first: a str, list or bytearray of an allowed length passed
+        # every length rule below and then could not be encoded (or, for a
+        # bytearray, could be changed after validation under a frozen object).
+        if not isinstance(self.chain_id, bytes):
+            raise EnvelopeError("chain_id must be bytes")
+        if not isinstance(self.prev_state_root, bytes):
+            raise EnvelopeError("prev_state_root must be bytes")
+        if isinstance(self.nonce, bool) or not isinstance(self.nonce, int):
+            raise EnvelopeError("nonce must be an integer")
+        if isinstance(self.expiry_height, bool) or not isinstance(
+                self.expiry_height, int):
+            raise EnvelopeError("expiry_height must be an integer")
         if not self.chain_id:
             raise EnvelopeError("chain_id must not be empty (no domain separation)")
         if len(self.chain_id) > 64:
@@ -139,6 +151,11 @@ class TransactionEnvelope:
         return hasher.digest(32)
 
     def is_expired(self, current_height: int) -> bool:
+        # A NaN height compared False and so never expired anything; True was
+        # read as height 1; None and str left as TypeError.
+        if isinstance(current_height, bool) or not isinstance(
+                current_height, int):
+            raise EnvelopeError("current_height must be an integer")
         return current_height > self.expiry_height
 
 
@@ -231,6 +248,9 @@ class ReplayGuard:
                 f"wrong chain: envelope {envelope.chain_id!r} != node "
                 f"{self.chain_id!r}"
             )
+        if isinstance(current_height, bool) or not isinstance(
+                current_height, int):
+            return False, "current_height must be an integer"
         if envelope.is_expired(current_height):
             return False, (
                 f"expired: height {current_height} > expiry "

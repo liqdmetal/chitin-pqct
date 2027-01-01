@@ -151,6 +151,44 @@ def verify_signature(public_key: bytes, message: bytes, signature: bytes) -> boo
         return False
 
 
+# THE TYPE RULES FOR THE NAMES ABOVE are attached here, below them, and not
+# written inside them: docs/CONSTANT_TIME_BOUNDARY.md cites the library calls
+# above by line number, so a line added above those calls makes it wrong.
+
+def _require_bytes(**values: object) -> None:
+    """Refuse a value that is not bytes, without printing the value."""
+    for name, value in values.items():
+        if not isinstance(value, bytes):
+            raise AuthorizationError(f"{name.replace('_', ' ')} must be bytes")
+
+
+def _attach_type_rules(key_init, sign, verify):
+    from functools import wraps
+
+    @wraps(key_init)
+    def checked_key_init(self) -> None:
+        _require_bytes(public_key=self.public, secret_key=self.secret)
+        key_init(self)
+
+    @wraps(sign)
+    def checked_sign(secret_key: bytes, message: bytes) -> bytes:
+        _require_bytes(secret_key=secret_key, message=message)
+        return sign(secret_key, message)
+
+    @wraps(verify)
+    def checked_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
+        # A verifier answers; None used to leave as TypeError from len().
+        if not isinstance(public_key, bytes) or not isinstance(signature, bytes):
+            return False
+        return verify(public_key, message, signature)
+
+    return checked_key_init, checked_sign, checked_verify
+
+
+Keypair.__post_init__, sign_authorization, verify_signature = _attach_type_rules(
+    Keypair.__post_init__, sign_authorization, verify_signature)
+
+
 @dataclass(frozen=True)
 class Note:
     """An owned output: a committed amount bound to a public key.
@@ -168,6 +206,15 @@ class Note:
     index: int
 
     def __post_init__(self) -> None:
+        # Types first: a bytearray owner hashed to the same note id, minted,
+        # and could then never be spent; a non-bytes created_by built a note
+        # whose id could not be computed.
+        if not isinstance(self.commitment, bytes):
+            raise AuthorizationError("note commitment must be bytes")
+        if not isinstance(self.owner, bytes):
+            raise AuthorizationError("note owner must be bytes")
+        if not isinstance(self.created_by, bytes):
+            raise AuthorizationError("note created_by must be bytes")
         if not self.commitment:
             raise AuthorizationError("note commitment must not be empty")
         if len(self.owner) != PUBLIC_KEY_SIZE:
@@ -197,15 +244,23 @@ def authorization_message(
     spend; signing only the statement would let them swap which notes are
     consumed. Both sets are length-prefixed so no re-grouping is possible.
     """
+    if not isinstance(statement, bytes):
+        raise AuthorizationError("statement must be bytes")
     hasher = hashlib.shake_256()
     hasher.update(AUTH_DOMAIN)
     hasher.update(len(statement).to_bytes(4, "big"))
     hasher.update(statement)
     for label, ids in ((b"spend", spent_note_ids), (b"create", created_note_ids)):
+        if not hasattr(ids, "__iter__"):
+            raise AuthorizationError("note ids must be iterable")
         items = tuple(ids)
         hasher.update(label)
         hasher.update(len(items).to_bytes(4, "big"))
         for note_id in items:
+            if not isinstance(note_id, bytes):
+                raise AuthorizationError("note id must be bytes")
+            if len(note_id) >= 2**16:
+                raise AuthorizationError("note id too long")
             hasher.update(len(note_id).to_bytes(2, "big"))
             hasher.update(note_id)
     return hasher.digest(32)
@@ -226,6 +281,8 @@ class NoteRegistry:
     def mint_genesis(self, note: Note) -> bytes:
         """Create a note with no predecessor. Genesis only -- this is the one
         place value may enter, and a real network must bound it explicitly."""
+        if not isinstance(note, Note):
+            raise AuthorizationError("not a note")
         note_id = note.note_id
         if note_id in self.unspent or note_id in self.spent:
             raise AuthorizationError("genesis note already exists")
@@ -233,6 +290,8 @@ class NoteRegistry:
         return note_id
 
     def create(self, note: Note) -> bytes:
+        if not isinstance(note, Note):
+            raise AuthorizationError("not a note")
         note_id = note.note_id
         if note_id in self.unspent or note_id in self.spent:
             raise AuthorizationError(f"note {note_id.hex()[:16]} already exists")
@@ -240,6 +299,8 @@ class NoteRegistry:
         return note_id
 
     def get_unspent(self, note_id: bytes) -> Note:
+        if not isinstance(note_id, bytes):
+            raise AuthorizationError("note id must be bytes")
         note = self.unspent.get(note_id)
         if note is None:
             if note_id in self.spent:
@@ -252,6 +313,8 @@ class NoteRegistry:
         return note
 
     def mark_spent(self, note_id: bytes) -> None:
+        if not isinstance(note_id, bytes):
+            raise AuthorizationError("note id must be bytes")
         note = self.unspent.pop(note_id, None)
         if note is None:
             raise AuthorizationError("cannot spend an unknown or spent note")
@@ -267,9 +330,27 @@ class NoteRegistry:
         from application (`apply_spend`) so a rejected transaction cannot
         leave the registry half-updated.
         """
+        # Wrong types are refusals like any other: this returns (ok, reason).
+        if not isinstance(statement, bytes):
+            return False, "statement must be bytes"
+        if not hasattr(spent_note_ids, "__iter__"):
+            return False, "spent note ids must be iterable"
+        if not hasattr(created_notes, "__iter__"):
+            return False, "created notes must be iterable"
+        if not hasattr(signatures, "__iter__"):
+            return False, "signatures must be iterable"
         spent_ids = tuple(spent_note_ids)
         created = tuple(created_notes)
         sigs = tuple(signatures)
+        for position, note_id in enumerate(spent_ids):
+            if not isinstance(note_id, bytes):
+                return False, f"input {position} note id must be bytes"
+        for position, note in enumerate(created):
+            if not isinstance(note, Note):
+                return False, f"output {position} is not a note"
+        for position, signature in enumerate(sigs):
+            if not isinstance(signature, bytes):
+                return False, f"signature {position} must be bytes"
 
         if not spent_ids:
             return False, "no inputs: value cannot be created outside genesis"
@@ -309,6 +390,10 @@ class NoteRegistry:
 
     def apply_spend(self, *, spent_note_ids, created_notes) -> None:
         """Atomically consume/create notes; authorization must already pass."""
+        if not hasattr(spent_note_ids, "__iter__"):
+            raise AuthorizationError("spent note ids must be iterable")
+        if not hasattr(created_notes, "__iter__"):
+            raise AuthorizationError("created notes must be iterable")
         spent_ids, created = tuple(spent_note_ids), tuple(created_notes)
         pending = NoteRegistry(dict(self.unspent), set(self.spent))
         for note_id in spent_ids:

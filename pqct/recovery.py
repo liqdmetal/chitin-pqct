@@ -398,6 +398,70 @@ def open_payload(secret_key: bytes, payload: RecoveryPayload, note_id: bytes, *,
     return amount
 
 
+# THE TYPE RULES FOR THE NAMES ABOVE are attached here, below them, and not
+# written inside them: docs/CONSTANT_TIME_BOUNDARY.md cites the library calls
+# above by line number, so a line added above those calls makes it wrong.
+
+def _require_bytes(**values: object) -> None:
+    """Refuse a value that is not bytes, without printing the value."""
+    for name, value in values.items():
+        if not isinstance(value, bytes):
+            raise RecoveryError(f"{name.replace('_', ' ')} must be bytes")
+
+
+def _attach_type_rules(key_init, payload_init, decode, seal, open_payload):
+    from functools import wraps
+
+    @wraps(key_init)
+    def checked_key_init(self) -> None:
+        _require_bytes(public_key=self.public, secret_key=self.secret)
+        key_init(self)
+
+    @wraps(payload_init)
+    def checked_payload_init(self) -> None:
+        _require_bytes(kem_ciphertext=self.kem_ciphertext, body=self.body)
+        payload_init(self)
+
+    @wraps(decode)
+    def checked_decode(cls, raw: bytes) -> "RecoveryPayload":
+        if isinstance(raw, bytearray):
+            raw = bytes(raw)
+        _require_bytes(recovery_payload=raw)
+        return decode(cls, raw)
+
+    def own_refusals(entry_point, key_name):
+        """A width or key fault leaves `entry_point` as `RecoveryError`.
+
+        A key of the right length can still fail the library's own check, and
+        that left as a bare ValueError, which `except RecoveryError` misses.
+        """
+        @wraps(entry_point)
+        def checked(*args, **options):
+            given = {**dict(zip((key_name,), args)), **options}
+            if key_name in given:
+                _require_bytes(**{key_name: given[key_name]})
+            bit_width = options.get("bit_width", MAX_BIT_WIDTH)
+            if isinstance(bit_width, bool) or not isinstance(bit_width, int):
+                raise RecoveryError("bit width must be an integer")
+            try:
+                return entry_point(*args, **options)
+            except ValueError as fault:
+                if type(fault) is not ValueError:
+                    raise  # already a named class, this module's or another's
+                raise RecoveryError(f"ML-KEM-768 refused the key: {fault}") from None
+        return checked
+
+    return (checked_key_init, checked_payload_init, classmethod(checked_decode),
+            own_refusals(seal, "recipient_public_key"),
+            own_refusals(open_payload, "secret_key"))
+
+
+(RecoveryKeypair.__post_init__, RecoveryPayload.__post_init__,
+ RecoveryPayload.decode, seal, open_payload) = _attach_type_rules(
+    RecoveryKeypair.__post_init__, RecoveryPayload.__post_init__,
+    RecoveryPayload.decode.__func__, seal, open_payload)
+
+
 def describe() -> dict:
     """The sizes and the algorithm, so a second implementation can be built.
 
