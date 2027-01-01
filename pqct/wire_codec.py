@@ -54,6 +54,45 @@ class CodecError(ValueError):
     """Raised when bytes are not a canonical encoding."""
 
 
+# The count ceiling the two readers below enforce, held here for the WRITERS:
+# a vector or matrix with more members than this was written without complaint
+# and then refused by this module's own decode_vector / decode_matrix.
+MAX_COLLECTION_COUNT = 1_000_000
+
+
+def _members(collection, what: str) -> tuple:
+    """The members of a caller-supplied collection as a tuple, or CodecError.
+
+    Text, byte strings and dicts are refused whatever their length: an empty
+    one was written as a valid empty vector, a non-empty string escaped as
+    AttributeError, and a dict lost its values without a word. Anything that
+    cannot be iterated is refused here rather than as a raw TypeError.
+    """
+    if isinstance(collection, (str, bytes, bytearray, dict)):
+        raise CodecError(
+            f"{what}, got {type(collection).__name__}")
+    try:
+        return tuple(collection)
+    except TypeError as error:
+        raise CodecError(
+            f"{what}, got {type(collection).__name__}") from error
+
+
+def _one_parameter_set(items, what: str) -> None:
+    """Refuse members that are not ring elements over ONE parameter set.
+
+    The format carries the parameters once, in the header, so a collection
+    mixing two parameter sets has no faithful encoding: its bytes decode
+    cleanly under either set into different elements.
+    """
+    for item in items:
+        if not isinstance(item, RingElement):
+            raise CodecError(
+                f"only a ring element may be encoded, got {type(item).__name__}")
+    if any(item.params != items[0].params for item in items[1:]):
+        raise CodecError(f"{what} elements do not share one ring parameter set")
+
+
 def _coeff_width(q: int) -> int:
     return (q.bit_length() + 7) // 8
 
@@ -77,10 +116,15 @@ class _Reader:
     """Strict cursor: every read is bounds-checked, no silent truncation."""
 
     def __init__(self, data: bytes) -> None:
+        if type(data) is not bytes:
+            raise CodecError(
+                f"reader input must be bytes, got {type(data).__name__}")
         self.data = data
         self.pos = 0
 
     def take(self, count: int) -> bytes:
+        if type(count) is not int:
+            raise CodecError(f"read length must be an integer, got {count!r}")
         if count < 0:
             raise CodecError("negative read length")
         end = self.pos + count
@@ -158,7 +202,21 @@ class _Reader:
             )
 
 
+def _require_reader(reader) -> None:
+    if not isinstance(reader, _Reader):
+        raise CodecError(
+            f"decoder requires a reader over the encoded bytes, got "
+            f"{type(reader).__name__}")
+
+
+def _require_params(params) -> None:
+    if not isinstance(params, ToyParameters):
+        raise CodecError(
+            f"params must be ring parameters, got {type(params).__name__}")
+
+
 def encode_params(params: ToyParameters) -> bytes:
+    _require_params(params)
     try:
         return ring_parameters(params.n, params.q, params.k)
     except ValueError as error:
@@ -166,6 +224,7 @@ def encode_params(params: ToyParameters) -> bytes:
 
 
 def decode_params(reader: _Reader) -> ToyParameters:
+    _require_reader(reader)
     n = reader.uint(4)
     q = reader.bigint()
     k = reader.uint(4)
@@ -180,11 +239,23 @@ def decode_params(reader: _Reader) -> ToyParameters:
 
 def encode_element(element: RingElement) -> bytes:
     """Coefficients only; params ride once in the transaction header."""
+    if not isinstance(element, RingElement):
+        raise CodecError(
+            f"only a ring element may be encoded, got {type(element).__name__}")
     width = _coeff_width(element.params.q)
     q = element.params.q
     out = bytearray()
     for coefficient in element.coeffs:
         value = int(coefficient)
+        # A modulus or a value too wide to print: formatting the two integers
+        # below raises a bare ValueError from the integer-to-text limit, in
+        # place of the refusal. Name the sizes instead.
+        if (max(q.bit_length(), value.bit_length()) > MAX_MODULUS_BITS
+                and not 0 <= value < q):
+            raise CodecError(
+                f"non-canonical coefficient of {value.bit_length()} bits "
+                f"outside [0,q) for a q of {q.bit_length()} bits -- refusing "
+                "to encode a malleable representation")
         if not 0 <= value < q:
             raise CodecError(
                 f"non-canonical coefficient {value} outside [0,{q}) -- refusing "
@@ -195,10 +266,17 @@ def encode_element(element: RingElement) -> bytes:
 
 
 def decode_element(reader: _Reader, params: ToyParameters) -> RingElement:
+    _require_reader(reader)
+    _require_params(params)
     width = _coeff_width(params.q)
     coeffs = []
     for _ in range(params.n):
         value = reader.uint(width)
+        # The same refusal for a modulus too wide to print (see encode_element).
+        if params.q.bit_length() > MAX_MODULUS_BITS and value >= params.q:
+            raise CodecError(
+                f"non-canonical coefficient of {value.bit_length()} bits >= q "
+                f"({params.q.bit_length()} bits); c and c+q must not both decode")
         if value >= params.q:
             raise CodecError(
                 f"non-canonical coefficient {value} >= q={params.q}; "
@@ -209,6 +287,10 @@ def decode_element(reader: _Reader, params: ToyParameters) -> RingElement:
 
 
 def encode_vector(elements) -> bytes:
+    elements = _members(elements, "vector must be an iterable of ring elements")
+    if len(elements) > MAX_COLLECTION_COUNT:
+        raise CodecError("implausible vector length")
+    _one_parameter_set(elements, "vector")
     items = tuple(elements)
     out = _put_uint(len(items), 4)
     for element in items:
@@ -217,6 +299,8 @@ def encode_vector(elements) -> bytes:
 
 
 def decode_vector(reader: _Reader, params: ToyParameters) -> tuple[RingElement, ...]:
+    _require_reader(reader)
+    _require_params(params)
     count = reader.uint(4)
     if count > 1_000_000:
         raise CodecError("implausible vector length")
@@ -224,6 +308,14 @@ def decode_vector(reader: _Reader, params: ToyParameters) -> tuple[RingElement, 
 
 
 def encode_matrix(rows) -> bytes:
+    rows = _members(rows, "matrix must be an iterable of rows")
+    if len(rows) > MAX_COLLECTION_COUNT:
+        raise CodecError("implausible matrix row count")
+    rows = tuple(
+        _members(row, "matrix row must be an iterable of ring elements")
+        for row in rows)
+    _one_parameter_set(
+        tuple(element for row in rows for element in row), "matrix")
     items = tuple(tuple(row) for row in rows)
     out = _put_uint(len(items), 4)
     for row in items:
@@ -232,6 +324,8 @@ def encode_matrix(rows) -> bytes:
 
 
 def decode_matrix(reader: _Reader, params: ToyParameters):
+    _require_reader(reader)
+    _require_params(params)
     count = reader.uint(4)
     if count > 1_000_000:
         raise CodecError("implausible matrix row count")

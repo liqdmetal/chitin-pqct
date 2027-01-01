@@ -7,6 +7,11 @@ These are resource limits for the research implementation, not security claims.
 MAX_RING_DEGREE = 4096
 MAX_MODULUS_BITS = 512
 MAX_RING_ROWS = 64
+# The widest fixed-width field `uint` writes, in bytes. Every field of the
+# format is 1, 2, 4 or 8 bytes or one coefficient of the modulus; this is a
+# resource ceiling far above those, so that an absurd width is refused with
+# ValueError before any integer of that many bits is built.
+MAX_UINT_WIDTH = 1 << 16
 
 
 def uint(value: int, width: int) -> bytes:
@@ -36,6 +41,9 @@ def uint(value: int, width: int) -> bytes:
             f"uint width must be a positive integer, got {width!r}; a field of "
             f"width 0 encodes to no bytes and is indistinguishable from an "
             f"absent field")
+    if width > MAX_UINT_WIDTH:
+        raise ValueError(
+            f"uint width must not exceed {MAX_UINT_WIDTH} bytes")
     if type(value) is not int or not 0 <= value < 1 << (8 * width):
         raise ValueError(f"expected uint{8 * width}")
     return value.to_bytes(width, "big")
